@@ -1,6 +1,7 @@
 import { lazy, Suspense, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { useAppUser } from '@/app/appOutletContext'
+import { cn } from '@/lib/utils'
 import { canonicalArea, onCategorySelection, readCategorySelection, writeCategorySelection } from '@/shared/area/category-selection'
 import { apiClient } from '../../shared/api'
 import { readInboxDraft, writeInboxDraft } from '@/shared/api/inboxDraftStorage'
@@ -104,6 +105,47 @@ function InboxSegmentSummary({ items }: { items: Array<{ slug: string; label: st
       <div className="contact-segment-chips">{items.map(item => <SegmentBadge key={item.slug} colorKey={item.color}>{item.label}</SegmentBadge>)}</div>
     </PopoverContent></Popover> : null}
   </div>
+}
+
+const chatFilterRowClass = 'inbox-chat-filter-pills inbox-chat-filter-pills--row contact-filter-pills segment-filter-chips'
+
+function InboxChatFilterChip({ active, children, className, onClick }: {
+  active: boolean
+  children: ReactNode
+  className?: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        'inbox-chat-pill contact-filter-pill text-[11px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
+        active && 'is-active',
+        className,
+      )}
+      aria-pressed={active}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  )
+}
+
+function InboxGuideButton({ label, onClick }: {
+  label: string
+  onClick: (trigger: HTMLButtonElement) => void
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      title={label}
+      aria-label={label}
+      onClick={(event) => onClick(event.currentTarget)}
+    >
+      <span aria-hidden="true">?</span>
+    </Button>
+  )
 }
 
 const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -3771,37 +3813,33 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const searching = searchInput.trim().length > 0
   const filterPills = (
     <>
-      <div className="inbox-chat-filter-pills inbox-chat-filter-pills--row inbox-chat-filter-pills--compact" aria-label="Vistas de chats" data-inbox-guide="inbox-views">
+      <div className={chatFilterRowClass} role="group" aria-label="Vistas de chats" data-inbox-guide="inbox-views">
         {placeFilters.map(key => (
-          <Button key={key} type="button" size="sm" variant={chatFilter === key ? 'default' : 'outline'}
-            className="rounded-full" aria-pressed={chatFilter === key} onClick={() => setChatFilter(key)}>
+          <InboxChatFilterChip key={key} active={chatFilter === key} onClick={() => setChatFilter(key)}>
             {chatFilterLabels[key]}
-          </Button>
+          </InboxChatFilterChip>
         ))}
         <span className="inbox-place-sep" aria-hidden />
         {focusFilters.map(key => (
-          <Button key={key} type="button" size="sm" variant={chatFilter === key ? 'default' : 'outline'}
-            className="rounded-full" aria-pressed={chatFilter === key} onClick={() => setChatFilter(key)}>
+          <InboxChatFilterChip key={key} active={chatFilter === key} onClick={() => setChatFilter(key)}>
             {chatFilterLabels[key]}{key === 'unread' && list?.unread_count ? ` (${list.unread_count})` : ''}
-          </Button>
+          </InboxChatFilterChip>
         ))}
         <span className="inbox-place-sep" aria-hidden />
-        <Button
-          type="button" size="sm" className="ml-auto rounded-full"
-          variant={isArchivedChatFilter(chatFilter) ? 'default' : 'outline'}
-          aria-pressed={isArchivedChatFilter(chatFilter)}
+        <InboxChatFilterChip
+          className="ml-auto"
+          active={isArchivedChatFilter(chatFilter)}
           onClick={() => setChatFilter(isArchivedChatFilter(chatFilter) ? 'all' : 'archived')}
         >
           Archivo{list?.archived_count ? ` (${list.archived_count})` : ''}
-        </Button>
+        </InboxChatFilterChip>
       </div>
       {isArchivedChatFilter(chatFilter) ? (
-        <div className="inbox-chat-filter-pills inbox-chat-filter-pills--row inbox-chat-filter-pills--compact" aria-label="Tipo de archivo">
+        <div className={chatFilterRowClass} role="group" aria-label="Tipo de archivo">
           {archiveKinds.map(key => (
-            <Button key={key} type="button" size="sm" variant={chatFilter === key ? 'default' : 'outline'}
-              className="rounded-full" aria-pressed={chatFilter === key} onClick={() => setChatFilter(key)}>
+            <InboxChatFilterChip key={key} active={chatFilter === key} onClick={() => setChatFilter(key)}>
               {archiveKindLabels[key]}
-            </Button>
+            </InboxChatFilterChip>
           ))}
         </div>
       ) : null}
@@ -3991,15 +4029,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
         className="relative conversations-inbox-sidebar"
         actions={
           <>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            aria-label="Ver guía de la bandeja"
-            onClick={(event) => void startGuide('inbox', event.currentTarget)}
-          >
-            Ver guía
-          </Button>
+          <InboxGuideButton label="Ver guía de la bandeja" onClick={(trigger) => void startGuide('inbox', trigger)} />
           {selectedId == null && (
             <Button
               size="sm"
@@ -4600,16 +4630,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                   }
                   actions={
                     <>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        title="Ver guía del chat"
-                        aria-label="Ver guía del chat"
-                        onClick={(event) => void startGuide('chat', event.currentTarget)}
-                      >
-                        <span aria-hidden="true">?</span>
-                      </Button>
+                      <InboxGuideButton label="Ver guía del chat" onClick={(trigger) => void startGuide('chat', trigger)} />
                       <Button
                         type="button"
                         variant="secondary"

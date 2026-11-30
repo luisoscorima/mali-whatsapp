@@ -1,3 +1,8 @@
+import { useState } from 'react'
+import { Button } from '@/shared/ui/shadcn/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/shadcn/popover'
+import { InboxDateRangeCalendar, inboxDateRangeLabel } from './InboxDateRangeCalendar'
+
 export type InboxDatePreset = '7d' | '30d'
 export type InboxDateRange = 'default' | 'all' | 'custom' | InboxDatePreset
 
@@ -6,13 +11,7 @@ export const INBOX_DATE_PRESETS: Record<InboxDatePreset, string> = {
   '30d': 'Últimos 30 días',
 }
 
-const OPTIONS: Array<{ value: InboxDateRange; label: string }> = [
-  { value: 'default', label: 'Últimos 15 días' },
-  { value: '7d', label: INBOX_DATE_PRESETS['7d'] },
-  { value: '30d', label: INBOX_DATE_PRESETS['30d'] },
-  { value: 'all', label: 'Todo el historial' },
-  { value: 'custom', label: 'Personalizado' },
-]
+const OPTIONS: InboxDateRange[] = ['default', '7d', '30d', 'all', 'custom']
 
 export function InboxDateRangeFilter({
   range,
@@ -27,50 +26,64 @@ export function InboxDateRangeFilter({
   searching?: boolean
   onChange: (range: InboxDateRange, from?: string, to?: string) => void
 }) {
+  const [open, setOpen] = useState(false)
+  const [editingCustom, setEditingCustom] = useState(false)
+  const labels: Record<InboxDateRange, string> = {
+    ...INBOX_DATE_PRESETS,
+    default: searching ? 'Últimos 30 días (búsqueda)' : 'Últimos 15 días',
+    all: 'Todo el historial',
+    custom: 'Personalizado',
+  }
+  const label = range === 'custom'
+    ? inboxDateRangeLabel(from, to) || 'Elegir fechas'
+    : labels[range]
+
+  function apply(next: InboxDateRange, nextFrom?: string, nextTo?: string) {
+    onChange(next, nextFrom, nextTo)
+    setOpen(false)
+  }
+
   return (
-    <div className="space-y-2">
-      <select
-        className="inbox-filter-control w-full"
+    <Popover open={open} onOpenChange={(next) => {
+      if (next) setEditingCustom(range === 'custom')
+      setOpen(next)
+    }}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Rango de fechas del último mensaje, ${label}`}
+          className="inbox-filter-control flex w-full items-center justify-between gap-2 text-left"
+        >
+          {label}
+          <span aria-hidden="true" className="text-muted">▾</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        collisionPadding={12}
         aria-label="Rango de fechas del último mensaje"
-        value={range}
-        onChange={(event) => {
-          const next = event.target.value as InboxDateRange
-          if (next === 'custom') onChange('custom', from, to)
-          else onChange(next)
-        }}
+        className="max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] space-y-3 overflow-y-auto"
       >
-        {OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.value === 'default' && searching
-              ? 'Últimos 30 días (búsqueda)'
-              : option.label}
-          </option>
-        ))}
-      </select>
-      {range === 'custom' ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <label className="muted flex items-center gap-1">
-            Desde
-            <input
-              type="date"
-              value={from}
-              onChange={(event) => onChange('custom', event.target.value, to)}
-              className="inbox-filter-control"
-              aria-label="Fecha desde último mensaje"
-            />
-          </label>
-          <label className="muted flex items-center gap-1">
-            Hasta
-            <input
-              type="date"
-              value={to}
-              onChange={(event) => onChange('custom', from, event.target.value)}
-              className="inbox-filter-control"
-              aria-label="Fecha hasta último mensaje"
-            />
-          </label>
+        <div role="group" aria-label="Opciones de rango" className="flex flex-wrap gap-1.5">
+          {OPTIONS.map((option) => {
+            const selected = option === (editingCustom ? 'custom' : range)
+            return (
+              <Button
+                key={option}
+                variant={selected ? 'secondary' : 'outline'}
+                size="sm"
+                aria-pressed={selected}
+                onClick={() => option === 'custom' ? setEditingCustom(true) : apply(option)}
+              >
+                {labels[option]}
+              </Button>
+            )
+          })}
         </div>
-      ) : null}
-    </div>
+        {open && editingCustom ? (
+          <InboxDateRangeCalendar from={from} to={to} onApply={(start, end) => apply('custom', start, end)} />
+        ) : null}
+      </PopoverContent>
+    </Popover>
   )
 }

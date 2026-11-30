@@ -35,22 +35,6 @@ html[data-theme='dark'] .inbox-layout-wa {
   align-items: center;
 }
 
-.inbox-chat-filter-pills--compact {
-  gap: 4px;
-  padding: 6px 10px 8px;
-}
-
-.inbox-chat-filter-pills--compact button {
-  height: 1.75rem;
-  min-height: 1.75rem;
-  padding: 0 0.65rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1.2;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
 .inbox-chat-filter-pills--row::-webkit-scrollbar {
   display: none;
 }

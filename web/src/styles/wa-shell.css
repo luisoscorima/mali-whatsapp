@@ -562,12 +562,6 @@
   background: var(--wa-list-bg);
 }
 
-.inbox-sidebar-filters .inbox-chat-filter-pills--compact {
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
 .inbox-sidebar-filters .inbox-active-filters {
   padding: 0;
 }
