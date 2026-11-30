@@ -97,6 +97,8 @@ export type SegmentMember = {
   last_name: string;
   phone: string;
   segment_slugs: string[];
+  /** true si el contacto tiene otro vínculo en cualquier categoría */
+  can_remove: boolean;
 };
 
 export type SegmentDetail = {

@@ -4062,7 +4062,9 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
             {serviceReplies.lines.length === 0 ? (
               <p className="px-3 py-2.5 text-xs text-muted">No hay números en esta selección.</p>
             ) : (
-              <ServiceReplyQuotaList lines={serviceReplies.lines} />
+              <div className="max-h-[min(360px,calc(100vh-96px))] overflow-y-auto">
+                <ServiceReplyQuotaList lines={serviceReplies.lines} />
+              </div>
             )}
           </PopoverContent></Popover> : null}
           <InboxAlertsCenter

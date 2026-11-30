@@ -169,16 +169,31 @@ export class SegmentsService {
 
   async getDetail(area: AuthUser['area'], id: number): Promise<SegmentDetail> {
     const segment = await this.getById(area, id);
-    const members = await this.loadMembers(area, segment.slug);
+    const row = await this.prisma.segment_definitions.findFirst({
+      where: { id, area },
+      select: { slug: true, program_id: true },
+    });
+    if (!row) {
+      throw new NotFoundException('Segmento no encontrado');
+    }
+    const members = await this.loadMembers(area, row.slug, row.program_id);
     return { segment, members };
   }
 
   private async loadMembers(
     area: string,
     segmentSlug: string,
+    programId: number | null,
   ): Promise<SegmentMember[]> {
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: number; name: string; last_name: string; phone: string; segment_slugs: string[] }>
+      Array<{
+        id: number;
+        name: string;
+        last_name: string;
+        phone: string;
+        segment_slugs: string[];
+        total_slugs: number;
+      }>
     >(Prisma.sql`
       SELECT
         c.id,
@@ -190,7 +205,13 @@ export class SegmentsService {
           FROM contact_segments cs
           JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
           WHERE cs.contact_id = c.id
-        ), ARRAY[]::varchar[]) AS segment_slugs
+            AND cs.program_id IS NOT DISTINCT FROM ${programId}
+        ), ARRAY[]::varchar[]) AS segment_slugs,
+        (
+          SELECT COUNT(*)::int
+          FROM contact_segments cs_all
+          WHERE cs_all.contact_id = c.id AND cs_all.area = c.area
+        ) AS total_slugs
       FROM contacts c
       WHERE c.area = ${area}
         AND EXISTS (
@@ -199,6 +220,7 @@ export class SegmentsService {
           WHERE csf.contact_id = c.id
             AND csf.area = c.area
             AND csf.segment_slug = ${segmentSlug}
+            AND csf.program_id IS NOT DISTINCT FROM ${programId}
         )
       ORDER BY COALESCE(NULLIF(c.name, ''), c.phone) ASC, c.id DESC
       LIMIT 400
@@ -210,6 +232,7 @@ export class SegmentsService {
       last_name: row.last_name,
       phone: row.phone,
       segment_slugs: row.segment_slugs ?? [],
+      can_remove: (row.total_slugs ?? 0) > 1,
     }));
   }
 
@@ -441,18 +464,32 @@ export class SegmentsService {
     segmentId: number,
     contactId: number,
   ): Promise<SegmentDetail> {
-    const segment = await this.getById(area, segmentId);
+    await this.getById(area, segmentId);
+    const segmentRow = await this.prisma.segment_definitions.findFirst({
+      where: { id: segmentId, area },
+      select: { slug: true, program_id: true },
+    });
+    if (!segmentRow) {
+      throw new NotFoundException('Segmento no encontrado');
+    }
 
     const membership = await this.prisma.$queryRaw<
-      Array<{ id: number; segment_slugs: string[] }>
+      Array<{ id: number; segment_slugs: string[]; total_slugs: number }>
     >(Prisma.sql`
       SELECT
         c.id,
         COALESCE((
           SELECT array_agg(cs.segment_slug ORDER BY cs.segment_slug)
           FROM contact_segments cs
-          WHERE cs.contact_id = c.id AND cs.area = c.area
-        ), ARRAY[]::varchar[]) AS segment_slugs
+          WHERE cs.contact_id = c.id
+            AND cs.area = c.area
+            AND cs.program_id IS NOT DISTINCT FROM ${segmentRow.program_id}
+        ), ARRAY[]::varchar[]) AS segment_slugs,
+        (
+          SELECT COUNT(*)::int
+          FROM contact_segments cs_all
+          WHERE cs_all.contact_id = c.id AND cs_all.area = c.area
+        ) AS total_slugs
       FROM contacts c
       WHERE c.id = ${contactId}
         AND c.area = ${area}
@@ -461,7 +498,8 @@ export class SegmentsService {
           FROM contact_segments csf
           WHERE csf.contact_id = c.id
             AND csf.area = c.area
-            AND csf.segment_slug = ${segment.slug}
+            AND csf.segment_slug = ${segmentRow.slug}
+            AND csf.program_id IS NOT DISTINCT FROM ${segmentRow.program_id}
         )
     `);
 
@@ -470,27 +508,36 @@ export class SegmentsService {
       throw new NotFoundException('Ese contacto ya no pertenece a este segmento');
     }
 
-    const currentSegments = row.segment_slugs ?? [];
-    if (currentSegments.length <= 1) {
+    if (row.total_slugs <= 1) {
       throw new BadRequestException(
         'El contacto debe conservar al menos un segmento',
       );
     }
 
-    const nextSegments = currentSegments.filter((slug) => slug !== segment.slug);
-
-    await this.prisma.$transaction([
-      this.prisma.contact_segments.deleteMany({
-        where: { contact_id: contactId, area, segment_slug: segment.slug },
-      }),
-      this.prisma.contacts.update({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.contact_segments.deleteMany({
+        where: {
+          contact_id: contactId,
+          area,
+          segment_slug: segmentRow.slug,
+          program_id: segmentRow.program_id,
+        },
+      });
+      const remaining = await tx.contact_segments.findMany({
+        where: { contact_id: contactId, area },
+        select: { segment_slug: true },
+        orderBy: { segment_slug: 'asc' },
+      });
+      await tx.contacts.update({
         where: { id: contactId },
         data: {
-          segment: firstSegmentForLegacyColumn(nextSegments),
+          segment: firstSegmentForLegacyColumn(
+            remaining.map((item) => item.segment_slug),
+          ),
           updated_at: new Date(),
         },
-      }),
-    ]);
+      });
+    });
 
     return this.getDetail(area, segmentId);
   }

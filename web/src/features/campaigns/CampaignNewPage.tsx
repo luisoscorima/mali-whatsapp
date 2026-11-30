@@ -169,28 +169,29 @@ export function CampaignNewPage() {
     [lines, whatsappLineId],
   )
   const lineCategory = selectedLine?.category || ''
-  const audienceQuery =
-    categoryScope.enabled && lineCategory
-      ? `category=${encodeURIComponent(lineCategory)}`
-      : categoryScope.query
+  // La línea ya trae categoría; no esperar al catálogo (si enabled aún es false
+  // se verían ambas copias y el preview iría sin filtro).
+  const audienceQuery = lineCategory
+    ? `category=${encodeURIComponent(lineCategory)}`
+    : categoryScope.query
   const audienceQueryRef = useRef(audienceQuery)
   audienceQueryRef.current = audienceQuery
 
   const visibleSegments = useMemo(() => {
     if (!whatsappLineId) return []
-    if (!categoryScope.enabled || !lineCategory) return segments
+    if (!lineCategory) return segments
     return segments.filter(
       (segment) => itemCategory(segment.category) === lineCategory,
     )
-  }, [segments, whatsappLineId, categoryScope.enabled, lineCategory])
+  }, [segments, whatsappLineId, lineCategory])
 
   const visibleAttrDefs = useMemo(() => {
     if (!whatsappLineId) return []
-    if (!categoryScope.enabled || !lineCategory) return attrDefs
+    if (!lineCategory) return attrDefs
     return attrDefs.filter(
       (attr) => itemCategory(attr.category) === lineCategory,
     )
-  }, [attrDefs, whatsappLineId, categoryScope.enabled, lineCategory])
+  }, [attrDefs, whatsappLineId, lineCategory])
 
   const dirty = useMemo(() => {
     if (includeSegments.size > 0) return true
@@ -256,22 +257,15 @@ export function CampaignNewPage() {
     if (currentQuery.current !== categoryScope.query) return
     const grouped = new Map<string, SegmentDefinition>()
     for (const segment of segResult.data) {
-      const group = categoryScope.enabled
-        ? categoryLabel(segment.category, categoryScope.options)
+      const category = itemCategory(segment.category)
+      // Siempre distinguir por categoría: si el catálogo aún carga, enabled=false
+      // y colapsar solo por slug descartaría p. ej. inicio_dic de General.
+      const key = `${category}:${segment.slug}`
+      const group = categoryScope.education
+        ? categoryLabel(category, categoryScope.options)
         : undefined
-      const existing = grouped.get(segment.slug)
-      if (existing) {
-        const groups = [existing.group, group].filter(Boolean) as string[]
-        const uniqueGroups = [...new Set(groups)]
-        grouped.set(segment.slug, {
-          ...existing,
-          group:
-            uniqueGroups.length > 1
-              ? uniqueGroups.join(' / ')
-              : uniqueGroups[0],
-        })
-      } else {
-        grouped.set(segment.slug, { ...segment, group })
+      if (!grouped.has(key)) {
+        grouped.set(key, { ...segment, group })
       }
     }
     setSegments([...grouped.values()])
@@ -326,11 +320,16 @@ export function CampaignNewPage() {
   }, [whatsappLineId])
 
   useEffect(() => {
+    // Misma slug en otra categoría no es la misma audiencia: reiniciar al cambiar línea.
     invalidateRecipients()
+    setIncludeSegments(new Set())
+    setExcludeSegments(new Set())
+    setExcludeContactIds(new Set())
+    setExcludedContacts([])
   }, [lineCategory])
 
   useEffect(() => {
-    if (!categoryScope.enabled || !lineCategory) return
+    if (!lineCategory) return
     const allowed = new Set(
       segments
         .filter((segment) => itemCategory(segment.category) === lineCategory)
@@ -344,7 +343,7 @@ export function CampaignNewPage() {
       const next = new Set([...prev].filter((slug) => allowed.has(slug)))
       return next.size === prev.size ? prev : next
     })
-  }, [lineCategory, categoryScope.enabled, segments])
+  }, [segments, lineCategory])
 
   function invalidateRecipients() {
     setRecipientsLoaded(false)

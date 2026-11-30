@@ -31,6 +31,7 @@ type SegmentMember = {
   last_name: string
   phone: string
   segment_slugs: string[]
+  can_remove?: boolean
 }
 
 type SegmentDetail = {
@@ -330,7 +331,8 @@ export function SegmentDetailPage() {
         ) : (
           <ul className="divide-y divide-line">
             {members.map((member) => {
-              const canRemove = member.segment_slugs.length > 1
+              const canRemove =
+                member.can_remove ?? member.segment_slugs.length > 1
               return (
                 <li
                   key={member.id}
