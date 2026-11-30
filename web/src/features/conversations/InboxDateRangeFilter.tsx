@@ -30,7 +30,7 @@ export function InboxDateRangeFilter({
   return (
     <div className="space-y-2">
       <select
-        className="inbox-filter-control w-full text-sm"
+        className="inbox-filter-control w-full"
         aria-label="Rango de fechas del último mensaje"
         value={range}
         onChange={(event) => {
@@ -48,14 +48,14 @@ export function InboxDateRangeFilter({
         ))}
       </select>
       {range === 'custom' ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <label className="muted flex items-center gap-1">
             Desde
             <input
               type="date"
               value={from}
               onChange={(event) => onChange('custom', event.target.value, to)}
-              className="rounded border border-line bg-surface px-1 py-0.5 text-ink"
+              className="inbox-filter-control"
               aria-label="Fecha desde último mensaje"
             />
           </label>
@@ -65,7 +65,7 @@ export function InboxDateRangeFilter({
               type="date"
               value={to}
               onChange={(event) => onChange('custom', from, event.target.value)}
-              className="rounded border border-line bg-surface px-1 py-0.5 text-ink"
+              className="inbox-filter-control"
               aria-label="Fecha hasta último mensaje"
             />
           </label>

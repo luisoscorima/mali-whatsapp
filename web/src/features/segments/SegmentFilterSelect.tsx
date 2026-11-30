@@ -111,9 +111,9 @@ export function SegmentFilterSelect({
           <button
             type="button"
             disabled={disabled}
-            className={`flex h-9 items-center justify-between gap-2 rounded-lg border border-line bg-input px-3 text-left text-sm disabled:opacity-60 ${
+            className={`inbox-filter-control flex items-center justify-between gap-2 text-left disabled:opacity-60 ${
               compact ? 'w-auto max-w-[7.5rem] shrink-0' : 'w-full'
-            } ${hasSelection ? 'border-accent/40' : ''}`}
+            } ${hasSelection ? 'inbox-filter-control--active' : ''}`}
             aria-label={
               ariaLabel ?? (variant === 'form' ? 'Seleccionar segmentos' : 'Filtrar por segmento')
             }

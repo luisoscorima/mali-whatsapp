@@ -1131,9 +1131,10 @@ function inboxLineLabel(line: InboxLineOption): string {
   return parts.filter(Boolean).join(' · ') || 'Línea'
 }
 
-function inboxDateRangeParam(searchParams: URLSearchParams): Exclude<InboxDateRange, 'custom'> {
+function inboxDateRangeParam(searchParams: URLSearchParams): InboxDateRange {
   const range = searchParams.get('range')?.trim().toLowerCase()
-  return range === 'all' || range === '7d' || range === '30d' ? range : 'default'
+  if (range === 'all' || range === '7d' || range === '30d' || range === 'custom') return range
+  return 'default'
 }
 
 function inboxDateKeyFromParams(searchParams: URLSearchParams): string {
@@ -1149,6 +1150,7 @@ function inboxDateKeyFromParams(searchParams: URLSearchParams): string {
 
 function inboxDateKeyFromResult(filters: InboxListResult['filters']): string {
   if (filters.range === 'custom') {
+    if (!filters.from && !filters.to) return 'custom'
     return `custom\n${filters.from ?? ''}\n${filters.to ?? ''}`
   }
   return filters.range
@@ -1728,7 +1730,10 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const explicitTo = isYmdDateParam(searchParams.get('to'))
     ? searchParams.get('to')!.trim()
     : ''
-  const dateRange: InboxDateRange = explicitFrom || explicitTo ? 'custom' : inboxDateRangeParam(searchParams)
+  const dateRange: InboxDateRange =
+    explicitFrom || explicitTo || inboxDateRangeParam(searchParams) === 'custom'
+      ? 'custom'
+      : inboxDateRangeParam(searchParams)
   const selectedSegments = inboxSegmentTokens(searchParams.getAll('segment'))
   const excludedSegments = inboxSegmentTokens(searchParams.getAll('exclude_segment'))
   const page = Math.max(1, Number(searchParams.get('page') ?? '1') || 1)
@@ -1922,7 +1927,18 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     Boolean(searchQuery) ||
     dateRange !== 'default'
   const canSaveView =
-    hasActiveListFilters || searchParams.getAll('category').length > 0
+    chatFilter !== 'all' ||
+    windowMaxFilter != null ||
+    lineFilter != null ||
+    selectedSegments.length > 0 ||
+    excludedSegments.length > 0 ||
+    Boolean(searchQuery) ||
+    dateRange === '7d' ||
+    dateRange === '30d' ||
+    dateRange === 'all' ||
+    Boolean(explicitFrom) ||
+    Boolean(explicitTo) ||
+    searchParams.getAll('category').length > 0
 
   function clearListFilters() {
     const next = new URLSearchParams(searchParams)
@@ -1940,7 +1956,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     next.delete('exclude_segment')
     next.delete('from')
     next.delete('to')
-    if (!searchQuery || dateRange !== 'all') next.delete('range')
+    next.delete('range')
     setSearchParams(next)
   }
 
@@ -2706,7 +2722,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     if (range === 'custom') {
       if (isYmdDateParam(from)) next.set('from', from.trim())
       if (isYmdDateParam(to)) next.set('to', to.trim())
-      if (!next.get('from') && !next.get('to')) next.set('range', 'all')
+      if (!next.get('from') && !next.get('to')) next.set('range', 'custom')
     } else if (range !== 'default') next.set('range', range)
     setSearchParams(next)
   }
@@ -3743,7 +3759,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     archived_manual: 'Manuales',
   } as const
   const dateRangeChip = dateRange === 'custom'
-    ? [explicitFrom ? 'Desde ' + explicitFrom : '', explicitTo ? 'Hasta ' + explicitTo : ''].filter(Boolean).join(' · ')
+    ? ([explicitFrom ? 'Desde ' + explicitFrom : '', explicitTo ? 'Hasta ' + explicitTo : ''].filter(Boolean).join(' · ') || 'Personalizado')
     : dateRange === 'all' ? (searchQuery ? '' : 'Todo el historial')
       : dateRange === 'default' ? '' : INBOX_DATE_PRESETS[dateRange]
   const refineFilterCount =
@@ -3807,14 +3823,15 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
               </Button>
             </PopoverTrigger>
             <PopoverContent side="right" align="start" sideOffset={16} collisionPadding={12} className="w-80 max-w-[calc(100vw-24px)] max-h-[70vh] overflow-y-auto space-y-4">
-              <div className="flex items-center justify-between"><strong>Filtros de chats</strong>
-                <button type="button" className="text-xs text-muted underline" onClick={clearRefineFilters}>Restablecer</button>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">Filtros de chats</p>
+                <button type="button" className="text-sm text-muted underline" onClick={clearRefineFilters}>Restablecer</button>
               </div>
               {showLineFilter ? (
                 <fieldset className="inbox-filter-group space-y-2">
-                  <legend className="text-sm font-medium">Línea</legend>
+                  <legend>Línea</legend>
                   <select
-                    className="w-full rounded border border-line bg-surface px-2 py-1.5 text-sm"
+                    className="inbox-filter-control w-full"
                     aria-label="Filtrar por línea de WhatsApp"
                     value={lineFilter ?? ''}
                     onChange={(e) =>
@@ -3832,7 +3849,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                   </select>
                 </fieldset>
               ) : null}
-              <fieldset className="inbox-filter-group space-y-2"><legend className="text-sm font-medium">Clasificación · Segmentos</legend>
+              <fieldset className="inbox-filter-group space-y-2"><legend>Clasificación · Segmentos</legend>
           <SegmentFilterSelect
             segments={segmentFilterOptions}
             selectedSlugs={selectedSegments}
@@ -3844,7 +3861,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
               setSearchParams(next)
             }}
           />
-          <p className="text-xs text-muted">Excluir segmentos</p>
+          <p className="text-sm text-muted">Excluir segmentos</p>
           <SegmentFilterSelect
             segments={segmentFilterOptions}
             selectedSlugs={excludedSegments}
@@ -3860,14 +3877,14 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
             }}
           />
               </fieldset>
-              <fieldset className="inbox-filter-group space-y-2"><legend className="text-sm font-medium">Tiempo · Último mensaje</legend>
+              <fieldset className="inbox-filter-group space-y-2"><legend>Tiempo · Último mensaje</legend>
                 <InboxDateRangeFilter
                   range={dateRange} from={explicitFrom} to={explicitTo} searching={Boolean(searchQuery)}
                   onChange={setDateRangeFilter}
                 />
-                {!isArchivedChatFilter(chatFilter) ? <label className="flex items-center justify-between gap-2 text-xs">
+                {!isArchivedChatFilter(chatFilter) ? <label className="flex items-center justify-between gap-2 text-sm">
                   <span className="flex items-center gap-1"><WindowClockIcon /> Ventana restante</span>
-                  <select className="rounded border border-line bg-surface px-2 py-1" aria-label="Horas restantes de ventana" value={windowMaxFilter ?? ''}
+                  <select className="inbox-filter-control" aria-label="Horas restantes de ventana" value={windowMaxFilter ?? ''}
                     onChange={e => setWindowMaxFilter(e.target.value ? Number(e.target.value) as WindowMaxFilter : null)}>
                     <option value="">Todas</option>{WINDOW_MAX_BUCKETS.map(hours => <option key={hours} value={hours}>≤{hours}h</option>)}
                   </select>

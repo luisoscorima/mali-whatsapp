@@ -175,6 +175,23 @@ export function resolveInboxDateFilter(input: {
       includeUnreadOutside: false,
     };
   }
+  // Personalizado sin fechas aún: misma ventana por defecto, pero la UI sigue en custom.
+  if (input.range === 'custom') {
+    if (input.searchQ) {
+      return {
+        range: 'custom',
+        appliedFrom: defaultInboxSearchFromYmd(),
+        appliedTo: null,
+        includeUnreadOutside: false,
+      };
+    }
+    return {
+      range: 'custom',
+      appliedFrom: defaultInboxActivityFromYmd(),
+      appliedTo: null,
+      includeUnreadOutside: true,
+    };
+  }
   if (input.searchQ) {
     return {
       range: 'default',
