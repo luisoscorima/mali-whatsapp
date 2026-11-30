@@ -1217,10 +1217,9 @@ export class ConversationsService {
       searchQ,
       from: dateFrom,
       to: dateTo,
-      rangeAll:
-        String(rangeRaw ?? '')
-          .trim()
-          .toLowerCase() === 'all',
+      range: String(rangeRaw ?? '')
+        .trim()
+        .toLowerCase(),
     });
     const categoryOptions = await this.listEducationCategories(user);
     const categories = this.selectedEducationCategories(area, categoryOptions, query.category);

@@ -86,6 +86,22 @@ html[data-theme='dark'] .inbox-layout-wa {
   min-width: 0;
 }
 
+.inbox-filter-control {
+  box-sizing: border-box;
+  min-height: 2.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background-color: var(--input-bg);
+  color: var(--ink);
+  padding-inline: 0.75rem;
+  font: inherit;
+}
+
+.inbox-filter-control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* Chips de segmento: scroll horizontal con barra en color de acento (contactos + conversaciones) */
 .segment-filter-chips.inbox-chat-filter-pills--row {
   max-height: none;

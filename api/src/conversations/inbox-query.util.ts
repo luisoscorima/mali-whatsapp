@@ -11,6 +11,7 @@ import {
 } from '../reports/report-date-range.util';
 import type {
   InboxChatFilter,
+  InboxDateRangeMode,
   InboxWindowMaxFilter,
 } from './conversations.types';
 
@@ -111,8 +112,6 @@ export const INBOX_SEARCH_MESSAGES_MIN_CHARS = 4;
 /** Mín. dígitos para buscar en cuerpo cuando el término es solo teléfono. */
 export const INBOX_SEARCH_MESSAGES_MIN_DIGITS = 3;
 
-export type InboxDateRangeMode = 'default' | 'all' | 'custom';
-
 export function defaultInboxActivityFromYmd(): string {
   return addDaysYmd(todayYmdInDisplayTz(), -(INBOX_DEFAULT_ACTIVITY_DAYS - 1));
 }
@@ -137,15 +136,14 @@ export function inboxSearchMayScanMessages(
 }
 
 /**
- * Sin fechas ni `range=all`: últimos 15 días (+ no leídos antiguos).
- * Con búsqueda y sin fechas/`range=all`: últimos 30 días.
- * `range=all` pide el historial completo (también con búsqueda).
+ * Sin rango explícito: últimos 15 días (+ no leídos antiguos), o 30 al buscar.
+ * `range=7d` y `range=30d` aplican períodos relativos. `range=all` abarca todo el historial.
  */
 export function resolveInboxDateFilter(input: {
   searchQ: string;
   from: string | null;
   to: string | null;
-  rangeAll: boolean;
+  range?: string;
 }): {
   range: InboxDateRangeMode;
   appliedFrom: string | null;
@@ -160,10 +158,19 @@ export function resolveInboxDateFilter(input: {
       includeUnreadOutside: false,
     };
   }
-  if (input.rangeAll) {
+  if (input.range === 'all') {
     return {
       range: 'all',
       appliedFrom: null,
+      appliedTo: null,
+      includeUnreadOutside: false,
+    };
+  }
+  if (input.range === '7d' || input.range === '30d') {
+    const days = input.range === '7d' ? 7 : 30;
+    return {
+      range: input.range,
+      appliedFrom: addDaysYmd(todayYmdInDisplayTz(), -(days - 1)),
       appliedTo: null,
       includeUnreadOutside: false,
     };

@@ -69,7 +69,7 @@ const guideSteps: Record<GuideSection, GuideStep[]> = {
     {
       target: 'inbox-filters',
       title: 'Afina la lista',
-      description: 'Línea, segmentos, fechas y ventana se suman a la vista de arriba. Guarda esa combinación en la fila de vistas.',
+      description: 'Línea, segmentos, fechas y ventana se suman a la vista de arriba. Cuando apliques filtros, usa el disquete junto al buscador para guardar la vista.',
     },
     {
       target: 'inbox-conversations',

@@ -1,3 +1,6 @@
+export type InboxDatePreset = '7d' | '30d';
+export type InboxDateRangeMode = 'default' | 'all' | 'custom' | InboxDatePreset;
+
 export type InboxChatFilter =
   | 'all'
   | 'unread'
@@ -81,7 +84,7 @@ export type InboxListResult = {
     window_max: InboxWindowMaxFilter;
     from: string | null;
     to: string | null;
-    range: 'default' | 'all' | 'custom';
+    range: InboxDateRangeMode;
     applied_from: string | null;
     applied_to: string | null;
     segment_slugs: string[];
