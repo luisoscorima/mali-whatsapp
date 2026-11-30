@@ -31,6 +31,7 @@ const ONLINE_USER_IDLE_MINUTES = 5;
 function mapUserRow(row: {
   id: number;
   email: string;
+  google_picture_url: string | null;
   area: string;
   role_slug: string | null;
   is_master: boolean;
@@ -51,6 +52,7 @@ function mapUserRow(row: {
   return {
     id: row.id,
     email: row.email,
+    picture: row.google_picture_url,
     area: row.area,
     role_slug: row.role_slug,
     is_master: row.is_master,
@@ -127,6 +129,7 @@ function resolveRoleAndFlags(input: {
 const USER_SELECT = {
   id: true,
   email: true,
+  google_picture_url: true,
   area: true,
   role_slug: true,
   is_master: true,

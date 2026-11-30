@@ -1020,6 +1020,7 @@ model users {
   can_manage_leads               Boolean                 @default(false)
   first_name                     String?                 @db.VarChar(80)
   last_name                      String?                 @db.VarChar(80)
+  google_picture_url             String?
   audit_logs                     audit_logs[]
   login_logs                     login_logs[]
   user_areas                     user_areas[]

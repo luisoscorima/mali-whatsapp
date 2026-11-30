@@ -246,29 +246,22 @@ export class AuthService {
       this.config.bootstrapAdminEmail,
       email,
     );
-    const profileNames = parseGoogleProfileNames(profile);
+    const picture = profile.photos?.[0]?.value?.trim() || undefined;
+    const profileData = {
+      ...parseGoogleProfileNames(profile),
+      google_picture_url: picture ?? null,
+    };
     const existing = await this.prisma.users.findUnique({ where: { email } });
 
     if (existing) {
-      const nameData = {
-        first_name: profileNames.first_name,
-        last_name: profileNames.last_name,
-      };
-      if (isBootstrap) {
-        const updated = await this.prisma.users.update({
-          where: { email },
-          data: { ...bootstrapAdminUserData(), ...nameData },
-        });
-        return {
-          ...updated,
-          picture: profile.photos?.[0]?.value,
-        };
-      }
       const updated = await this.prisma.users.update({
         where: { email },
-        data: nameData,
+        data: {
+          ...profileData,
+          ...(isBootstrap ? bootstrapAdminUserData() : {}),
+        },
       });
-      return { ...updated, picture: profile.photos?.[0]?.value };
+      return { ...updated, picture };
     }
 
     const passwordHash = await bcrypt.hash(
@@ -280,11 +273,11 @@ export class AuthService {
       data: {
         email,
         ...newGoogleUserData(passwordHash),
-        ...profileNames,
+        ...profileData,
         ...(isBootstrap ? bootstrapAdminUserData() : {}),
       },
     });
-    return { ...created, picture: profile.photos?.[0]?.value };
+    return { ...created, picture };
   }
 
   async loginWithGoogle(

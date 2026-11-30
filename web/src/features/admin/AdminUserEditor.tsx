@@ -1,14 +1,17 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { notify } from '@/shared/notify'
 import { apiClient } from '@/shared/api'
 import { ROLE_OPTIONS } from '@/shared/auth/permissions'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { Button } from '@/shared/ui/shadcn/button'
+import { AdminUserAvatar } from './AdminUserAvatar'
+import { restoreEditorScroll, type EditorScrollPosition } from './adminUserEditorScroll'
 import type { AreaOption } from './areaLabels'
 
 type AdminUserDetail = {
   id: number
   email: string
+  picture?: string | null
   area: string
   role_slug: string | null
   is_master: boolean
@@ -28,7 +31,9 @@ type AdminUserDetail = {
 }
 
 type AdminUserEditorProps = {
-  user: { id: number; email: string } | null
+  user: { id: number; email: string; picture?: string | null } | null
+  scrollPane: RefObject<HTMLDivElement | null>
+  initialScroll: EditorScrollPosition | null
   areaOptions: AreaOption[] | 'error' | null
   onReloadAreas: () => void
   saving: boolean
@@ -67,6 +72,8 @@ function AccessCheckboxList({
 
 export function AdminUserEditor({
   user,
+  scrollPane,
+  initialScroll,
   areaOptions,
   onReloadAreas,
   saving,
@@ -82,12 +89,14 @@ export function AdminUserEditor({
   const areasHintId = useId()
   const categoriesHintId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
+  const pendingScroll = useRef(initialScroll)
   const { confirm, confirmDialog } = useConfirmDialog()
 
   const [loading, setLoading] = useState(!isNew)
   const [loadFailed, setLoadFailed] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [email, setEmail] = useState(user?.email ?? '')
+  const [picture, setPicture] = useState(user?.picture)
   const [originalAreas, setOriginalAreas] = useState<string[]>([])
   const [selectedAreas, setSelectedAreas] = useState<string[]>([])
   const [roleSlug, setRoleSlug] = useState('asesor_comercial')
@@ -121,6 +130,7 @@ export function AdminUserEditor({
       const user = result.data
       const areas = [...new Set([user.area, ...user.extra_areas])]
       setEmail(user.email)
+      setPicture(user.picture)
       setOriginalAreas(areas)
       setSelectedAreas(areas)
       setIsMaster(user.is_master)
@@ -242,22 +252,36 @@ export function AdminUserEditor({
   }
 
   const ready = !loading && !loadFailed
+  const layoutReady = ready && areaOptions !== null && (!educationSelected || categoryOptions !== null)
+
+  useLayoutEffect(() => {
+    if (!layoutReady || !scrollPane.current || !pendingScroll.current) return
+    restoreEditorScroll(scrollPane.current, pendingScroll.current)
+    pendingScroll.current = null
+  }, [layoutReady, scrollPane])
 
   return (
     <>
       <section aria-labelledby={titleId} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-wa-list-bg">
-        <header className="shrink-0 border-b border-line px-4 py-3 sm:px-5 sm:py-4">
-          <h2 ref={heading} id={titleId} tabIndex={-1} className="wrap-break-word text-lg font-semibold">
-            {isNew ? 'Nuevo usuario' : email}
-          </h2>
-          <p className="mt-1 text-sm text-muted">
-            {isNew
-              ? 'El usuario entrará con Google Workspace (@mali.pe).'
-              : 'Configura sus áreas, categorías de Educación y rol.'}
-          </p>
+        <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3 sm:px-5 sm:py-4">
+          {!isNew ? <AdminUserAvatar email={email} picture={picture} /> : null}
+          <div className="min-w-0">
+            <h2 ref={heading} id={titleId} tabIndex={-1} className="wrap-break-word text-lg font-semibold">
+              {isNew ? 'Nuevo usuario' : email}
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {isNew
+                ? 'El usuario entrará con Google Workspace (@mali.pe).'
+                : 'Configura sus áreas, categorías de Educación y rol.'}
+            </p>
+          </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+        <div
+          ref={scrollPane}
+          data-editor-ready={layoutReady || undefined}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5"
+        >
           {loadFailed ? (
             <div className="text-sm text-muted" role="status">
               <p>No se pudo cargar el usuario.</p>
@@ -288,7 +312,7 @@ export function AdminUserEditor({
                   </label>
                 ) : null}
 
-                <fieldset aria-describedby={areasHintId} className="space-y-2">
+                <fieldset data-editor-section="areas" aria-describedby={areasHintId} className="space-y-2">
                   <legend className="text-sm font-medium">Áreas</legend>
                   {areaOptions === 'error' ? (
                     <>
@@ -319,7 +343,7 @@ export function AdminUserEditor({
                   <p role="status" className="text-sm text-muted">Cargando categorías de Educación…</p>
                 ) : null}
                 {educationSelected && availableCategories.length > 0 ? (
-                  <fieldset aria-describedby={categoriesHintId} className="space-y-2">
+                  <fieldset data-editor-section="education-categories" aria-describedby={categoriesHintId} className="space-y-2">
                     <legend className="text-sm font-medium">Categorías de Educación</legend>
                     <p id={categoriesHintId} className="text-sm text-muted">
                       Selecciona al menos una categoría para definir a cuáles tendrá acceso.
@@ -328,7 +352,7 @@ export function AdminUserEditor({
                   </fieldset>
                 ) : null}
 
-                <label className="block space-y-1">
+                <label data-editor-section="role" className="block space-y-1">
                   <span className="text-sm font-medium">Rol</span>
                   <select
                     value={isMaster ? 'master' : roleSlug}
@@ -351,7 +375,7 @@ export function AdminUserEditor({
                   </span>
                 </label>
 
-                <fieldset className="space-y-2">
+                <fieldset data-editor-section="options" className="space-y-2">
                   <legend className="text-sm font-medium">Opciones</legend>
                   <label className="flex items-center gap-2 text-sm">
                     <input

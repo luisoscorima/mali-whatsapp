@@ -16,6 +16,7 @@ export type AdminUserPermissions = {
 export type AdminUserListItem = {
   id: number;
   email: string;
+  picture: string | null;
   area: string;
   is_master: boolean;
   must_change_password: boolean;

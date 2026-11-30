@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
-import { apiClient } from '@/shared/api'
+import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { apiClient, type ApiResponse } from '@/shared/api'
 import { notify } from '@/shared/notify'
-import { ModulePageHeader } from '@/shared/ui/ModulePageHeader'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
+import { WaBackButton } from '@/shared/ui/shell/WaBackLink'
+import { Button } from '@/shared/ui/shadcn/button'
 import {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -12,44 +14,32 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/shared/ui/shadcn/dialog'
+import {
+  CreateWhatsAppLineForm,
+  type LineDraft,
+  WhatsAppLineDetails,
+  WhatsAppWabaAccounts,
+} from './AdminWhatsappPanels'
+import {
+  groupWhatsAppLines,
+  phoneDigits,
+  type LineAction,
+  type WabaAction,
+  type WhatsAppLine,
+  type WhatsAppOverview,
+  type WhatsAppWaba,
+} from './adminWhatsappCatalog'
 
-type WhatsAppOverview = {
-  vault_configured: boolean
-  areas: {
-    id: number
-    slug: string
-    label: string
-    programs: { id: number; slug: string; label: string; active: boolean }[]
-  }[]
-  wabas: {
-    id: number
-    meta_waba_id: string
-    label: string
-    active: boolean
-    app_subscription_status: string
-  }[]
-  lines: {
-    id: number
-    area_slug: string
-    area_label: string
-    program_id: number | null
-    program_label: string | null
-    label: string
-    display_phone_number: string | null
-    phone_number_id: string
-    meta_waba_id: string
-    is_default: boolean
-    active: boolean
-    registration_status: string
-  }[]
-}
+const emptyDraft: LineDraft = { businessAreaId: '', programId: '', wabaId: '', label: '', phoneNumberId: '' }
+const primaryButton = 'min-h-11 in-[html[data-theme=dark]]:text-wa-shell-bg supports-[color:contrast-color(red)]:[color:contrast-color(var(--accent))]'
+
+type Panel = { type: 'line'; id: number } | { type: 'create' }
+type Workspace = 'lines' | 'wabas'
 
 /** Convención MALI: PIN = 6 primeros dígitos del número nacional (sin 51). */
-function defaultPinFromDisplayPhone(displayPhone: string | null | undefined): string {
-  const digits = String(displayPhone || '').replace(/\D/g, '')
-  if (!digits) return ''
-  const national =
-    digits.startsWith('51') && digits.length > 8 ? digits.slice(2) : digits
+function defaultPinFromDisplayPhone(displayPhone: string | null): string {
+  const digits = phoneDigits(displayPhone ?? '')
+  const national = digits.startsWith('51') && digits.length > 8 ? digits.slice(2) : digits
   return national.slice(0, 6)
 }
 
@@ -57,547 +47,422 @@ export function AdminWhatsappPage() {
   const { confirm, confirmDialog } = useConfirmDialog()
   const [data, setData] = useState<WhatsAppOverview | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [validatingId, setValidatingId] = useState<number | null>(null)
-  const [switchingId, setSwitchingId] = useState<number | null>(null)
-  const [categories, setCategories] = useState<{ id: number | null; slug: string; label: string; active: boolean }[]>([])
-  const [draft, setDraft] = useState({
-    businessAreaId: '',
-    programId: '',
-    wabaId: '',
-    label: '',
-    phoneNumberId: '',
-  })
+  const [workspace, setWorkspace] = useState<Workspace>('lines')
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [search, setSearch] = useState('')
+  const [draft, setDraft] = useState(emptyDraft)
   const [creating, setCreating] = useState(false)
-  const [syncingWabaId, setSyncingWabaId] = useState<number | null>(null)
-  const [subscribingWabaId, setSubscribingWabaId] = useState<number | null>(null)
-  const [registerLine, setRegisterLine] = useState<WhatsAppOverview['lines'][number] | null>(null)
+  const [lineActions, setLineActions] = useState<Partial<Record<number, LineAction>>>({})
+  const [wabaActions, setWabaActions] = useState<Partial<Record<number, WabaAction>>>({})
+  const [registerLine, setRegisterLine] = useState<WhatsAppLine | null>(null)
   const [registerPin, setRegisterPin] = useState('')
-  const [registering, setRegistering] = useState(false)
-  const [showCreate, setShowCreate] = useState(false)
-  const [showWabas, setShowWabas] = useState(true)
-  const [showLines, setShowLines] = useState(true)
+  const requestId = useRef(0)
+  const listPane = useRef<HTMLDivElement>(null)
+  const listTop = useRef(0)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const detailHeading = useRef<HTMLHeadingElement>(null)
+  const restoreListFocus = useRef(false)
 
-  function load() {
-    void apiClient.get<WhatsAppOverview>('/api/admin/whatsapp').then((result) => {
-      if (!result.ok) {
-        notify.error(result.error)
-        setLoadFailed(true)
+  const grouped = useMemo(() => data ? groupWhatsAppLines(data, search) : [], [data, search])
+  const selected = panel?.type === 'line' ? data?.lines.find((line) => line.id === panel.id) : undefined
+  const showCreate = panel?.type === 'create'
+  const hasDetail = showCreate || Boolean(selected)
+  const registering = registerLine !== null && lineActions[registerLine.id] === 'register'
+
+  async function load() {
+    const id = ++requestId.current
+    setLoadFailed(false)
+    try {
+      const result = await apiClient.get<WhatsAppOverview>('/api/admin/whatsapp')
+      if (id !== requestId.current) return
+      if (result.ok) {
+        setData(result.data)
         return
       }
-      setData(result.data)
-    })
+      notify.error(result.error)
+    } catch {
+      if (id === requestId.current) notify.error('No se pudo cargar el catálogo de líneas.')
+    }
+    if (id === requestId.current) setLoadFailed(true)
   }
 
   useEffect(() => {
-    load()
-    void apiClient
-      .get<{ id: number | null; slug: string; label: string; active: boolean }[]>(
-        '/api/admin/areas/educacion/categories',
-      )
-      .then((result) => {
-        if (result.ok) setCategories(result.data.filter((item) => item.active))
-      })
+    void load()
   }, [])
 
-  async function validateLine(id: number) {
-    setValidatingId(id)
-    const result = await apiClient.post<unknown>(`/api/admin/whatsapp/lines/${id}/validate`, {})
-    setValidatingId(null)
-    if (!result.ok) {
-      notify.error(result.error)
-      return
+  useLayoutEffect(() => {
+    if (workspace !== 'lines') return
+    if (listPane.current?.clientHeight) listPane.current.scrollTop = listTop.current
+    if (hasDetail) detailHeading.current?.focus({ preventScroll: true })
+    else if (restoreListFocus.current) {
+      restoreListFocus.current = false
+      searchInput.current?.focus({ preventScroll: true })
     }
-    notify.success('Línea validada contra Meta.')
-    load()
+  }, [workspace, panel, hasDetail])
+
+  function rememberListScroll() {
+    if (listPane.current?.clientHeight) listTop.current = listPane.current.scrollTop
   }
 
-  async function syncWabaLines(wabaId: number, wabaLabel: string) {
+  function openPanel(next: Panel | null) {
+    if (creating) return
+    rememberListScroll()
+    restoreListFocus.current = next === null
+    setPanel(next)
+  }
+
+  function changeWorkspace(next: Workspace) {
+    if (workspace === next) return
+    rememberListScroll()
+    setWorkspace(next)
+  }
+
+  async function runLineAction(
+    line: WhatsAppLine,
+    action: LineAction,
+    send: () => Promise<ApiResponse<unknown>>,
+    success: string,
+  ) {
+    if (lineActions[line.id]) return false
+    setLineActions((current) => ({ ...current, [line.id]: action }))
+    try {
+      const result = await send()
+      if (!result.ok) {
+        notify.error(result.error)
+        return false
+      }
+      notify.success(success)
+      await load()
+      return true
+    } catch {
+      notify.error('No se pudo completar la acción de la línea.')
+      return false
+    } finally {
+      setLineActions((current) => ({ ...current, [line.id]: undefined }))
+    }
+  }
+
+  async function runWabaAction<T>(
+    waba: WhatsAppWaba,
+    action: WabaAction,
+    send: () => Promise<ApiResponse<T>>,
+    success: (result: T) => string,
+  ) {
+    if (wabaActions[waba.id]) return
+    setWabaActions((current) => ({ ...current, [waba.id]: action }))
+    try {
+      const result = await send()
+      if (!result.ok) {
+        notify.error(result.error)
+        return
+      }
+      notify.success(success(result.data))
+      await load()
+    } catch {
+      notify.error('No se pudo completar la acción de la cuenta WABA.')
+    } finally {
+      setWabaActions((current) => ({ ...current, [waba.id]: undefined }))
+    }
+  }
+
+  async function syncWaba(waba: WhatsAppWaba) {
     const accepted = await confirm({
       title: 'Sincronizar números con Meta',
-      description: `Consulta la WABA «${wabaLabel}» en Meta. Los números nuevos se crean inactivos; no se activan solos ni se borran líneas.`,
+      description: `Consulta la cuenta «${waba.label}» en Meta. Los números nuevos se importan como borradores inactivos. La sincronización conserva las líneas existentes.`,
       confirmLabel: 'Sincronizar',
     })
     if (!accepted) return
-    setSyncingWabaId(wabaId)
-    const result = await apiClient.post<{
-      created: { label: string }[]
-      updated: { label: string }[]
+    await runWabaAction(waba, 'sync', () => apiClient.post<{
+      created: unknown[]
+      updated: unknown[]
       unchanged: unknown[]
-      missing_in_meta: { label: string }[]
-      skipped: { reason: string }[]
+      missing_in_meta: unknown[]
+      skipped: unknown[]
       meta_count: number
-    }>(`/api/admin/whatsapp/wabas/${wabaId}/sync-lines`, {})
-    setSyncingWabaId(null)
-    if (!result.ok) {
-      notify.error(result.error)
-      return
-    }
-    const { created, updated, unchanged, missing_in_meta, skipped, meta_count } = result.data
-    const parts = [
-      `${meta_count} en Meta`,
-      `${created.length} nuevas`,
-      `${updated.length} actualizadas`,
-      `${unchanged.length} igual`,
-    ]
-    if (missing_in_meta.length) parts.push(`${missing_in_meta.length} solo en Mali`)
-    if (skipped.length) parts.push(`${skipped.length} omitidas`)
-    notify.success(`Sincronización: ${parts.join(' · ')}.`)
-    load()
+    }>(`/api/admin/whatsapp/wabas/${waba.id}/sync-lines`, {}), (result) => {
+      const parts = [
+        `${result.meta_count} en Meta`,
+        `${result.created.length} nuevas`,
+        `${result.updated.length} actualizadas`,
+        `${result.unchanged.length} sin cambios`,
+      ]
+      if (result.missing_in_meta.length) parts.push(`${result.missing_in_meta.length} solo en MALI`)
+      if (result.skipped.length) parts.push(`${result.skipped.length} omitidas`)
+      return `Sincronización completada. ${parts.join(' · ')}.`
+    })
   }
 
-  async function subscribeWaba(wabaId: number, wabaLabel: string) {
+  async function subscribeWaba(waba: WhatsAppWaba) {
     const accepted = await confirm({
       title: 'Suscribir app a la WABA',
-      description: `Suscribe esta app a «${wabaLabel}» para recibir webhooks de mensajes entrantes.`,
+      description: `Suscribe esta aplicación a «${waba.label}» para recibir webhooks de mensajes entrantes.`,
       confirmLabel: 'Suscribir',
     })
     if (!accepted) return
-    setSubscribingWabaId(wabaId)
-    const result = await apiClient.post<{
-      inspection?: { appSubscriptionStatus?: string }
-    }>(`/api/admin/whatsapp/wabas/${wabaId}/subscribe`, {})
-    setSubscribingWabaId(null)
-    if (!result.ok) {
-      notify.error(result.error)
-      return
-    }
-    const status = result.data.inspection?.appSubscriptionStatus || 'ok'
-    notify.success(`Suscripción: ${status}.`)
-    load()
+    await runWabaAction(
+      waba,
+      'subscribe',
+      () => apiClient.post<{ inspection?: { appSubscriptionStatus?: string } }>(
+        `/api/admin/whatsapp/wabas/${waba.id}/subscribe`,
+        {},
+      ),
+      (result) => result.inspection?.appSubscriptionStatus === 'subscribed'
+        ? 'Aplicación suscrita a la cuenta WABA.'
+        : 'Solicitud de suscripción enviada. Consulta el estado de la cuenta WABA.',
+    )
   }
 
-  async function submitRegister() {
-    if (!registerLine) return
-    if (!/^\d{6}$/.test(registerPin.trim())) {
-      notify.error('El PIN debe ser de 6 dígitos.')
-      return
-    }
-    setRegistering(true)
-    const result = await apiClient.post(`/api/admin/whatsapp/lines/${registerLine.id}/register`, {
-      pin: registerPin.trim(),
-    })
-    setRegistering(false)
-    if (!result.ok) {
-      notify.error(result.error)
-      return
-    }
-    notify.success('Número registrado en Cloud API. Ya puedes Activar.')
-    setRegisterLine(null)
-    setRegisterPin('')
-    load()
-  }
-
-  async function setLineActive(line: WhatsAppOverview['lines'][number], active: boolean) {
+  async function setLineActive(line: WhatsAppLine) {
+    const active = !line.active
     if (!active) {
       const accepted = await confirm({
         title: 'Desactivar línea',
-        description: `${line.label} deja de enviar y de recibir por este número.`,
+        description: `«${line.label}» dejará de enviar y recibir mensajes por este número.`,
         confirmLabel: 'Desactivar',
         tone: 'danger',
       })
       if (!accepted) return
     }
-    setSwitchingId(line.id)
-    const result = await apiClient.post(
-      `/api/admin/whatsapp/lines/${line.id}/${active ? 'activate' : 'deactivate'}`,
-      {},
+    const action = active ? 'activate' : 'deactivate'
+    await runLineAction(
+      line,
+      action,
+      () => apiClient.post(`/api/admin/whatsapp/lines/${line.id}/${action}`, {}),
+      active ? 'Línea activada.' : 'Línea desactivada.',
     )
-    setSwitchingId(null)
-    if (!result.ok) {
-      notify.error(result.error)
-      return
-    }
-    notify.success(active ? 'Línea activada.' : 'Línea desactivada.')
-    load()
   }
 
-  if (loadFailed) {
-    return <p className="muted">No se pudo cargar el catálogo de líneas.</p>
-  }
-  if (!data) {
-    return <p className="muted">Cargando…</p>
+  async function submitRegister() {
+    if (!registerLine || !/^\d{6}$/.test(registerPin)) return
+    const ok = await runLineAction(
+      registerLine,
+      'register',
+      () => apiClient.post(`/api/admin/whatsapp/lines/${registerLine.id}/register`, { pin: registerPin }),
+      'Número registrado en Cloud API. Ya puedes activar la línea.',
+    )
+    if (ok) {
+      setRegisterLine(null)
+      setRegisterPin('')
+    }
   }
 
-  const selectedArea = data.areas.find((area) => String(area.id) === draft.businessAreaId)
-  const programs = (selectedArea?.programs ?? []).filter((program) => program.active)
-  const grouped = data.areas.flatMap((area) => {
-    const lines = data.lines.filter((line) => line.area_slug === area.slug)
-    if (!lines.length) return []
-    const usesCategories =
-      area.programs.some((program) => program.active) || lines.some((line) => line.program_id != null)
-    if (!usesCategories) {
-      return [{ key: area.slug, label: area.label, categories: [{ key: 'lines', label: null, lines }] }]
+  async function createLine(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (creating) return
+    setCreating(true)
+    try {
+      const result = await apiClient.post<{ id: number }>('/api/admin/whatsapp/lines', {
+        business_area_id: Number(draft.businessAreaId),
+        program_id: draft.programId ? Number(draft.programId) : null,
+        waba_id: Number(draft.wabaId),
+        label: draft.label,
+        phone_number_id: draft.phoneNumberId,
+      })
+      if (!result.ok) {
+        notify.error(result.error)
+        return
+      }
+      setDraft(emptyDraft)
+      notify.success('Línea creada como borrador. Regístrala en Cloud API para activarla.')
+      await load()
+      setPanel({ type: 'line', id: result.data.id })
+    } catch {
+      notify.error('No se pudo crear la línea.')
+    } finally {
+      setCreating(false)
     }
-    const placed = new Set<number>()
-    const categories: { key: string; label: string | null; lines: typeof lines }[] = []
-    const general = lines.filter((line) => line.program_id == null)
-    if (general.length) {
-      general.forEach((line) => placed.add(line.id))
-      categories.push({ key: 'general', label: 'General', lines: general })
-    }
-    for (const program of area.programs) {
-      const bucket = lines.filter((line) => line.program_id === program.id)
-      if (!bucket.length) continue
-      bucket.forEach((line) => placed.add(line.id))
-      categories.push({ key: String(program.id), label: program.label, lines: bucket })
-    }
-    const rest = lines.filter((line) => !placed.has(line.id))
-    if (rest.length) {
-      categories.push({ key: 'other', label: rest[0]?.program_label || 'Sin categoría', lines: rest })
-    }
-    return [{ key: area.slug, label: area.label, categories }]
-  })
+  }
+
+  if (!data) return loadFailed ? (
+    <div className="space-y-3 text-sm text-muted" role="status">
+      <p>No se pudo cargar el catálogo de líneas.</p>
+      <Button variant="outline" onClick={() => void load()}>Reintentar</Button>
+    </div>
+  ) : <p className="text-sm text-muted" role="status">Cargando líneas…</p>
 
   return (
-    <div className="space-y-4">
-      <ModulePageHeader
-        title="Líneas"
-        description="Catálogo de números WhatsApp, WABAs y registro en Cloud API."
-      />
-      <p className="text-sm text-muted">
-        Glosario: WABA = cuenta de negocio Meta · Phone number ID = ID del número en Meta ·
-        Registrar = conectar el número a Cloud API con PIN.
-      </p>
-      <p className="text-sm text-muted">
-        {data.vault_configured
-          ? 'La bóveda de tokens está configurada.'
-          : 'La bóveda de tokens no está configurada. Las líneas siguen usando variables de entorno.'}
-      </p>
-
-      <section className="rounded-xl border border-line bg-surface-strong p-4">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between gap-2 text-left text-sm font-medium"
-          onClick={() => setShowCreate((v) => !v)}
-          aria-expanded={showCreate}
-        >
-          <span>Alta de línea</span>
-          <span className="text-muted" aria-hidden>
-            {showCreate ? '−' : '+'}
-          </span>
-        </button>
-        {showCreate ? (
-          <form
-            className="mt-3 space-y-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              setCreating(true)
-              void apiClient
-                .post('/api/admin/whatsapp/lines', {
-                  business_area_id: Number(draft.businessAreaId),
-                  waba_id: Number(draft.wabaId),
-                  program_id: draft.programId ? Number(draft.programId) : null,
-                  label: draft.label,
-                  phone_number_id: draft.phoneNumberId,
-                })
-                .then((result) => {
-                  setCreating(false)
-                  if (!result.ok) {
-                    notify.error(result.error)
-                    return
-                  }
-                  setDraft({
-                    businessAreaId: '',
-                    programId: '',
-                    wabaId: '',
-                    label: '',
-                    phoneNumberId: '',
-                  })
-                  notify.success(
-                    'Línea creada como borrador. Valídala en Meta antes de usarla.',
-                  )
-                  load()
-                })
-            }}
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${workspace === 'lines' && hasDetail ? 'max-lg:hidden' : ''}`}>
+        <nav aria-label="Gestión de WhatsApp" className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={workspace === 'lines' ? 'secondary' : 'ghost'}
+            aria-pressed={workspace === 'lines'}
+            onClick={() => changeWorkspace('lines')}
           >
-            <p className="text-sm text-muted">
-              Hace falta el ID del número en Meta y la WABA. Queda inactiva: primero Valida en
-              Meta y después Activar.
-            </p>
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="text-sm">
-                <span className="text-muted">Nombre</span>
+            Catálogo de líneas
+          </Button>
+          <Button
+            variant={workspace === 'wabas' ? 'secondary' : 'ghost'}
+            aria-pressed={workspace === 'wabas'}
+            onClick={() => changeWorkspace('wabas')}
+          >
+            Cuentas WABA
+          </Button>
+        </nav>
+        {workspace === 'lines' ? (
+          <Button className={primaryButton} disabled={creating || showCreate} onClick={() => openPanel({ type: 'create' })}>
+            Nueva línea
+          </Button>
+        ) : null}
+      </div>
+      {loadFailed ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm text-muted" role="status">
+          <span>No se pudo actualizar el catálogo.</span>
+          <Button variant="outline" size="sm" onClick={() => void load()}>Reintentar</Button>
+        </div>
+      ) : null}
+
+      {workspace === 'wabas' ? (
+        <WhatsAppWabaAccounts
+          data={data}
+          actions={wabaActions}
+          onSync={(waba) => void syncWaba(waba)}
+          onSubscribe={(waba) => void subscribeWaba(waba)}
+        />
+      ) : (
+        <div className="grid min-h-80 flex-1 grid-rows-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(15rem,19rem)_minmax(0,1fr)]">
+          <section
+            aria-label="Lista de líneas"
+            className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-wa-list-bg ${hasDetail ? 'max-lg:hidden' : ''}`}
+          >
+            <div className="shrink-0 border-b border-line p-3">
+              <label className="block">
+                <span className="sr-only">Buscar línea</span>
                 <input
-                  className="mt-1 block rounded-lg border border-line bg-surface px-3 py-2"
-                  value={draft.label}
-                  onChange={(event) => setDraft({ ...draft, label: event.target.value })}
+                  ref={searchInput}
+                  type="search"
+                  className="min-h-10 w-full rounded-lg border border-line bg-input px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent"
+                  placeholder="Buscar nombre, número o área…"
+                  value={search}
+                  onChange={(event) => {
+                    listTop.current = 0
+                    if (listPane.current) listPane.current.scrollTop = 0
+                    setSearch(event.target.value)
+                  }}
                 />
               </label>
-              <label className="text-sm">
-                <span className="text-muted">ID del número (Phone number ID)</span>
-                <input
-                  className="mt-1 block rounded-lg border border-line bg-surface px-3 py-2"
-                  value={draft.phoneNumberId}
-                  onChange={(event) =>
-                    setDraft({ ...draft, phoneNumberId: event.target.value })
-                  }
-                />
-              </label>
-              <label className="text-sm">
-                <span className="text-muted">Área</span>
-                <select
-                  className="mt-1 block rounded-lg border border-line bg-surface px-3 py-2"
-                  value={draft.businessAreaId}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      businessAreaId: event.target.value,
-                      programId: '',
-                    })
-                  }
-                >
-                  <option value="">Elegir</option>
-                  {data.areas.map((area) => (
-                    <option key={area.id} value={area.id}>
-                      {area.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selectedArea?.slug === 'educacion' ? (
-                <label className="text-sm">
-                  <span className="text-muted">Categoría</span>
-                  <select
-                    className="mt-1 block rounded-lg border border-line bg-surface px-3 py-2"
-                    value={draft.programId}
-                    onChange={(event) =>
-                      setDraft({ ...draft, programId: event.target.value })
-                    }
-                  >
-                    <option value="">General</option>
-                    {programs.map((program) => (
-                      <option key={program.id} value={program.id}>
-                        {program.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-              <label className="text-sm">
-                <span className="text-muted">WABA</span>
-                <select
-                  className="mt-1 block rounded-lg border border-line bg-surface px-3 py-2"
-                  value={draft.wabaId}
-                  onChange={(event) => setDraft({ ...draft, wabaId: event.target.value })}
-                >
-                  <option value="">Elegir</option>
-                  {data.wabas.map((waba) => (
-                    <option key={waba.id} value={waba.id}>
-                      {waba.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="submit" className="small-btn min-h-11" disabled={creating}>
-                Crear
-              </button>
             </div>
-          </form>
-        ) : null}
-      </section>
-
-      <section className="rounded-xl border border-line bg-surface-strong p-4">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between gap-2 text-left text-sm font-medium"
-          onClick={() => setShowWabas((v) => !v)}
-          aria-expanded={showWabas}
-        >
-          <span>WABAs ({data.wabas.length})</span>
-          <span className="text-muted" aria-hidden>
-            {showWabas ? '−' : '+'}
-          </span>
-        </button>
-        {showWabas ? (
-          <div className="mt-3 space-y-2">
-            <p className="text-sm text-muted">
-              Sincronizar trae números nuevos como borrador. Suscribir enlaza la app a la WABA
-              (webhooks).
-            </p>
-            <ul className="space-y-2">
-              {data.wabas.map((waba) => (
-                <li
-                  key={waba.id}
-                  className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-2 last:border-b-0"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm">
-                      {waba.label}
-                      {waba.active ? '' : ' · inactiva'}
-                    </p>
-                    <p className="text-sm text-muted">
-                      …{waba.meta_waba_id.slice(-6)}
-                      {' · '}
-                      {waba.app_subscription_status || 'suscripción desconocida'}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className="small-btn secondary min-h-11"
-                      disabled={subscribingWabaId === waba.id || syncingWabaId === waba.id}
-                      onClick={() => void subscribeWaba(waba.id, waba.label)}
-                    >
-                      {subscribingWabaId === waba.id ? 'Suscribiendo…' : 'Suscribir app'}
-                    </button>
-                    <button
-                      type="button"
-                      className="small-btn min-h-11"
-                      disabled={syncingWabaId === waba.id || subscribingWabaId === waba.id}
-                      onClick={() => void syncWabaLines(waba.id, waba.label)}
-                    >
-                      {syncingWabaId === waba.id ? 'Sincronizando…' : 'Sincronizar con Meta'}
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="space-y-3">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-surface-strong px-4 py-3 text-left text-sm font-medium"
-          onClick={() => setShowLines((v) => !v)}
-          aria-expanded={showLines}
-        >
-          <span>Líneas por área ({data.lines.length})</span>
-          <span className="text-muted" aria-hidden>
-            {showLines ? '−' : '+'}
-          </span>
-        </button>
-        {showLines ? (
-          <div className="space-y-4">
-            <p className="text-sm text-muted">
-              Flujo típico: Pendiente → Registrar en Cloud API (PIN) → Activar. El registro
-              también valida la línea contra Meta.
-            </p>
-            {grouped.map((area) => (
-          <section key={area.key} className="overflow-hidden rounded-xl border border-line">
-            <h2 className="border-b border-line bg-surface-strong px-4 py-2 text-sm font-medium">{area.label}</h2>
-            {area.categories.map((category, index) => (
-              <div key={category.key} className={index < area.categories.length - 1 ? 'border-b border-line' : ''}>
-                {category.label ? (
-                  <h3 className="border-b border-line px-4 py-2 text-xs font-medium text-muted">{category.label}</h3>
-                ) : null}
-                <ul>
-                  {category.lines.map((line) => (
-                    <li
-                      key={line.id}
-                      className={`flex flex-wrap items-center justify-between gap-3 border-b border-line py-3 last:border-b-0 ${category.label ? 'pl-8 pr-4' : 'px-4'}`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="flex items-center gap-1.5 text-sm">
-                          {line.active ? (
-                            <span
-                              className="admin-online-dot"
-                              title="Línea activa"
-                              aria-label="Línea activa"
-                            />
-                          ) : null}
-                          <span>
-                            {line.label}
-                            {line.is_default ? ' · predeterminada' : ''}
-                            {line.active ? '' : ' · inactiva'}
-                          </span>
-                        </p>
-                        <p className="text-sm text-muted">
-                          {line.display_phone_number || 'Sin número visible'}
-                          {' · WABA …'}
-                          {line.meta_waba_id.slice(-6)}
-                          {' · '}
-                          {line.registration_status}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {line.area_slug === 'educacion' ? (
-                          <select
-                            className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
-                            aria-label="Categoría"
-                            value={line.program_id ?? ''}
-                            onChange={(event) => {
-                              const programId = event.target.value ? Number(event.target.value) : null
-                              void apiClient
-                                .patch(`/api/admin/whatsapp/lines/${line.id}/category`, { program_id: programId })
-                                .then((result) => {
-                                  if (!result.ok) {
-                                    notify.error(result.error)
-                                    return
-                                  }
-                                  notify.success('La línea quedó en la categoría elegida. Sus chats se ven ahí.')
-                                  load()
-                                })
-                            }}
-                          >
-                            {categories.map((item) => (
-                              <option key={item.slug} value={item.id ?? ''}>
-                                {item.label}
-                              </option>
-                            ))}
-                          </select>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="small-btn secondary"
-                          title={
-                            line.registration_status === 'validated'
-                              ? 'Ya registrado en Cloud API'
-                              : undefined
-                          }
-                          disabled={
-                            line.registration_status === 'validated' ||
-                            validatingId === line.id ||
-                            switchingId === line.id ||
-                            registering
-                          }
-                          onClick={() => {
-                            setRegisterPin(defaultPinFromDisplayPhone(line.display_phone_number))
-                            setRegisterLine(line)
-                          }}
-                        >
-                          Registrar Cloud API
-                        </button>
-                        {line.registration_status === 'validated' ? (
-                          <button
-                            type="button"
-                            className="small-btn secondary"
-                            title="Volver a comprobar la línea y su nombre visible en Meta"
-                            disabled={validatingId === line.id || switchingId === line.id}
-                            onClick={() => void validateLine(line.id)}
-                          >
-                            {validatingId === line.id ? 'Validando…' : 'Revalidar en Meta'}
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className={line.active ? 'small-btn secondary' : 'small-btn'}
-                          disabled={validatingId === line.id || switchingId === line.id}
-                          onClick={() => void setLineActive(line, !line.active)}
-                        >
-                          {switchingId === line.id
-                            ? 'Guardando…'
-                            : line.active
-                              ? 'Desactivar'
-                              : 'Activar'}
-                        </button>
-                      </div>
-                    </li>
+            <div
+              ref={listPane}
+              className="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain"
+              onScroll={rememberListScroll}
+            >
+              {grouped.length === 0 ? (
+                <p className="p-4 text-sm text-muted" role="status">
+                  {search.trim() ? 'Ninguna línea coincide con la búsqueda.' : 'Todavía no hay líneas en el catálogo.'}
+                </p>
+              ) : grouped.map((area) => (
+                <section key={area.slug} className="space-y-1 p-2">
+                  <h2 className="px-2 pt-1 text-sm font-semibold">{area.label}</h2>
+                  {area.categories.map((category) => (
+                    <div key={category.id ?? 'general'}>
+                      {category.label ? <h3 className="px-2 py-1 text-xs text-muted">{category.label}</h3> : null}
+                      <ul className="space-y-1">
+                        {category.lines.map((line) => {
+                          const active = selected?.id === line.id
+                          return (
+                            <li key={line.id}>
+                              <button
+                                type="button"
+                                aria-current={active || undefined}
+                                disabled={creating}
+                                onClick={() => openPanel({ type: 'line', id: line.id })}
+                                className={`flex w-full min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${active ? 'border-line bg-accent-soft' : 'border-transparent hover:bg-surface-strong'}`}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-sm font-semibold" title={line.label}>{line.label}</span>
+                                  <span className="block truncate text-xs text-muted tabular-nums">
+                                    {line.display_phone_number || line.phone_number_id}
+                                  </span>
+                                </span>
+                                <span className={`shrink-0 rounded-full px-2 py-1 text-xs ${line.active ? 'bg-accent-soft text-ink' : 'bg-surface-strong text-muted'}`}>
+                                  {line.active ? 'Activa' : line.registration_status === 'draft' ? 'Borrador' : 'Inactiva'}
+                                </span>
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </div>
                   ))}
-                </ul>
-              </div>
-            ))}
+                </section>
+              ))}
+            </div>
           </section>
-        ))}
-          </div>
-        ) : null}
-      </section>
+
+          {hasDetail ? (
+            <section aria-labelledby="whatsapp-line-detail-title" className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-wa-list-bg">
+              <header className="flex shrink-0 items-start gap-3 border-b border-line px-4 py-3 sm:px-5 sm:py-4">
+                <div className="lg:hidden">
+                  <WaBackButton label="Volver a la lista de líneas" onClick={() => openPanel(null)} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 ref={detailHeading} id="whatsapp-line-detail-title" tabIndex={-1} className="wrap-anywhere text-lg font-semibold">
+                    {showCreate ? 'Nueva línea' : selected?.label}
+                  </h2>
+                  <p className="mt-1 wrap-anywhere text-sm text-muted tabular-nums">
+                    {showCreate ? 'Se crea como borrador. Puedes registrarla en Cloud API después.' : selected?.display_phone_number || 'Sin número visible'}
+                  </p>
+                </div>
+                {selected ? (
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <span className={`rounded-full px-2 py-1 text-xs ${selected.active ? 'bg-accent-soft text-ink' : 'bg-surface-strong text-muted'}`}>
+                      {selected.active ? 'Activa' : 'Inactiva'}
+                    </span>
+                    {selected.is_default ? <span className="text-xs text-muted">Predeterminada</span> : null}
+                  </div>
+                ) : null}
+              </header>
+              {showCreate ? (
+                <CreateWhatsAppLineForm
+                  data={data}
+                  draft={draft}
+                  creating={creating}
+                  onChange={setDraft}
+                  onCancel={() => openPanel(null)}
+                  onSubmit={(event) => void createLine(event)}
+                />
+              ) : selected ? (
+                <WhatsAppLineDetails
+                  key={selected.id}
+                  line={selected}
+                  waba={data.wabas.find((waba) => waba.meta_waba_id === selected.meta_waba_id)}
+                  area={data.areas.find((area) => area.slug === selected.area_slug)}
+                  pending={lineActions[selected.id]}
+                  onCategoryChange={(programId) => void runLineAction(
+                    selected,
+                    'category',
+                    () => apiClient.patch(`/api/admin/whatsapp/lines/${selected.id}/category`, { program_id: programId }),
+                    'Categoría actualizada.',
+                  )}
+                  onRegister={() => {
+                    setRegisterPin(defaultPinFromDisplayPhone(selected.display_phone_number))
+                    setRegisterLine(selected)
+                  }}
+                  onValidate={() => void runLineAction(
+                    selected,
+                    'validate',
+                    () => apiClient.post(`/api/admin/whatsapp/lines/${selected.id}/validate`, {}),
+                    'Línea validada contra Meta.',
+                  )}
+                  onToggleActive={() => void setLineActive(selected)}
+                />
+              ) : null}
+            </section>
+          ) : (
+            <div className="hidden place-content-center rounded-xl border border-line bg-wa-list-bg px-6 text-center lg:grid">
+              <p className="text-sm font-semibold">Selecciona una línea</p>
+              <p className="mt-1 text-sm text-muted">Aquí verás su configuración y las acciones disponibles.</p>
+            </div>
+          )}
+        </div>
+      )}
+
       {confirmDialog}
       <Dialog
-        open={registerLine != null}
+        open={registerLine !== null}
         onOpenChange={(open) => {
-          if (!open) {
+          if (!open && !registering) {
             setRegisterLine(null)
             setRegisterPin('')
           }
@@ -607,35 +472,34 @@ export function AdminWhatsappPage() {
           <DialogHeader>
             <DialogTitle>Registrar en Cloud API</DialogTitle>
             <DialogDescription>
-              {registerLine
-                ? `Pasa «${registerLine.label}» de Pendiente a Conectado. Se sugiere el PIN con los 6 primeros dígitos del número (${registerLine.display_phone_number || '—'}). Si en Meta ya tenías otro PIN, cámbialo aquí.`
-                : null}
+              {registerLine ? `Introduce el PIN del número «${registerLine.label}». Puedes cambiar el PIN sugerido si ya configuraste otro en Meta.` : null}
             </DialogDescription>
           </DialogHeader>
-          <label className="block text-sm">
-            <span className="text-muted">PIN (6 dígitos)</span>
-            <input
-              className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 tracking-widest"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              value={registerPin}
-              onChange={(event) =>
-                setRegisterPin(event.target.value.replace(/\D/g, '').slice(0, 6))
-              }
-            />
-          </label>
-          <DialogFooter>
-            <DialogClose disabled={registering}>Cancelar</DialogClose>
-            <button
-              type="button"
-              className="small-btn"
-              disabled={registering || registerPin.length !== 6}
-              onClick={() => void submitRegister()}
-            >
-              {registering ? 'Registrando…' : 'Registrar'}
-            </button>
-          </DialogFooter>
+          <form onSubmit={(event) => {
+            event.preventDefault()
+            void submitRegister()
+          }} className="flex min-h-0 flex-col">
+            <DialogBody>
+              <label className="block space-y-1 text-sm">
+                <span>PIN de 6 dígitos</span>
+                <input
+                  className="block min-h-10 w-full rounded-lg border border-line bg-input px-3 py-2 tracking-widest"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  disabled={registering}
+                  value={registerPin}
+                  onChange={(event) => setRegisterPin(phoneDigits(event.target.value).slice(0, 6))}
+                />
+              </label>
+            </DialogBody>
+            <DialogFooter>
+              <DialogClose disabled={registering}>Cancelar</DialogClose>
+              <Button type="submit" className={primaryButton} disabled={registering || registerPin.length !== 6}>
+                {registering ? 'Registrando…' : 'Registrar'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

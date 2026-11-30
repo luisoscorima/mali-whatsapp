@@ -75,10 +75,10 @@ export function AdminShell() {
   const location = useLocation()
   const showMobileBack = hasInboxDetailRoute(location.pathname)
   const sectionLabel = activeAdminLabel(location.pathname)
-  const isUsersPage = /^\/admin\/users\/?$/.test(location.pathname)
+  const usesCompactSidebar = /^\/admin\/(users|roles|lines)\/?$/.test(location.pathname)
 
   return (
-    <WaPageContents className={isUsersPage ? '[--wa-sidebar-width:12rem]' : undefined}>
+    <WaPageContents className={usesCompactSidebar ? '[--wa-sidebar-width:12rem]' : undefined}>
       <WaSidebar title="Administración">
         <div className="space-y-3">
           {ADMIN_GROUPS.map((group) => (

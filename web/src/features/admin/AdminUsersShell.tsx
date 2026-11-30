@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { apiClient } from '@/shared/api'
 import { useIntervalWhenVisible } from '@/shared/hooks/useIntervalWhenVisible'
 import { useUnsavedChangesGuard } from '@/shared/hooks/useUnsavedChangesGuard'
@@ -7,6 +7,8 @@ import { Button } from '@/shared/ui/shadcn/button'
 import { canonicalArea } from '@/shared/area/category-selection'
 import { ROLE_OPTIONS } from '@/shared/auth/permissions'
 import { AdminUserEditor } from './AdminUserEditor'
+import { AdminUserAvatar } from './AdminUserAvatar'
+import { readEditorScroll, type EditorScrollPosition } from './adminUserEditorScroll'
 import { areaLabel, type AreaOption } from './areaLabels'
 
 const ONLINE_POLL_MS = 20_000
@@ -14,6 +16,7 @@ const ONLINE_POLL_MS = 20_000
 type AdminUserListItem = {
   id: number
   email: string
+  picture?: string | null
   area: string
   role_slug: string | null
   is_master: boolean
@@ -37,6 +40,10 @@ export function AdminUsersShell() {
   const requestId = useRef(0)
   const search = useRef<HTMLInputElement>(null)
   const restoreFocus = useRef(false)
+  const listPane = useRef<HTMLDivElement>(null)
+  const listScrollTop = useRef(0)
+  const editorPane = useRef<HTMLDivElement>(null)
+  const editorScroll = useRef<EditorScrollPosition | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
 
   function load() {
@@ -78,10 +85,11 @@ export function AdminUsersShell() {
   useIntervalWhenVisible(load, ONLINE_POLL_MS)
   useUnsavedChangesGuard(dirty)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editor && restoreFocus.current) {
       restoreFocus.current = false
-      search.current?.focus()
+      search.current?.focus({ preventScroll: true })
+      if (listPane.current) listPane.current.scrollTop = listScrollTop.current
     }
   }, [editor])
 
@@ -105,7 +113,14 @@ export function AdminUsersShell() {
     })
   }, [users, query])
 
+  function rememberEditorScroll() {
+    if (editor?.mode !== 'edit') return
+    const position = readEditorScroll(editorPane.current)
+    if (position) editorScroll.current = position
+  }
+
   function closeEditor() {
+    rememberEditorScroll()
     restoreFocus.current = true
     setDirty(false)
     setEditor(null)
@@ -128,6 +143,9 @@ export function AdminUsersShell() {
       closeEditor()
       return
     }
+    if (!editor && listPane.current) listScrollTop.current = listPane.current.scrollTop
+    if (next.mode === 'create') editorScroll.current = null
+    else rememberEditorScroll()
     setDirty(false)
     setEditor(next)
   }
@@ -166,7 +184,13 @@ export function AdminUsersShell() {
             </label>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div
+            ref={listPane}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            onScroll={({ currentTarget }) => {
+              if (currentTarget.clientHeight > 0) listScrollTop.current = currentTarget.scrollTop
+            }}
+          >
             {!filtered ? (
               <div className="p-4 text-sm text-muted" role="status">
                 {loadFailed ? (
@@ -198,25 +222,28 @@ export function AdminUsersShell() {
                         aria-current={isSelected || undefined}
                         disabled={saving}
                         onClick={() => void changeEditor({ mode: 'edit', user })}
-                        className={`flex w-full min-w-0 flex-col gap-1 rounded-lg border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-wait ${isSelected ? 'border-line bg-accent-soft' : 'border-transparent hover:bg-surface-strong'}`}
+                        className={`flex w-full min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-wait ${isSelected ? 'border-line bg-accent-soft' : 'border-transparent hover:bg-surface-strong'}`}
                       >
-                        <span className="flex w-full min-w-0 items-center gap-2">
-                          {isOnline ? (
-                            <span className="admin-online-dot inline-block shrink-0" title="En línea">
-                              <span className="sr-only">En línea</span>
-                            </span>
-                          ) : null}
-                          <span className="truncate text-sm font-semibold" title={user.email}>{user.email}</span>
-                        </span>
-                        <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                          <span>{areaLabel(canonicalArea(user.area))}</span>
-                          {roleLabel && !user.is_master ? (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{roleLabel}</span>
-                            </>
-                          ) : null}
-                          {user.is_master ? <span className="area-pill area-pill--master area-pill--menu">Master</span> : null}
+                        <AdminUserAvatar email={user.email} picture={user.picture} />
+                        <span className="flex min-w-0 flex-1 flex-col gap-1">
+                          <span className="flex min-w-0 items-center gap-2">
+                            {isOnline ? (
+                              <span className="admin-online-dot inline-block shrink-0" title="En línea">
+                                <span className="sr-only">En línea</span>
+                              </span>
+                            ) : null}
+                            <span className="truncate text-sm font-semibold" title={user.email}>{user.email}</span>
+                          </span>
+                          <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                            <span>{areaLabel(canonicalArea(user.area))}</span>
+                            {roleLabel && !user.is_master ? (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{roleLabel}</span>
+                              </>
+                            ) : null}
+                            {user.is_master ? <span className="area-pill area-pill--master area-pill--menu">Master</span> : null}
+                          </span>
                         </span>
                       </button>
                     </li>
@@ -231,6 +258,8 @@ export function AdminUsersShell() {
           <AdminUserEditor
             key={selectedUser?.id ?? 'create'}
             user={selectedUser}
+            scrollPane={editorPane}
+            initialScroll={editorScroll.current}
             areaOptions={areaOptions}
             onReloadAreas={() => void loadAreas()}
             saving={saving}
