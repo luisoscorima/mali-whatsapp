@@ -29,6 +29,6 @@ export function WaLayout({
   )
 }
 
-export function WaPageContents({ children }: { children: ReactNode }) {
-  return <div className="wa-contents">{children}</div>
+export function WaPageContents({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <div className={`wa-contents ${className}`}>{children}</div>
 }
