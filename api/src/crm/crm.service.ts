@@ -558,6 +558,16 @@ export class CrmService {
     );
   }
 
+  async findPamWelcomeDelivery(messageIds: string[]) {
+    return this.prisma.campaign_logs.findMany({
+      where: {
+        whatsapp_message_id: { in: messageIds },
+        campaigns: { area: 'pam', segment: 'product_automation' },
+      },
+      select: { whatsapp_message_id: true, status: true },
+    });
+  }
+
   async listAudience(
     query: CrmAudienceQueryDto & {
       segments?: string[];

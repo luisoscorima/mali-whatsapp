@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
@@ -27,7 +28,7 @@ import { CrmSyncContactDto } from './dto/crm-sync-contact.dto';
 import { CrmSendTemplateDto } from './dto/crm-send-template.dto';
 import { LeadsService } from '../leads/leads.service';
 import { EducationLeadWorkflowService } from '../leads/education-lead-workflow.service';
-import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import { educationProgramOf, isEducationAreaSlug } from '../config/education-scope';
 import { Type } from 'class-transformer';
 import type { LeadChannel } from '../leads/leads.types';
@@ -35,6 +36,14 @@ import { BadRequestException } from '@nestjs/common';
 import { LEAD_CHANNELS, MANUAL_LEAD_SOURCE_KEYS } from '../leads/leads.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { fetchEducationSlaReport } from '../reports/education-sla-report.util';
+
+class PamWelcomeDeliveryDto {
+  @IsArray()
+  @ArrayMaxSize(100)
+  @Matches(/^wamid\.[A-Za-z0-9+/_=-]+$/, { each: true })
+  @MaxLength(150, { each: true })
+  message_ids!: string[];
+}
 
 class EducationManagementDto {
   @IsOptional() @IsInt() @Min(1) assigned_user_id?: number | null;
@@ -123,6 +132,12 @@ export class CrmController {
   async sync(@Body() body: CrmSyncContactDto) {
     const data = await this.crm.syncFromProduct(body);
     return { ok: true, data };
+  }
+
+  @Post('pam/welcome-delivery')
+  @HttpCode(200)
+  async pamWelcomeDelivery(@Body() body: PamWelcomeDeliveryDto) {
+    return { ok: true, data: await this.crm.findPamWelcomeDelivery(body.message_ids) };
   }
 
   /** Plantilla WhatsApp transaccional (p. ej. bienvenida PAM desde MALI ONE). */
