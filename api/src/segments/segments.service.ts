@@ -12,6 +12,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
 import { businessReadScope } from '../config/areas';
 import {
+  filterSegmentsByAccess,
+  segmentDefinitionAccessSql,
+} from '../business-model/segment-access.util';
+import { contactAccessPredicate } from '../config/business-scope';
+import {
   programIdForCategory,
   programScopeWhere,
 } from '../config/category-scope';
@@ -87,7 +92,7 @@ export class SegmentsService {
       orderBy: [{ sort_order: 'asc' }, { slug: 'asc' }],
       select: SEGMENT_SELECT,
     });
-    return rows.map(mapSegmentRow);
+    return filterSegmentsByAccess(rows).map(mapSegmentRow);
   }
 
   async getSummary(
@@ -101,11 +106,11 @@ export class SegmentsService {
 
   async listForFilters(area: AuthUser['area']): Promise<SegmentDefinition[]> {
     const rows = await this.prisma.segment_definitions.findMany({
-      where: { area, active: true, show_in_filter: true },
+      where: { area, active: true, show_in_filter: true, ...programScopeWhere(null) },
       orderBy: [{ sort_order: 'asc' }, { slug: 'asc' }],
       select: SEGMENT_SELECT,
     });
-    return rows.map(mapSegmentRow);
+    return filterSegmentsByAccess(rows.map(mapSegmentRow));
   }
 
   async listAssignable(area: AuthUser['area']): Promise<SegmentDefinition[]> {
@@ -115,11 +120,12 @@ export class SegmentsService {
         active: true,
         assignable: true,
         assignment_group: { not: null },
+        ...programScopeWhere(null),
       },
       orderBy: [{ sort_order: 'asc' }, { slug: 'asc' }],
       select: SEGMENT_SELECT,
     });
-    return rows.map(mapSegmentRow);
+    return filterSegmentsByAccess(rows.map(mapSegmentRow));
   }
 
   async listActiveForAudience(
@@ -131,7 +137,7 @@ export class SegmentsService {
       orderBy: [{ sort_order: 'asc' }, { slug: 'asc' }],
       select: SEGMENT_SELECT,
     });
-    return rows.map(mapSegmentRow);
+    return filterSegmentsByAccess(rows.map(mapSegmentRow));
   }
 
   async reorder(area: AuthUser['area'], orderedIds: number[]): Promise<void> {
@@ -140,11 +146,11 @@ export class SegmentsService {
       throw new BadRequestException('Lista de ids inválida');
     }
     const existing = await this.prisma.segment_definitions.findMany({
-      where: { area, id: { in: ids } },
+      where: { area, id: { in: ids }, ...programScopeWhere(null) },
       select: { id: true },
     });
-    if (existing.length !== ids.length) {
-      throw new BadRequestException('Hay segmentos que no pertenecen al área');
+    if (filterSegmentsByAccess(existing).length !== ids.length) {
+      throw new BadRequestException('Hay segmentos que no están disponibles');
     }
     await this.prisma.$transaction(
       ids.map((id, index) =>
@@ -157,27 +163,25 @@ export class SegmentsService {
   }
 
   async getById(area: AuthUser['area'], id: number): Promise<SegmentDefinition> {
-    const row = await this.prisma.segment_definitions.findFirst({
-      where: { id, area, ...programScopeWhere(null) },
-      select: SEGMENT_SELECT,
-    });
-    if (!row) {
-      throw new NotFoundException('Segmento no encontrado');
-    }
+    const { program_id, ...row } = await this.requireAccessibleSegment(area, id);
     return mapSegmentRow(row);
   }
 
-  async getDetail(area: AuthUser['area'], id: number): Promise<SegmentDetail> {
-    const segment = await this.getById(area, id);
+  private async requireAccessibleSegment(area: AuthUser['area'], id: number) {
     const row = await this.prisma.segment_definitions.findFirst({
-      where: { id, area },
-      select: { slug: true, program_id: true },
+      where: { id, area, ...programScopeWhere(null) },
+      select: { ...SEGMENT_SELECT, program_id: true },
     });
-    if (!row) {
+    if (!row || !filterSegmentsByAccess([row]).length) {
       throw new NotFoundException('Segmento no encontrado');
     }
-    const members = await this.loadMembers(area, row.slug, row.program_id);
-    return { segment, members };
+    return row;
+  }
+
+  async getDetail(area: AuthUser['area'], id: number): Promise<SegmentDetail> {
+    const { program_id, ...row } = await this.requireAccessibleSegment(area, id);
+    const members = await this.loadMembers(area, row.slug, program_id);
+    return { segment: mapSegmentRow(row), members };
   }
 
   private async loadMembers(
@@ -206,6 +210,7 @@ export class SegmentsService {
           JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
           WHERE cs.contact_id = c.id
             AND cs.program_id IS NOT DISTINCT FROM ${programId}
+            AND ${segmentDefinitionAccessSql('sd')}
         ), ARRAY[]::varchar[]) AS segment_slugs,
         (
           SELECT COUNT(*)::int
@@ -214,6 +219,7 @@ export class SegmentsService {
         ) AS total_slugs
       FROM contacts c
       WHERE c.area = ${area}
+        AND ${contactAccessPredicate('c')}
         AND EXISTS (
           SELECT 1
           FROM contact_segments csf
@@ -316,7 +322,7 @@ export class SegmentsService {
 
   async update(user: AuthUser, id: number, dto: UpdateSegmentDto) {
     const area = user.area;
-    const existing = await this.getById(area, id);
+    const existing = await this.requireAccessibleSegment(area, id);
     const newSlug = String(dto.slug).trim();
     const label = String(dto.label).trim().slice(0, 120);
     const sortOrder = Number(dto.sort_order ?? 0) || 0;
@@ -397,18 +403,28 @@ export class SegmentsService {
           select: SEGMENT_SELECT,
         });
 
-        await tx.contact_segments.updateMany({
-          where: { area, segment_slug: existing.slug },
-          data: { segment_slug: newSlug },
-        });
+        const membership = {
+          area,
+          segment_slug: existing.slug,
+          program_id: existing.program_id,
+        };
         await tx.contacts.updateMany({
-          where: { area, segment: existing.slug },
+          where: { area, segment: existing.slug, contact_segments: { some: membership } },
           data: { segment: newSlug, updated_at: new Date() },
         });
-        await tx.campaigns.updateMany({
-          where: { area, segment: existing.slug },
-          data: { segment: newSlug },
+        await tx.contact_segments.updateMany({
+          where: membership,
+          data: { segment_slug: newSlug },
         });
+        const sharedSlug = await tx.segment_definitions.count({
+          where: { area, slug: existing.slug },
+        });
+        if (!sharedSlug) {
+          await tx.campaigns.updateMany({
+            where: { area, segment: existing.slug },
+            data: { segment: newSlug },
+          });
+        }
 
         return updated;
       });
@@ -444,13 +460,25 @@ export class SegmentsService {
 
   async remove(user: AuthUser, id: number): Promise<void> {
     const area = user.area;
-    const existing = await this.getById(area, id);
-    await this.prisma.$transaction([
-      this.prisma.contact_segments.deleteMany({
-        where: { area, segment_slug: existing.slug },
-      }),
-      this.prisma.segment_definitions.delete({ where: { id } }),
-    ]);
+    const existing = await this.requireAccessibleSegment(area, id);
+    try {
+      await this.prisma.$transaction([
+        this.prisma.contact_segments.deleteMany({
+          where: { area, segment_slug: existing.slug, program_id: existing.program_id },
+        }),
+        this.prisma.segment_definitions.delete({ where: { id } }),
+      ]);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2003'
+      ) {
+        throw new ConflictException(
+          'Retira el segmento de los permisos de usuario antes de eliminarlo',
+        );
+      }
+      throw error;
+    }
     await this.auditLog.write({
       event_type: AuditEvent.SEGMENT_DELETED,
       message: `Segmento eliminado: ${existing.slug} (${area})`,
@@ -464,27 +492,12 @@ export class SegmentsService {
     segmentId: number,
     contactId: number,
   ): Promise<SegmentDetail> {
-    await this.getById(area, segmentId);
-    const segmentRow = await this.prisma.segment_definitions.findFirst({
-      where: { id: segmentId, area },
-      select: { slug: true, program_id: true },
-    });
-    if (!segmentRow) {
-      throw new NotFoundException('Segmento no encontrado');
-    }
+    const segmentRow = await this.requireAccessibleSegment(area, segmentId);
 
     const membership = await this.prisma.$queryRaw<
-      Array<{ id: number; segment_slugs: string[]; total_slugs: number }>
+      Array<{ total_slugs: number }>
     >(Prisma.sql`
       SELECT
-        c.id,
-        COALESCE((
-          SELECT array_agg(cs.segment_slug ORDER BY cs.segment_slug)
-          FROM contact_segments cs
-          WHERE cs.contact_id = c.id
-            AND cs.area = c.area
-            AND cs.program_id IS NOT DISTINCT FROM ${segmentRow.program_id}
-        ), ARRAY[]::varchar[]) AS segment_slugs,
         (
           SELECT COUNT(*)::int
           FROM contact_segments cs_all
@@ -493,6 +506,7 @@ export class SegmentsService {
       FROM contacts c
       WHERE c.id = ${contactId}
         AND c.area = ${area}
+        AND ${contactAccessPredicate('c')}
         AND EXISTS (
           SELECT 1
           FROM contact_segments csf
@@ -547,14 +561,8 @@ export class SegmentsService {
     id: number,
     includeAttributes = true,
   ): Promise<{ buffer: Buffer; filename: string }> {
-    const segment = await this.getById(area, id);
-    const segmentRow = await this.prisma.segment_definitions.findFirst({
-      where: { id, area },
-      select: { slug: true, program_id: true },
-    });
-    if (!segmentRow) {
-      throw new NotFoundException('Segmento no encontrado');
-    }
+    const { program_id, ...segmentRow } = await this.requireAccessibleSegment(area, id);
+    const segment = mapSegmentRow(segmentRow);
 
     const rows = await this.prisma.$queryRaw<
       Array<{
@@ -579,17 +587,19 @@ export class SegmentsService {
           FROM contact_segments cs
           JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
           WHERE cs.contact_id = c.id AND cs.area = ${area}
-            AND cs.program_id IS NOT DISTINCT FROM ${segmentRow.program_id}
+            AND cs.program_id IS NOT DISTINCT FROM ${program_id}
+            AND ${segmentDefinitionAccessSql('sd')}
         ), '') AS segment_labels
       FROM contacts c
       WHERE c.area = ${area}
+        AND ${contactAccessPredicate('c')}
         AND EXISTS (
           SELECT 1
           FROM contact_segments csf
           WHERE csf.contact_id = c.id
             AND csf.area = c.area
             AND csf.segment_slug = ${segmentRow.slug}
-            AND csf.program_id IS NOT DISTINCT FROM ${segmentRow.program_id}
+            AND csf.program_id IS NOT DISTINCT FROM ${program_id}
         )
       ORDER BY COALESCE(NULLIF(c.name, ''), c.phone) ASC, c.id DESC
       LIMIT ${MAX_CSV_ROWS + 1}
@@ -607,7 +617,7 @@ export class SegmentsService {
       const attrRows = await this.prisma.contact_attributes.findMany({
         where: {
           contact_id: { in: contactIds },
-          program_id: segmentRow.program_id,
+          program_id,
         },
         orderBy: [{ contact_id: 'asc' }, { attr_key: 'asc' }],
         select: { contact_id: true, attr_key: true, attr_value: true },

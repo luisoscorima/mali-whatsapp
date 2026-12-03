@@ -214,6 +214,7 @@ export function buildCampaignDetailAnalytics(
     window_days?: number;
     responded_count?: number;
   },
+  visibleLogsOnly = false,
 ): CampaignAnalytics {
   const campaignStatus = normalizeLogStatus(campaign.status);
   const sentOnly = toInt(statusCounts.sentOnly, 0);
@@ -227,15 +228,13 @@ export function buildCampaignDetailAnalytics(
     failedLogs.length,
   );
   const declaredRecipients = toInt(campaign.total_recipients, 0);
-  const totalRecipients = Math.max(
-    declaredRecipients,
-    sentCount + failedCount,
-    toInt(statusCounts.logCount, 0),
-  );
+  const totalRecipients = visibleLogsOnly
+    ? toInt(statusCounts.logCount, 0)
+    : Math.max(declaredRecipients, sentCount + failedCount, toInt(statusCounts.logCount, 0));
   const problemsCount = Math.max(totalRecipients - sentCount, 0);
   const hasIncomplete =
     ['queued', 'processing', 'scheduled'].includes(campaignStatus) &&
-    declaredRecipients > sentCount + failedCount;
+    (visibleLogsOnly || declaredRecipients > sentCount + failedCount);
 
   const respondedCount = toInt(responderMetrics?.responded_count, 0);
   const responseWindowDays = toInt(responderMetrics?.window_days, 7);
@@ -249,8 +248,8 @@ export function buildCampaignDetailAnalytics(
     0,
   );
 
-  const costInfo = buildCampaignCostSummary(campaign, deliveredCount);
-  const problemsDisplay = hasIncomplete
+  const costInfo = buildCampaignCostSummary(campaign, visibleLogsOnly ? null : deliveredCount);
+  const problemsDisplay = hasIncomplete && !visibleLogsOnly
     ? EMPTY_METRIC
     : formatCountPct(problemsCount, roundPct(problemsCount, totalRecipients), true);
 
@@ -284,10 +283,10 @@ export function buildCampaignDetailAnalytics(
     },
     globalResult: [
       metricCard(
-        'Total destinatarios',
+        visibleLogsOnly ? 'Destinatarios visibles con registro' : 'Total destinatarios',
         totalRecipients > 0 ? `${totalRecipients} (100%)` : EMPTY_METRIC,
         'neutral',
-        'Destinatarios incluidos en la campaña.',
+        visibleLogsOnly ? 'Destinatarios visibles con al menos un intento registrado.' : 'Destinatarios incluidos en la campaña.',
       ),
       metricCard(
         'Enviados',
@@ -415,26 +414,26 @@ export type CampaignTotalsRow = {
   }[];
 };
 
-export function buildCampaignIndexSummary(totals: CampaignTotalsRow) {
+export function buildCampaignIndexSummary(totals: CampaignTotalsRow, visibleLogsOnly = false) {
   const sentCount = toInt(totals.salida_ok, 0);
   const deliveredCount = toInt(totals.delivered_count, 0);
-  const totalRecipients = Math.max(
-    toInt(totals.total_recipients, 0),
-    sentCount + toInt(totals.failed_count, 0),
-  );
+  const totalRecipients = visibleLogsOnly
+    ? toInt(totals.total_logs, 0)
+    : Math.max(toInt(totals.total_recipients, 0), sentCount + toInt(totals.failed_count, 0));
   const problemsCount = Math.max(totalRecipients - sentCount, 0);
 
   let totalUsd = 0;
   let totalPen = 0;
   let campaignsWithCost = 0;
   for (const row of totals.cost_rows) {
-    const cost = buildCampaignCostSummary(row, row.delivered_count);
+    const cost = buildCampaignCostSummary(row, visibleLogsOnly ? null : row.delivered_count);
     if (cost.usdAmount === null && cost.penAmount === null) continue;
     campaignsWithCost += 1;
     totalUsd += Number(cost.usdAmount || 0);
     totalPen += Number(cost.penAmount || 0);
   }
   const hasCost = campaignsWithCost > 0;
+  const hasUnitCost = !visibleLogsOnly && hasCost && deliveredCount > 0;
 
   return {
     business: [
@@ -447,12 +446,12 @@ export function buildCampaignIndexSummary(totals: CampaignTotalsRow) {
       ),
       metricCard(
         'Costo por mensaje entregado',
-        hasCost && deliveredCount > 0
+        hasUnitCost
           ? formatDualMoney(totalUsd / deliveredCount, totalPen / deliveredCount, 4, 4)
           : EMPTY_METRIC,
         'sent',
         'Importe dividido entre entregados del área.',
-        hasCost && deliveredCount > 0
+        hasUnitCost
           ? formatDualMoneyLines(
               totalUsd / deliveredCount,
               totalPen / deliveredCount,
@@ -464,7 +463,7 @@ export function buildCampaignIndexSummary(totals: CampaignTotalsRow) {
     ],
     results: [
       metricCard(
-        'Total destinatarios',
+        visibleLogsOnly ? 'Destinatarios visibles con registro' : 'Total destinatarios',
         totalRecipients > 0 ? `${totalRecipients} (100%)` : EMPTY_METRIC,
         'neutral',
       ),

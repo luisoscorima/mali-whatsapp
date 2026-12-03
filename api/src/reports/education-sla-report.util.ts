@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type { PrismaClient } from '@prisma/client';
 import { exportFilenameDateStamp } from '../campaigns/campaign-format.util';
+import { segmentAccessContactWhere } from '../config/business-scope';
 import { programScopeWhere } from '../config/category-scope';
 import { formatAdvisorLabel } from '../users/advisor-label.util';
 import { loadEducationSlaConfig } from '../leads/education-sla-config.loader';
@@ -76,11 +77,13 @@ export async function fetchEducationSlaReport(
   const programFilter = programScopeWhere(opts.categories ?? null);
   const slaConfig = await loadEducationSlaConfig(prisma);
 
+  const segmentContact = segmentAccessContactWhere();
   const cycles = await prisma.education_lead_cycles.findMany({
     where: {
       area: 'educacion',
       started_at: { gte, lt },
       ...programFilter,
+      ...(segmentContact ? { contact: segmentContact } : {}),
     },
     select: {
       id: true,

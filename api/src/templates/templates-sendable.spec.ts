@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { businessAccessContext } from '../business-model/business-access.context';
 import { TemplatesService } from './templates.service';
 
 describe('TemplatesService sendable templates', () => {
@@ -49,5 +50,21 @@ describe('TemplatesService sendable templates', () => {
         },
       }),
     );
+  });
+
+  it('rejects a line outside the access list without broadening the template lookup', async () => {
+    await expect(businessAccessContext.run({
+      businessAreaId: 1,
+      canonicalArea: 'educacion',
+      mode: 'all',
+      lineMode: 'restricted',
+      lineIds: [],
+      programIds: [],
+      categorySlugs: null,
+      segmentInclude: null,
+      segmentExclude: [],
+    }, () => service.listSendable('educacion', { whatsappLineId: 7 })))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,9 @@ function membership(partial: {
   include_general?: boolean;
   programs?: { program_id: number; program: { slug: string; active: boolean } }[];
   lines?: { line_id: number }[];
+  line_exclusions?: { line_id: number }[];
+  segments?: AccessMembership['segments'];
+  segment_exclusions?: AccessMembership['segment_exclusions'];
   role_slug?: string;
 }): AccessMembership {
   return {
@@ -22,6 +25,9 @@ function membership(partial: {
     include_general: partial.include_general ?? false,
     programs: partial.programs ?? [],
     lines: partial.lines ?? [],
+    line_exclusions: partial.line_exclusions ?? [],
+    segments: partial.segments ?? [],
+    segment_exclusions: partial.segment_exclusions ?? [],
   };
 }
 

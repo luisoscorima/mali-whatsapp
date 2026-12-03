@@ -3,6 +3,7 @@ import type { MetricCard } from '../campaigns/campaign-analytics.util';
 import {
   areaFamilySql,
   contactAreaPredicate,
+  conversationAccessPredicate,
 } from '../config/business-scope';
 
 export type ContactDailyPoint = {
@@ -50,6 +51,7 @@ export async function fetchContactSummary(
         SELECT conv.contact_id, MAX(conv.last_message_at) AS last_msg
         FROM conversations conv
         WHERE ${areaFamilySql('conv', area)}
+          AND ${conversationAccessPredicate('conv')}
           AND conv.contact_id IS NOT NULL
         GROUP BY conv.contact_id
       ),
@@ -57,12 +59,15 @@ export async function fetchContactSummary(
         SELECT conv.phone, MAX(conv.last_message_at) AS last_msg
         FROM conversations conv
         WHERE ${areaFamilySql('conv', area)}
+          AND ${conversationAccessPredicate('conv')}
         GROUP BY conv.phone
       ),
       conv_by_user_id AS (
         SELECT conv.whatsapp_user_id, MAX(conv.last_message_at) AS last_msg
         FROM conversations conv
-        WHERE ${areaFamilySql('conv', area)} AND conv.whatsapp_user_id IS NOT NULL
+        WHERE ${areaFamilySql('conv', area)}
+          AND ${conversationAccessPredicate('conv')}
+          AND conv.whatsapp_user_id IS NOT NULL
         GROUP BY conv.whatsapp_user_id
       ),
       labeled AS (

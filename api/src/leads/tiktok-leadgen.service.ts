@@ -15,6 +15,7 @@ import {
   writeFormRoute,
 } from './lead-form-area.util';
 import { pickCursoFromAnswers } from './lead-curso.util';
+import { leadOriginSegmentAccessWhere } from './lead-origin.util';
 import { LeadsService } from './leads.service';
 
 const TT_API_BASE = 'https://business-api.tiktok.com/open_api/v1.3';
@@ -1186,8 +1187,10 @@ export class TikTokLeadgenService {
       }
     }
 
+    const segmentScope = leadOriginSegmentAccessWhere();
     const where: Prisma.tiktok_leadsWhereInput = {
       area: { in: scope.areas },
+      ...(segmentScope ? { AND: [segmentScope] } : {}),
     };
     if (formId && formIdsFromName) {
       where.form_id = formIdsFromName.includes(formId)

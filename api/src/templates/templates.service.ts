@@ -10,6 +10,8 @@ import { AuditEvent } from '../audit/audit-events';
 import { auditActor } from '../audit/audit-actor.util';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { lineAccess } from '../business-model/business-access.context';
+import { visibleConversationWhere } from '../config/business-scope';
 import {
   CreateTemplateDto,
   UpdateTemplateDto,
@@ -51,6 +53,7 @@ import {
 } from './whatsapp-meta.util';
 import {
   fetchTemplateSummary,
+  templateCampaignAccessSql,
   type TemplateSummary,
 } from './template-analytics.util';
 import { businessReadScope } from '../config/areas';
@@ -428,6 +431,10 @@ export class TemplatesService {
     options: TemplateListOptions,
   ): Promise<number | null> {
     if (options.whatsappLineId) {
+      const access = lineAccess();
+      if (access && !access.lineIds.includes(options.whatsappLineId)) {
+        throw new NotFoundException('Línea no encontrada');
+      }
       const line = await this.prisma.whatsapp_lines.findFirst({
         where: {
           id: options.whatsappLineId,
@@ -439,12 +446,10 @@ export class TemplatesService {
     }
     if (options.conversationId) {
       const conversation = await this.prisma.conversations.findFirst({
-        where: {
-          id: options.conversationId,
-          area: { in: businessReadScope(area).areas },
-        },
+        where: visibleConversationWhere(area, options.conversationId),
         select: { whatsapp_line: { select: { waba_id: true } } },
       });
+      if (!conversation) throw new NotFoundException('Conversación no encontrada');
       return conversation?.whatsapp_line?.waba_id ?? null;
     }
     return null;
@@ -583,31 +588,27 @@ export class TemplatesService {
     templateName: string,
     placeholderAliasesJson: unknown,
   ): Promise<TemplateUsage> {
-    const [massRows, directSendsCount] = await Promise.all([
-      this.prisma.campaigns.findMany({
-        where: {
-          area,
-          template_name: templateName,
-          send_mode: { not: 'direct' },
-        },
-        orderBy: { created_at: 'desc' },
-        take: 30,
-        select: {
-          id: true,
-          status: true,
-          segment: true,
-          total_recipients: true,
-          created_at: true,
-          scheduled_at: true,
-        },
-      }),
-      this.prisma.campaigns.count({
-        where: {
-          area,
-          template_name: templateName,
-          send_mode: 'direct',
-        },
-      }),
+    const usageFilter = Prisma.sql`c.area = ${area} AND c.template_name = ${templateName}
+      AND ${templateCampaignAccessSql()}`;
+    const [massRows, [directSends]] = await Promise.all([
+      this.prisma.$queryRaw<{
+        id: number;
+        status: string;
+        segment: string;
+        total_recipients: number;
+        created_at: Date;
+        scheduled_at: Date | null;
+      }[]>(Prisma.sql`
+        SELECT c.id, c.status, c.segment, c.total_recipients, c.created_at, c.scheduled_at
+        FROM campaigns c
+        WHERE ${usageFilter} AND c.send_mode <> 'direct'
+        ORDER BY c.created_at DESC
+        LIMIT 30
+      `),
+      this.prisma.$queryRaw<{ count: number }[]>(Prisma.sql`
+        SELECT COUNT(*)::int AS count FROM campaigns c
+        WHERE ${usageFilter} AND c.send_mode = 'direct'
+      `),
     ]);
 
     const aliases = parseStoredPlaceholderAliases(placeholderAliasesJson);
@@ -647,7 +648,7 @@ export class TemplatesService {
         created_at: c.created_at.toISOString(),
         scheduled_at: toIso(c.scheduled_at),
       })),
-      direct_sends_count: directSendsCount,
+      direct_sends_count: directSends?.count ?? 0,
       linked_flows: flowRows.map((f) => ({
         id: f.id,
         name: f.name,

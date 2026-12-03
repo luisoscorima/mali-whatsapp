@@ -1,6 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
 import { Prisma } from '@prisma/client';
 import {
+  businessAccessContext,
+  type BusinessAccessScope,
+} from '../business-model/business-access.context';
+import * as whatsappMeta from '../templates/whatsapp-meta.util';
+import {
   countRecipientsUnion,
   fetchRecipientsUnion,
   RecipientFilterOptions,
@@ -16,6 +21,17 @@ describe('audiencia de campañas por área y categoría', () => {
       (await db.query(query.text, query.values)).rows as T,
     segment_definitions: { findMany: jest.fn() },
   };
+  const access: BusinessAccessScope = {
+    businessAreaId: 1,
+    canonicalArea: 'educacion',
+    mode: 'all',
+    lineMode: 'restricted',
+    programIds: [],
+    lineIds: [55],
+    categorySlugs: null,
+    segmentInclude: null,
+    segmentExclude: [],
+  };
 
   beforeAll(async () => {
     db = new PGlite();
@@ -24,7 +40,8 @@ describe('audiencia de campañas por área y categoría', () => {
       CREATE TABLE contacts (id int PRIMARY KEY, person_id int NOT NULL, area text,
         name text, phone text, whatsapp_user_id text, email text, dni text,
         active boolean DEFAULT true, opt_in boolean DEFAULT true);
-      CREATE TABLE segment_definitions (area text, slug text, program_id int);
+      CREATE TABLE segment_definitions (area text, slug text, program_id int,
+        id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY);
       CREATE TABLE contact_segments (contact_id int, area text, segment_slug text, program_id int);
       CREATE TABLE conversations (contact_id int, area text, last_user_message_at timestamptz);
       INSERT INTO business_programs VALUES (10, 'ca'), (20, 'ep');
@@ -38,7 +55,7 @@ describe('audiencia de campañas por área y categoría', () => {
         (12,12,'educacion','Asignación sin definición','12');
       UPDATE contacts SET opt_in = false WHERE id=9;
       UPDATE contacts SET active = false WHERE id=10;
-      INSERT INTO segment_definitions VALUES
+      INSERT INTO segment_definitions (area, slug, program_id) VALUES
         ('educacion','interesados',NULL), ('educacion','interesados',10),
         ('educacion','interesados',20), ('educacion','excluir',NULL),
         ('educacion','excluir',10), ('educacion','excluir',20),
@@ -181,6 +198,52 @@ describe('audiencia de campañas por área y categoría', () => {
         },
       }),
     );
+  });
+
+  it('un contacto visible no coincide por un slug de una definición sin acceso', async () => {
+    await businessAccessContext.run({
+      ...access,
+      segmentInclude: [
+        { id: 2, slug: 'interesados', programId: 10 },
+        { id: 4, slug: 'excluir', programId: null },
+      ],
+    }, () => expectAudience('educacion', { categories: ['ca', 'ep'] }, [2, 4]));
+  });
+
+  it('limita el selector a las líneas asignadas y respeta una lista vacía', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const service = new CampaignsService({ whatsapp_lines: { findMany } } as never,
+      {} as never, {} as never, {} as never);
+
+    for (const lineIds of [[55], []]) {
+      await businessAccessContext.run({ ...access, lineIds },
+        () => service.listSendableLines('educacion', null));
+      expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: { active: true, business_area: { slug: 'educacion' }, id: { in: lineIds } },
+      }));
+    }
+  });
+
+  it('impide el envío por una línea excluida explícita o por defecto', async () => {
+    const findFirst = jest.fn();
+    const getDefaultLine = jest.spyOn(whatsappMeta, 'getWhatsAppLineForArea')
+      .mockReturnValue({ id: 56 } as never);
+    const service = new CampaignsService({
+      ...prisma,
+      whatsapp_lines: { findFirst },
+    } as never, {} as never, {} as never, {} as never);
+
+    try {
+      for (const body of [{ whatsappLineId: 56 }, {}]) {
+        await expect(businessAccessContext.run(access, () => service.sendCampaign(
+          { id: 1, area: 'educacion' } as never, body,
+        ))).rejects.toThrow('No tienes acceso a esta línea');
+      }
+      expect(getDefaultLine).toHaveBeenCalledWith('educacion');
+      expect(findFirst).not.toHaveBeenCalled();
+    } finally {
+      getDefaultLine.mockRestore();
+    }
   });
 
   it('el worker conserva el filtro guardado al reconstruir la audiencia', async () => {

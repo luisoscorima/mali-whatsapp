@@ -22,6 +22,7 @@ import {
   writeFormRoute,
 } from './lead-form-area.util';
 import { pickCursoFromAnswers } from './lead-curso.util';
+import { leadOriginSegmentAccessWhere } from './lead-origin.util';
 import {
   buildMetaFormLeadsExportBuffer,
   metaFormLeadsExportFilename,
@@ -932,8 +933,10 @@ export class MetaLeadgenService {
       formIdFilter = { in: formIdsFromName };
     }
 
+    const segmentScope = leadOriginSegmentAccessWhere();
     const where: Prisma.meta_leadgen_leadsWhereInput = {
       area: { in: scope.areas },
+      ...(segmentScope ? { AND: [segmentScope] } : {}),
       ...(formIdFilter ? { form_id: formIdFilter } : {}),
       ...(q
         ? {
@@ -1025,7 +1028,17 @@ export class MetaLeadgenService {
     );
     const withCycleStatus = await this.leads.projectLeadStatusFromCycles(enriched);
 
-    return { total, items: withCycleStatus, limit: take, offset: skip };
+    return {
+      total,
+      items: withCycleStatus.map((item) => ({
+        ...item,
+        contact_origins: item.contact_origins
+          ? { ...item.contact_origins, conversation_id: item.conversation_id }
+          : null,
+      })),
+      limit: take,
+      offset: skip,
+    };
   }
 
   async exportFormLeads(

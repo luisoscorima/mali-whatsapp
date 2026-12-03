@@ -8,6 +8,7 @@ import {
   buildWhatsappGraphComponents,
 } from '../templates/template-definition.util';
 import { sendTemplateWithComponents } from '../templates/whatsapp-meta.util';
+import { campaignLogSegmentAccessSql } from './campaign-segment-access.util';
 import { classifyCampaignSendError } from './campaign-incident.util';
 import {
   readCampaignMaxManualRetries,
@@ -150,6 +151,7 @@ export class CampaignRetryService {
   private async fetchRetryCandidates(
     campaignId: number,
     maxAttempts: number,
+    area: string,
   ): Promise<RetryCandidate[]> {
     // Si ya hay chat/wamid OK, el loop hace heal sin llamar a Meta
     // (incluimos esos logs para corregir "error" fantasma).
@@ -161,6 +163,7 @@ export class CampaignRetryService {
         AND cl.retryable = TRUE
         AND COALESCE(cl.attempt, 1) < ${maxAttempts}
         AND ${Prisma.raw(sqlNoSuccessfulLogForPhone('cl'))}
+        AND ${campaignLogSegmentAccessSql('cl', Prisma.sql`${area}`)}
       ORDER BY cl.id ASC
     `);
   }
@@ -328,7 +331,7 @@ export class CampaignRetryService {
       };
     }
 
-    const candidates = await this.fetchRetryCandidates(campaignId, maxAttempts);
+    const candidates = await this.fetchRetryCandidates(campaignId, maxAttempts, campaign.area);
     const contactIds = candidates
       .map((c) => c.contact_id)
       .filter((id): id is number => Number.isInteger(id) && id! > 0);

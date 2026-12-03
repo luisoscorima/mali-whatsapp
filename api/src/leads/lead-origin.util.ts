@@ -1,4 +1,21 @@
+import type { Prisma } from '@prisma/client';
+import { hasSegmentIncludeAcl } from '../business-model/segment-access.util';
+import { segmentAccessContactWhere } from '../config/business-scope';
 import type { LeadChannel } from './leads.types';
+
+type OriginContactFilter = { contacts: { is: Prisma.contactsWhereInput } };
+
+/** Captaciones vinculadas a contactos visibles. Sin include, admite captaciones sin contacto. */
+export function leadOriginSegmentAccessWhere():
+  | OriginContactFilter
+  | { OR: Array<{ contact_id: null } | OriginContactFilter> }
+  | undefined {
+  const contacts = segmentAccessContactWhere();
+  if (!contacts) return undefined;
+  return hasSegmentIncludeAcl()
+    ? { contacts: { is: contacts } }
+    : { OR: [{ contact_id: null }, { contacts: { is: contacts } }] };
+}
 
 /** Canales que nunca cuentan como conversación aunque exista chat (import, etc.). */
 export const CONTACT_ONLY_LEAD_CHANNELS = new Set<LeadChannel>([

@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+import { segmentAccessContactWhere } from '../config/business-scope';
 import { EDUCATION_LEAD_WINDOW_MS } from './education-lead-classification.util';
 
 export const EDUCATION_ATTENTION_AREAS = [
@@ -66,6 +68,11 @@ export function exactOpenCycleWhere(input: {
     ...exactCategoryCycleWhere(input),
     closed_at: null,
   };
+}
+
+export function cycleSegmentAccessWhere(): Pick<Prisma.education_lead_cyclesWhereInput, 'contact'> {
+  const contact = segmentAccessContactWhere();
+  return contact ? { contact: { is: contact } } : {};
 }
 
 export function inactivityDeadlineFrom(

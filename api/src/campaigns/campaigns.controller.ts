@@ -21,6 +21,7 @@ import { RecipientsPreviewDto } from './dto/recipients-preview.dto';
 import { parseCategorySlugs } from '../config/category-scope';
 import type {
   CampaignDetail,
+  CampaignHistoryPage,
   CampaignListItem,
   CampaignRetryActionResult,
   CampaignSummary,
@@ -45,6 +46,40 @@ export class CampaignsController {
       month,
       parseCategorySlugs(category),
     );
+    return { ok: true, data };
+  }
+
+  @Get('history')
+  async history(
+    @CurrentUser() user: AuthUser,
+    @Query('month') month?: string,
+    @Query('category') category?: string | string[],
+    @Query('segment') segment?: string | string[],
+    @Query('mode') mode?: string,
+    @Query('lineId') lineId?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<ApiResponse<CampaignHistoryPage>> {
+    assertCanListCampaigns(user);
+    const data = await this.campaignsService.listHistory(user.area, {
+      month,
+      categories: parseCategorySlugs(category),
+      segments: Array.isArray(segment) ? segment : segment ? [segment] : [],
+      mode,
+      lineId: Number(lineId),
+      page: Number(page),
+      pageSize: Number(pageSize),
+    });
+    return { ok: true, data };
+  }
+
+  @Get('history/lines')
+  async historyLines(
+    @CurrentUser() user: AuthUser,
+    @Query('category') category?: string | string[],
+  ): Promise<ApiResponse<{ id: number; label: string }[]>> {
+    assertCanListCampaigns(user);
+    const data = await this.campaignsService.listHistoryLines(user.area, parseCategorySlugs(category));
     return { ok: true, data };
   }
 

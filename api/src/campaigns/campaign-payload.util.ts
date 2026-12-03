@@ -26,8 +26,7 @@ export function campaignSegmentSlugs(campaign: {
       ),
     ];
   }
-  const single = String(campaign.segment || '').trim();
-  return single ? [single] : [];
+  return [...new Set(String(campaign.segment || '').split(',').map((slug) => slug.trim()).filter(Boolean))];
 }
 
 export function formatCampaignSegmentDisplay(campaign: {

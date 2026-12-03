@@ -151,6 +151,11 @@ export class AdminController {
     return { ok: true, data: await this.adminAreasService.listCategories(slug) };
   }
 
+  @Get('areas/:slug/access-options')
+  async listAccessOptions(@Param('slug') slug: string) {
+    return { ok: true, data: await this.adminAreasService.listAccessOptions(slug) };
+  }
+
   @Post('areas/:slug/categories')
   async createCategory(
     @Param('slug') slug: string,

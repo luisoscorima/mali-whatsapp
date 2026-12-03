@@ -5,7 +5,7 @@ import { ConversationsService } from '../conversations/conversations.service';
 import type { InboxPushRow } from '../conversations/conversations.types';
 import { perfStore } from '../perf/perf-store';
 import { PrismaService } from '../prisma/prisma.service';
-import { InboxGateway } from './inbox.gateway';
+import { ACL_ROOM_PREFIX, InboxGateway } from './inbox.gateway';
 import {
   INBOX_INVALIDATED_SOCKET_EVENT,
   INBOX_SOCKET_EVENT,
@@ -137,10 +137,16 @@ export class InboxBroadcastService implements OnModuleDestroy {
       unread_changed: entry.unreadChanged,
       archived_changed: entry.archivedChanged,
     };
+    const rooms = this.roomsFor(
+      row.area,
+      row.whatsappLineId,
+      row.item.line_program,
+    );
+    this.gateway.emitTo(rooms, INBOX_SOCKET_EVENT, payload);
     this.gateway.emitTo(
-      this.roomsFor(row.area, row.whatsappLineId, row.item.line_program),
-      INBOX_SOCKET_EVENT,
-      payload,
+      rooms.map((room) => ACL_ROOM_PREFIX + room),
+      INBOX_INVALIDATED_SOCKET_EVENT,
+      { reason: 'acl' },
     );
   }
 
@@ -160,6 +166,7 @@ export class InboxBroadcastService implements OnModuleDestroy {
       const program = row.whatsapp_line?.program?.slug || row.whatsapp_line?.program_key || null;
       for (const room of this.roomsFor(row.area, row.whatsapp_line_id, program)) rooms.add(room);
     }
-    this.gateway.emitTo([...rooms], INBOX_INVALIDATED_SOCKET_EVENT, { reason: 'bulk' });
+    const withAcl = [...rooms, ...[...rooms].map((room) => ACL_ROOM_PREFIX + room)];
+    this.gateway.emitTo(withAcl, INBOX_INVALIDATED_SOCKET_EVENT, { reason: 'bulk' });
   }
 }

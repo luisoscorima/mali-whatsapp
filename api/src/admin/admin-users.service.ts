@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import * as bcrypt from 'bcryptjs';
 import type { AuthUser } from '../auth/auth.types';
 import {
@@ -154,6 +155,7 @@ export class AdminUsersService {
     private readonly prisma: PrismaService,
     private readonly userAreas: UserAreasService,
     private readonly auditLog: AuditLogService,
+    private readonly events: EventEmitter2,
   ) {}
 
   async listOnlineUsers(): Promise<AdminOnlineUsersResult> {
@@ -186,11 +188,21 @@ export class AdminUsersService {
     });
     if (!row) throw new NotFoundException('Usuario no encontrado');
     const placement = await this.userAreas.presentForAdmin(id, row.area);
+    const overlays = placement.overlays ?? {
+      includeLineIds: [],
+      excludeLineIds: [],
+      includeSegmentIds: [],
+      excludeSegmentIds: [],
+    };
     return {
       ...mapUserRow(row),
       area: placement.primary,
       extra_areas: placement.extras,
       categories: placement.categories ?? [],
+      include_line_ids: overlays.includeLineIds,
+      exclude_line_ids: overlays.excludeLineIds,
+      include_segment_ids: overlays.includeSegmentIds,
+      exclude_segment_ids: overlays.excludeSegmentIds,
     };
   }
 
@@ -202,7 +214,18 @@ export class AdminUsersService {
     if (!isValidMaliEmail(email)) {
       throw new BadRequestException('Correo invalido (debe ser @mali.pe)');
     }
-    const placement = this.userAreas.resolvePlacement(dto.area, dto.extra_areas, dto.categories);
+    const overlays = this.userAreas.normalizeOverlays({
+      includeLineIds: dto.include_line_ids,
+      excludeLineIds: dto.exclude_line_ids,
+      includeSegmentIds: dto.include_segment_ids,
+      excludeSegmentIds: dto.exclude_segment_ids,
+    });
+    const placement = {
+      ...this.userAreas.resolvePlacement(dto.area, dto.extra_areas, dto.categories, {
+        allowEmptyCategories: overlays.includeLineIds.length > 0,
+      }),
+      overlays,
+    };
     const area = placement.primary;
 
     const resolved = resolveRoleAndFlags(dto);
@@ -213,20 +236,23 @@ export class AdminUsersService {
       10,
     );
     try {
-      const created = await this.prisma.users.create({
-        data: {
-          email,
-          password_hash: hash,
-          area,
-          role_slug: resolved.role_slug,
-          is_master: resolved.is_master,
-          is_provisioned: true,
-          must_change_password: false,
-          ...resolved.flags,
-        },
-        select: { id: true },
+      const created = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.users.create({
+          data: {
+            email,
+            password_hash: hash,
+            area,
+            role_slug: resolved.role_slug,
+            is_master: resolved.is_master,
+            is_provisioned: true,
+            must_change_password: false,
+            ...resolved.flags,
+          },
+          select: { id: true },
+        });
+        await this.userAreas.replaceExtraAreasForUser(tx, user.id, placement);
+        return user;
       });
-      await this.userAreas.replaceExtraAreasForUser(created.id, placement);
       await this.auditLog.write({
         event_type: AuditEvent.ADMIN_USER_CREATED,
         message: `Usuario creado: ${email}`,
@@ -259,11 +285,6 @@ export class AdminUsersService {
     id: number,
     dto: UpdateAdminUserDto,
   ): Promise<AdminUserDetail> {
-    const existing = await this.prisma.users.findUnique({ where: { id } });
-    if (!existing) throw new NotFoundException('Usuario no encontrado');
-
-    const placement = this.userAreas.resolvePlacement(dto.area, dto.extra_areas, dto.categories);
-    const area = placement.primary;
     if (dto.password && dto.password.length < 6) {
       throw new BadRequestException(
         'La contraseña debe tener al menos 6 caracteres',
@@ -271,31 +292,53 @@ export class AdminUsersService {
     }
 
     const resolved = resolveRoleAndFlags(dto);
+    const passwordHash = dto.password
+      ? await bcrypt.hash(dto.password, 10)
+      : undefined;
 
-    await this.prisma.users.update({
-      where: { id },
-      data: {
-        area,
-        role_slug: resolved.role_slug,
-        is_master: resolved.is_master,
-        is_provisioned: true,
-        must_change_password: false,
-        ...(dto.password
-          ? { password_hash: await bcrypt.hash(dto.password, 10) }
-          : {}),
-        ...resolved.flags,
-      },
+    const { email, area } = await this.prisma.$transaction(async (tx) => {
+      // Serializa las ediciones antes de leer las listas que el PATCH conserva.
+      const [existing] = await tx.$queryRaw<{ email: string }[]>`
+        SELECT email FROM users WHERE id = ${id} FOR UPDATE
+      `;
+      if (!existing) throw new NotFoundException('Usuario no encontrado');
+
+      const { overlays, categories } = await this.userAreas.accessForUpdate(tx, id, {
+        includeLineIds: dto.include_line_ids,
+        excludeLineIds: dto.exclude_line_ids,
+        includeSegmentIds: dto.include_segment_ids,
+        excludeSegmentIds: dto.exclude_segment_ids,
+      }, dto.categories);
+      const placement = {
+        ...this.userAreas.resolvePlacement(dto.area, dto.extra_areas, categories, {
+          allowEmptyCategories: overlays.includeLineIds.length > 0,
+        }),
+        overlays,
+      };
+      await tx.users.update({
+        where: { id },
+        data: {
+          area: placement.primary,
+          role_slug: resolved.role_slug,
+          is_master: resolved.is_master,
+          is_provisioned: true,
+          must_change_password: false,
+          password_hash: passwordHash,
+          ...resolved.flags,
+        },
+      });
+      await this.userAreas.replaceExtraAreasForUser(tx, id, placement);
+      return { email: existing.email, area: placement.primary };
     });
 
-    await this.userAreas.replaceExtraAreasForUser(id, placement);
-
+    this.events.emit('user.access.changed', id);
     await this.auditLog.write({
       event_type: AuditEvent.ADMIN_USER_UPDATED,
-      message: `Usuario actualizado: ${existing.email}`,
+      message: `Usuario actualizado: ${email}`,
       actor: { userId: actor.id, email: actor.email, area: actor.area },
       meta: {
         user_id: id,
-        email: existing.email,
+        email,
         area,
         role_slug: resolved.role_slug,
         is_master: resolved.is_master,
@@ -312,6 +355,7 @@ export class AdminUsersService {
     const existing = await this.prisma.users.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Usuario no encontrado');
     await this.prisma.users.delete({ where: { id } });
+    this.events.emit('user.access.changed', id);
     await this.auditLog.write({
       event_type: AuditEvent.ADMIN_USER_DELETED,
       message: `Usuario eliminado: ${existing.email}`,

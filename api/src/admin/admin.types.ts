@@ -26,6 +26,31 @@ export type AdminUserListItem = {
 export type AdminUserDetail = AdminUserListItem & {
   extra_areas: string[];
   categories: string[];
+  include_line_ids: number[];
+  exclude_line_ids: number[];
+  include_segment_ids: number[];
+  exclude_segment_ids: number[];
+};
+
+export type AdminAccessLineOption = {
+  id: number;
+  label: string;
+  display_phone_number: string | null;
+  program_slug: string;
+  program_label: string;
+};
+
+export type AdminAccessSegmentOption = {
+  id: number;
+  slug: string;
+  label: string;
+  program_slug: string;
+  program_label: string;
+};
+
+export type AdminAccessOptions = {
+  lines: AdminAccessLineOption[];
+  segments: AdminAccessSegmentOption[];
 };
 
 export type AdminOnlineUser = {

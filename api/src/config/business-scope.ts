@@ -1,29 +1,160 @@
 import { Prisma } from '@prisma/client';
 import { businessReadScope } from './areas';
-import { restrictedAccess } from '../business-model/business-access.context';
+import {
+  currentBusinessAccess,
+  lineAccess,
+  restrictedAccess,
+  type BusinessAccessScope,
+  type SegmentAccessRef,
+} from '../business-model/business-access.context';
 function col(alias: string, name: string): Prisma.Sql {
   if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid SQL alias');
   return Prisma.raw(`${alias}.${name}`);
 }
 function values(ids: number[]): Prisma.Sql { return Prisma.join(ids.length ? ids : [-1]); }
-export function conversationAccessPredicate(alias: string): Prisma.Sql {
-  const access = restrictedAccess();
-  return access ? Prisma.sql`${col(alias,'whatsapp_line_id')} IN (${values(access.lineIds)})` : Prisma.sql`TRUE`;
+
+/**
+ * Filtra por área para ser consistente con la versión SQL (`segmentAccessSql`),
+ * que une con `segment_definitions` por área. No tapa una fuga: un contacto solo
+ * tiene etiquetas de su propia área y (slug, program_id) es único por área
+ * (índices segment_definitions_area_slug_general_uq y
+ * segment_definitions_area_program_slug_uq).
+ */
+function segmentRefWhere(
+  businessAreaId: number,
+  refs: SegmentAccessRef[],
+): Prisma.contact_segmentsWhereInput {
+  return {
+    OR: refs.map((ref) => ({
+      business_area_id: businessAreaId,
+      segment_slug: ref.slug,
+      program_id: ref.programId,
+    })),
+  };
 }
+
+function segmentAccessSql(
+  access: BusinessAccessScope | undefined,
+  contactIdSql: Prisma.Sql,
+): Prisma.Sql {
+  if (!access) return Prisma.sql`TRUE`;
+  const includeIds = access.segmentInclude?.map((ref) => ref.id) ?? null;
+  const excludeIds = access.segmentExclude.map((ref) => ref.id);
+  const parts: Prisma.Sql[] = [];
+  if (includeIds?.length) {
+    parts.push(Prisma.sql`EXISTS (
+      SELECT 1 FROM contact_segments access_cs
+      JOIN segment_definitions access_sd
+        ON access_sd.area = access_cs.area
+       AND access_sd.slug = access_cs.segment_slug
+       AND access_sd.program_id IS NOT DISTINCT FROM access_cs.program_id
+      WHERE access_cs.contact_id = ${contactIdSql}
+        AND access_sd.id IN (${values(includeIds)})
+    )`);
+  }
+  if (excludeIds.length) {
+    parts.push(Prisma.sql`NOT EXISTS (
+      SELECT 1 FROM contact_segments access_csx
+      JOIN segment_definitions access_sdx
+        ON access_sdx.area = access_csx.area
+       AND access_sdx.slug = access_csx.segment_slug
+       AND access_sdx.program_id IS NOT DISTINCT FROM access_csx.program_id
+      WHERE access_csx.contact_id = ${contactIdSql}
+        AND access_sdx.id IN (${values(excludeIds)})
+    )`);
+  }
+  if (!parts.length) return Prisma.sql`TRUE`;
+  return Prisma.sql`(${Prisma.join(parts, ' AND ')})`;
+}
+
+/** Contacto tiene al menos uno de los segmentos incluidos / ninguno de los excluidos. */
+export function segmentAccessPredicate(contactIdSql: Prisma.Sql): Prisma.Sql {
+  return segmentAccessSql(currentBusinessAccess(), contactIdSql);
+}
+
+export function segmentAccessContactWhere(): Prisma.contactsWhereInput | undefined {
+  const access = currentBusinessAccess();
+  if (!access) return undefined;
+  const and: Prisma.contactsWhereInput[] = [];
+  if (access.segmentInclude?.length) {
+    and.push({ contact_segments: { some: segmentRefWhere(access.businessAreaId, access.segmentInclude) } });
+  }
+  if (access.segmentExclude.length) {
+    and.push({
+      NOT: { contact_segments: { some: segmentRefWhere(access.businessAreaId, access.segmentExclude) } },
+    });
+  }
+  if (!and.length) return undefined;
+  return and.length === 1 ? and[0] : { AND: and };
+}
+
+export function conversationAccessPredicate(alias: string): Prisma.Sql {
+  const access = lineAccess();
+  const lineSql = access
+    ? Prisma.sql`${col(alias, 'whatsapp_line_id')} IN (${values(access.lineIds)})`
+    : Prisma.sql`TRUE`;
+  const segmentSql = segmentAccessPredicate(col(alias, 'contact_id'));
+  return Prisma.sql`(${lineSql} AND ${segmentSql})`;
+}
+
+export function generalContactPredicate(alias: string): Prisma.Sql {
+  const id = col(alias, 'id');
+  return Prisma.sql`(
+    EXISTS (SELECT 1 FROM contact_segments cs_g WHERE cs_g.contact_id = ${id} AND cs_g.program_id IS NULL)
+    OR EXISTS (SELECT 1 FROM contact_attributes ca_g WHERE ca_g.contact_id = ${id} AND ca_g.program_id IS NULL)
+    OR (
+      NOT EXISTS (SELECT 1 FROM contact_segments cs_ng WHERE cs_ng.contact_id = ${id} AND cs_ng.program_id IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM contact_attributes ca_ng WHERE ca_ng.contact_id = ${id} AND ca_ng.program_id IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM contact_programs cp_ng WHERE cp_ng.contact_id = ${id})
+    )
+  )`;
+}
+
+const generalContactWhere: Prisma.contactsWhereInput = {
+  OR: [
+    { contact_segments: { some: { program_id: null } } },
+    { contact_attributes: { some: { program_id: null } } },
+    {
+      contact_segments: { none: { program_id: { not: null } } },
+      contact_attributes: { none: { program_id: { not: null } } },
+      contact_programs: { none: {} },
+    },
+  ],
+};
+
 export function contactAccessPredicate(alias: string): Prisma.Sql {
   const access = restrictedAccess();
-  if (!access) return Prisma.sql`TRUE`;
+  const segmentSql = segmentAccessPredicate(col(alias, 'id'));
+  if (!access) {
+    return segmentSql;
+  }
+  const general = access.categorySlugs?.includes('general')
+    ? Prisma.sql`OR ${generalContactPredicate(alias)}`
+    : Prisma.empty;
   return Prisma.sql`(
-    EXISTS (SELECT 1 FROM contact_programs access_cp WHERE access_cp.contact_id=${col(alias,'id')} AND access_cp.program_id IN (${values(access.programIds)}))
-    OR EXISTS (SELECT 1 FROM conversations access_c WHERE access_c.contact_id=${col(alias,'id')} AND access_c.whatsapp_line_id IN (${values(access.lineIds)}))
+    (
+      EXISTS (SELECT 1 FROM contact_programs access_cp WHERE access_cp.contact_id=${col(alias,'id')} AND access_cp.program_id IN (${values(access.programIds)}))
+      OR EXISTS (SELECT 1 FROM conversations access_c WHERE access_c.contact_id=${col(alias,'id')} AND access_c.whatsapp_line_id IN (${values(access.lineIds)}))
+      ${general}
+    )
+    AND ${segmentSql}
   )`;
 }
 export function contactAccessWhere(): Prisma.contactsWhereInput {
   const access = restrictedAccess();
-  return access ? { business_area_id: access.businessAreaId, OR: [
-    { contact_programs: { some: { program_id: { in: access.programIds } } } },
-    { conversations: { some: { whatsapp_line_id: { in: access.lineIds } } } },
-  ] } : {};
+  const segmentWhere = segmentAccessContactWhere();
+  const base: Prisma.contactsWhereInput | undefined = access
+    ? {
+        business_area_id: access.businessAreaId,
+        OR: [
+          { contact_programs: { some: { program_id: { in: access.programIds } } } },
+          { conversations: { some: { whatsapp_line_id: { in: access.lineIds } } } },
+          ...(access.categorySlugs?.includes('general') ? [generalContactWhere] : []),
+        ],
+      }
+    : undefined;
+  if (base && segmentWhere) return { AND: [base, segmentWhere] };
+  return base ?? segmentWhere ?? {};
 }
 export function conversationCategoryPredicate(alias: string, slugs: string[]): Prisma.Sql {
   const selected = [...new Set(slugs.map((slug) => slug.trim().toLowerCase()).filter((slug) => /^[a-z0-9_]+$/.test(slug)))];
@@ -143,15 +274,36 @@ export function areaFamilyWhere(area: string): { area: { in: string[] } } {
 export function areaFamilySql(alias: string, area: string): Prisma.Sql {
   return Prisma.sql`${col(alias, 'area')} IN (${Prisma.join(readAreasFor(area))})`;
 }
+export function conversationAccessWhere(): Prisma.conversationsWhereInput {
+  const access = lineAccess();
+  const segmentWhere = segmentAccessContactWhere();
+  const where: Prisma.conversationsWhereInput = access
+    ? { whatsapp_line_id: { in: access.lineIds } }
+    : {};
+  if (segmentWhere) {
+    if (currentBusinessAccess()?.segmentInclude?.length) {
+      where.contacts = { is: segmentWhere };
+    } else {
+      where.AND = [{ OR: [{ contact_id: null }, { contacts: { is: segmentWhere } }] }];
+    }
+  }
+  return where;
+}
+
 export function visibleConversationWhere(area: string, id: number): Prisma.conversationsWhereInput {
   const scope = businessReadScope(area);
-  const access = restrictedAccess();
-  return { id, area: { in: scope.areas },
-    ...(access ? { whatsapp_line_id: { in: access.lineIds } } : {}),
-    ...(scope.canonicalArea !== 'educacion' && scope.program ? { OR: [
-      { area },
-      { whatsapp_line: { program: { slug: scope.program } } },
-      { whatsapp_line: { program_key: scope.program } },
-    ] } : {}),
+  return {
+    id,
+    area: { in: scope.areas },
+    ...conversationAccessWhere(),
+    ...(scope.canonicalArea !== 'educacion' && scope.program
+      ? {
+          OR: [
+            { area },
+            { whatsapp_line: { program: { slug: scope.program } } },
+            { whatsapp_line: { program_key: scope.program } },
+          ],
+        }
+      : {}),
   };
 }

@@ -1,4 +1,6 @@
 import { businessReadScope } from '../config/areas';
+import { segmentDefinitionAccessSql } from '../business-model/segment-access.util';
+import { segmentAccessPredicate } from '../config/business-scope';
 import { segmentDefinitionCategorySql } from '../config/category-scope';
 import { Prisma } from '@prisma/client';
 import { readSessionWindowMs } from './campaign-conversation-window.util';
@@ -59,6 +61,8 @@ function buildRecipientQuery(
       AND c.active = TRUE
       AND (c.phone IS NOT NULL OR c.whatsapp_user_id IS NOT NULL)
       AND cs.segment_slug = ANY(${segmentSlugs}::varchar[])
+      AND ${segmentDefinitionAccessSql()}
+      AND ${segmentAccessPredicate(Prisma.raw('c.id'))}
   `);
 
   if (options.contactIds?.length) {

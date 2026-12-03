@@ -8,6 +8,10 @@ import {
 } from '../conversations/chat-sender.util';
 import { getReportDisplayTimeZone } from './report-date-range.util';
 import {
+  contactHasGrantedSegmentSql,
+  segmentDefinitionAccessSql,
+} from '../business-model/segment-access.util';
+import {
   areaFamilySql,
   contactAreaPredicate,
   conversationAreaPredicate,
@@ -251,10 +255,7 @@ function buildContactFilterSql(
   const includeNone = filters.segment_slugs.includes(SEGMENT_NONE);
   const segmentClauses: Prisma.Sql[] = [];
   if (slugs.length > 0) {
-    segmentClauses.push(Prisma.sql`EXISTS (
-      SELECT 1 FROM contact_segments csf
-      WHERE csf.contact_id = c.id AND csf.segment_slug = ANY(${slugs}::varchar[])
-    )`);
+    segmentClauses.push(contactHasGrantedSegmentSql(Prisma.raw('c.id'), slugs));
   }
   if (includeNone) {
     segmentClauses.push(Prisma.sql`NOT EXISTS (
@@ -379,6 +380,7 @@ async function fetchContactIdsForReport(
         FROM contact_segments cs
         JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
         WHERE cs.contact_id = c.id AND ${areaFamilySql('cs', area)}
+          AND ${segmentDefinitionAccessSql('sd')}
       ), '') AS segments,
       COALESCE((
         SELECT string_agg(

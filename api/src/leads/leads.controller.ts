@@ -314,7 +314,7 @@ export class LeadsController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseIntPipe) id: number,
   ): Promise<ApiResponse<unknown>> {
-    const data = await this.educationWorkflow.markAlertRead(id, user.id);
+    const data = await this.educationWorkflow.markAlertRead(id, user);
     return { ok: true, data };
   }
 
@@ -623,6 +623,7 @@ export class LeadsController {
     if (!Number.isInteger(waCycleId) || waCycleId < 1) {
       throw new BadRequestException('waCycleId inválido');
     }
+    await this.educationWorkflow.assertCanAccessCycle(user, waCycleId);
     const data = await this.maliOnePayments.paymentLink(waCycleId);
     return { ok: true, data };
   }
@@ -634,6 +635,7 @@ export class LeadsController {
     @Body() body: AssociatePaymentDto,
   ): Promise<ApiResponse<unknown>> {
     assertCanManageLeads(user);
+    await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId, body.waContactId);
     const data = (await this.maliOnePayments.associate({
       waCycleId: body.waCycleId,
       waContactId: body.waContactId,

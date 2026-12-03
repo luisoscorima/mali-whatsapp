@@ -1,5 +1,8 @@
 import { Prisma } from '@prisma/client';
+import { segmentDefinitionAccessSql } from '../business-model/segment-access.util';
+import { segmentAccessPredicate } from '../config/business-scope';
 import { sqlCampaignLogIsSalidaOk } from './campaign-log-statuses.util';
+import { campaignLogSegmentAccessSql } from './campaign-segment-access.util';
 
 const SQL_INTERACTIVE_RESPONSE_TEXT = `NULLIF(TRIM(COALESCE(
   NULLIF(TRIM(cm.body_text), '[Interactivo]'),
@@ -101,6 +104,7 @@ async function fetchCampaignSalidaOkCount(
     FROM (
       SELECT DISTINCT ON (cl.phone)
         cl.phone,
+        cl.contact_id,
         cl.status
       FROM campaign_logs cl
       JOIN campaigns c ON c.id = cl.campaign_id
@@ -109,6 +113,7 @@ async function fetchCampaignSalidaOkCount(
       ORDER BY cl.phone, cl.id DESC
     ) latest_logs
     WHERE ${Prisma.raw(sqlCampaignLogIsSalidaOk('latest_logs.status'))}
+      AND ${campaignLogSegmentAccessSql('latest_logs', Prisma.sql`${area}`)}
   `);
   return rows[0]?.n ?? 0;
 }
@@ -143,6 +148,7 @@ async function fetchCampaignResponders(
           FROM contact_segments cs
           JOIN segment_definitions sd ON sd.area = ${area} AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
           WHERE cs.contact_id = COALESCE(latest_logs.contact_id, conv.contact_id) AND cs.area = ${area}
+            AND ${segmentDefinitionAccessSql()}
         ), '') AS segment_labels,
         COALESCE(latest_logs.contact_id, conv.contact_id) AS contact_id,
         conv.id AS conversation_id,
@@ -160,6 +166,7 @@ async function fetchCampaignResponders(
         AND cm.created_at <= latest_logs.created_at + ${Prisma.raw(`INTERVAL '${windowDays} days'`)}
       LEFT JOIN contacts ct ON ct.id = COALESCE(latest_logs.contact_id, conv.contact_id)
       WHERE ${Prisma.raw(sqlCampaignLogIsSalidaOk('latest_logs.status'))}
+        AND ${segmentAccessPredicate(Prisma.raw('COALESCE(latest_logs.contact_id, conv.contact_id)'))}
       GROUP BY latest_logs.phone, ct.name, ct.email, ct.dni, latest_logs.contact_id, conv.contact_id, conv.id
     )
     SELECT DISTINCT ON (phone) *
@@ -199,6 +206,7 @@ async function fetchCampaignInteractiveResponders(
           FROM contact_segments cs
           JOIN segment_definitions sd ON sd.area = ${area} AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
           WHERE cs.contact_id = COALESCE(latest_logs.contact_id, conv.contact_id) AND cs.area = ${area}
+            AND ${segmentDefinitionAccessSql()}
         ), '') AS segment_labels,
         COALESCE(latest_logs.contact_id, conv.contact_id) AS contact_id,
         conv.id AS conversation_id,
@@ -227,6 +235,7 @@ async function fetchCampaignInteractiveResponders(
       ) first_btn ON TRUE
       LEFT JOIN contacts ct ON ct.id = COALESCE(latest_logs.contact_id, conv.contact_id)
       WHERE ${Prisma.raw(sqlCampaignLogIsSalidaOk('latest_logs.status'))}
+        AND ${segmentAccessPredicate(Prisma.raw('COALESCE(latest_logs.contact_id, conv.contact_id)'))}
         AND first_btn.response_text IS NOT NULL
     )
     SELECT DISTINCT ON (phone) *

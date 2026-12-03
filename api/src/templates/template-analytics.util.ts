@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client';
+import { currentBusinessAccess, lineAccess } from '../business-model/business-access.context';
 import type { MetricCard } from '../campaigns/campaign-analytics.util';
+import { campaignAudienceSql, campaignLogSegmentAccessSql } from '../campaigns/campaign-segment-access.util';
 
 export type TemplateSummary = {
   kpis: MetricCard[];
@@ -7,6 +9,27 @@ export type TemplateSummary = {
 
 function fmt(n: number): string {
   return new Intl.NumberFormat('es-PE').format(n);
+}
+
+/** Usage of a template by a visible campaign (alias c) or a visible direct send. */
+export function templateCampaignAccessSql(): Prisma.Sql {
+  const access = currentBusinessAccess();
+  if (!access) return Prisma.sql`TRUE`;
+  const lines = lineAccess();
+  const directLineSql = lines
+    ? Prisma.sql`c.whatsapp_line_id IN (${Prisma.join(lines.lineIds.length ? lines.lineIds : [-1])})`
+    : Prisma.sql`TRUE`;
+  const directSegmentSql = access.segmentInclude?.length || access.segmentExclude.length
+    ? Prisma.sql`EXISTS (
+        SELECT 1 FROM campaign_logs cl
+        WHERE cl.campaign_id = c.id
+          AND ${campaignLogSegmentAccessSql('cl', Prisma.raw('c.area'))}
+      )`
+    : Prisma.sql`TRUE`;
+  return Prisma.sql`CASE WHEN c.send_mode = 'direct'
+    THEN (${directLineSql} AND ${directSegmentSql})
+    ELSE ${campaignAudienceSql(null)}
+  END`;
 }
 
 export async function fetchTemplateSummary(
@@ -40,16 +63,18 @@ export async function fetchTemplateSummary(
       COUNT(*) FILTER (WHERE t.active = false)::int AS inactive,
       COUNT(*) FILTER (
         WHERE EXISTS (
-          SELECT 1 FROM campaigns camp
-          WHERE camp.area = t.area
-            AND camp.template_name = t.name
+          SELECT 1 FROM campaigns c
+          WHERE c.area = t.area
+            AND c.template_name = t.name
+            AND ${templateCampaignAccessSql()}
         )
       )::int AS used,
       COUNT(*) FILTER (
         WHERE NOT EXISTS (
-          SELECT 1 FROM campaigns camp
-          WHERE camp.area = t.area
-            AND camp.template_name = t.name
+          SELECT 1 FROM campaigns c
+          WHERE c.area = t.area
+            AND c.template_name = t.name
+            AND ${templateCampaignAccessSql()}
         )
       )::int AS unused
     FROM whatsapp_templates t

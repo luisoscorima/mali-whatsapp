@@ -1,10 +1,11 @@
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { apiClient } from '@/shared/api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { apiClient, type ApiResponse } from '@/shared/api'
 import { formatDateTime } from '@/shared/format'
 import { useIntervalWhenVisible } from '@/shared/hooks/useIntervalWhenVisible'
 import { WaSidebar } from '@/shared/ui/shell/WaSidebar'
 import { MonthFilterChips } from '@/shared/ui/MonthFilterChips'
+import { InboxListPager } from '@/shared/ui/InboxListPager'
 import { campaignStatusClass } from './campaignStatus'
 import {
   categoryLabel,
@@ -30,6 +31,7 @@ export type CampaignListItem = {
   template_name: string
   status: string
   total_recipients: number
+  created_at: string
   scheduled_at: string | null
   first_send_at: string | null
   sent_percent: number | null
@@ -40,119 +42,179 @@ export type CampaignListItem = {
 }
 
 type SegmentOption = {
-  id?: number
   slug: string
   label: string
   color_key: string
-  category?: string | null
+  category: string | null
 }
+
+type CampaignHistoryPage = {
+  items: CampaignListItem[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+type HistoryLine = { id: number; label: string }
 
 type CampaignListSidebarProps = {
   selectedId?: number | null
   onRefresh?: () => void
 }
 
-function normalizeSendMode(raw: string | null | undefined): 'direct' | 'mass' {
-  return raw === 'direct' ? 'direct' : 'mass'
-}
-
-function campaignSegmentSlugs(campaign: CampaignListItem): string[] {
-  if (Array.isArray(campaign.segments) && campaign.segments.length) {
-    return campaign.segments
-  }
-  return String(campaign.segment_display || '')
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
-}
-
 export function CampaignListSidebar({ selectedId, onRefresh }: CampaignListSidebarProps) {
   const scope = useCategoryScope()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [campaigns, setCampaigns] = useState<CampaignListItem[] | null>(null)
-  const [segmentOptions, setSegmentOptions] = useState<SegmentOption[]>([])
+  const [history, setHistory] = useState<{
+    query: string
+    data: CampaignHistoryPage
+  } | null>(null)
+  const [failedRequest, setFailedRequest] = useState<string | null>(null)
+  const [options, setOptions] = useState<{
+    category: string
+    segments: SegmentOption[]
+    lines: HistoryLine[]
+  } | null>(null)
+  const request = useRef<AbortController | null>(null)
   const listQuery = location.search
   const month = searchParams.get('month') ?? ''
   const sendMode = searchParams.get('mode') ?? ''
+  const lineId = searchParams.get('lineId') ?? ''
   const selectedSegments = searchParams.getAll('segment')
+  const requestedPage = Number(searchParams.get('page'))
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
+  const categoryKey = `${scope.areaCanonical}:${scope.query}`
+  const categorySelection = `${scope.areaCanonical}:${scope.revision}`
+  const previousCategory = useRef(categorySelection)
+  const filterQuery = useMemo(() => {
+    const query = new URLSearchParams(scope.query)
+    for (const key of ['month', 'mode', 'lineId', 'segment']) {
+      for (const value of searchParams.getAll(key)) query.append(key, value)
+    }
+    return query.toString()
+  }, [searchParams, scope.query])
+  const historyKey = `${scope.areaCanonical}?${filterQuery}`
+  const requestKey = `${historyKey}&page=${page}`
+  const historyInScope = history?.query === historyKey ? history.data : null
+  const totalPages = historyInScope
+    ? Math.max(1, Math.ceil(historyInScope.total / historyInScope.pageSize))
+    : 1
+  const items = historyInScope?.page === page ? historyInScope.items : null
+  const failed = failedRequest === requestKey
+  const scopeOptions = options?.category === categoryKey ? options : null
+  const lines = scopeOptions?.lines ?? []
 
   const refresh = useCallback(() => {
-    const qs = month ? `month=${encodeURIComponent(month)}` : ''
-    const query = [qs, scope.query].filter(Boolean).join('&')
-    void apiClient.get<CampaignListItem[]>(`/api/campaigns${query ? `?${query}` : ''}`).then((result) => {
-      if (result.ok) setCampaigns(result.data)
-    })
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+    const query = new URLSearchParams(filterQuery)
+    query.set('page', String(page))
+
+    function receive(result: ApiResponse<CampaignHistoryPage>) {
+      if (controller.signal.aborted) return
+      if (result.ok) {
+        setHistory({ query: historyKey, data: result.data })
+        setFailedRequest(null)
+      } else {
+        setFailedRequest(requestKey)
+      }
+    }
+
+    void apiClient.get<CampaignHistoryPage>(`/api/campaigns/history?${query}`, {
+      signal: controller.signal,
+    }).then(receive).catch(() => receive({ ok: false, error: 'No se pudieron cargar las campañas' }))
     onRefresh?.()
-  }, [month, onRefresh, scope.query, scope.revision])
+  }, [filterQuery, historyKey, onRefresh, page, requestKey])
 
   useEffect(() => {
     refresh()
-  }, [listQuery, refresh])
+    return () => request.current?.abort()
+  }, [refresh])
 
   useEffect(() => {
-    let cancelled = false
-    void apiClient
-      .get<Array<{ id: number; slug: string; label: string; color_key: string; category?: string }>>(
-        withCategoryQuery('/api/segments/active', scope.query),
-      )
-      .then((result) => {
-        if (cancelled || !result.ok) return
-        setSegmentOptions(
-          result.data.map((seg) => ({
-            id: seg.id,
-            slug: seg.slug,
-            label: seg.label,
-            color_key: seg.color_key,
-            category: seg.category ?? null,
-          })),
-        )
+    if (previousCategory.current === categorySelection) return
+    previousCategory.current = categorySelection
+    if (page === 1) return
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params)
+      next.delete('page')
+      return next
+    }, { replace: true })
+  }, [categorySelection, page, setSearchParams])
+
+  useEffect(() => {
+    if (!historyInScope || page <= totalPages) return
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params)
+      if (totalPages > 1) next.set('page', String(totalPages))
+      else next.delete('page')
+      return next
+    }, { replace: true })
+  }, [historyInScope, page, setSearchParams, totalPages])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    void Promise.allSettled([
+      apiClient.get<SegmentOption[]>(withCategoryQuery('/api/segments', scope.query), { signal }),
+      apiClient.get<HistoryLine[]>(withCategoryQuery('/api/campaigns/history/lines', scope.query), { signal }),
+    ]).then(([segments, lines]) => {
+      if (signal.aborted) return
+      setOptions({
+        category: categoryKey,
+        segments: segments.status === 'fulfilled' && segments.value.ok ? segments.value.data : [],
+        lines: lines.status === 'fulfilled' && lines.value.ok ? lines.value.data : [],
       })
-    return () => {
-      cancelled = true
-    }
-  }, [scope.query, scope.revision])
+    })
+    return () => controller.abort()
+  }, [categoryKey, scope.query, scope.revision])
 
   useIntervalWhenVisible(refresh, LIST_POLL_MS)
 
-  const filteredCampaigns = useMemo(() => {
-    if (!campaigns) return null
-    const mode = sendMode === 'direct' || sendMode === 'mass' ? sendMode : ''
-    return campaigns.filter((campaign) => {
-      if (mode && normalizeSendMode(campaign.send_mode) !== mode) return false
-      if (!selectedSegments.length) return true
-      const slugs = campaignSegmentSlugs(campaign)
-      return selectedSegments.some((slug) => slugs.includes(slug))
-    })
-  }, [campaigns, sendMode, selectedSegments])
-
-  function setSendModeFilter(key: string) {
-    setSearchParams((sp) => {
-      const next = new URLSearchParams(sp)
-      if (key) next.set('mode', key)
-      else next.delete('mode')
+  function setFilter(key: string, ...values: string[]) {
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params)
+      next.delete('page')
+      next.delete(key)
+      values.filter(Boolean).forEach((value) => next.append(key, value))
       return next
     })
   }
 
   function toggleSegment(slug: string) {
-    setSearchParams((sp) => {
-      const next = new URLSearchParams(sp)
-      const current = next.getAll('segment')
-      next.delete('segment')
-      const selected = current.includes(slug)
-        ? current.filter((item) => item !== slug)
-        : [...current, slug]
-      selected.forEach((item) => next.append('segment', item))
+    const next = selectedSegments.includes(slug)
+      ? selectedSegments.filter((item) => item !== slug)
+      : [...selectedSegments, slug]
+    setFilter('segment', ...next)
+  }
+
+  function setPage(nextPage: number) {
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params)
+      if (nextPage > 1) next.set('page', String(nextPage))
+      else next.delete('page')
       return next
     })
   }
 
+  const segments = new Map<string, SegmentOption & { group?: string }>()
+  for (const segment of scopeOptions?.segments ?? []) {
+    const first = segments.get(segment.slug)
+    const group = scope.education ? categoryLabel(segment.category, scope.options) : undefined
+    if (!first) segments.set(segment.slug, { ...segment, group })
+    else if (first.group !== group) segments.set(segment.slug, { ...first, group: undefined })
+  }
+  for (const slug of selectedSegments) {
+    if (!segments.has(slug)) segments.set(slug, { slug, label: slug, color_key: 'slate', category: null })
+  }
+
   return (
     <WaSidebar
-      title={filteredCampaigns != null ? `Campañas (${filteredCampaigns.length})` : 'Campañas'}
+      title={historyInScope ? `Campañas (${historyInScope.total})` : 'Campañas'}
       actions={
-        <Link to="/campaigns/new" className="small-btn primary">
+        <Link to="/campaigns/new" className="small-btn primary" aria-label="Crear campaña">
           +
         </Link>
       }
@@ -169,7 +231,8 @@ export function CampaignListSidebar({ selectedId, onRefresh }: CampaignListSideb
                 className={`inbox-chat-pill contact-filter-pill text-[11px] ${
                   sendMode === opt.key ? 'is-active' : ''
                 }`}
-                onClick={() => setSendModeFilter(opt.key)}
+                aria-pressed={sendMode === opt.key}
+                onClick={() => setFilter('mode', opt.key)}
               >
                 {opt.label}
               </button>
@@ -177,45 +240,63 @@ export function CampaignListSidebar({ selectedId, onRefresh }: CampaignListSideb
           </div>
           <MonthFilterChips
             selectedMonthKey={month}
-            onChange={(key) =>
-              setSearchParams((sp) => {
-                const next = new URLSearchParams(sp)
-                if (key) next.set('month', key)
-                else next.delete('month')
-                return next
-              })
-            }
+            onChange={(key) => setFilter('month', key)}
           />
-          {segmentOptions.length > 0 ? (
-            <SegmentFilterSelect
-              compact
-              showNoneOption={false}
-              segments={segmentOptions.map((seg) => ({
-                ...seg,
-                group: scope.education ? categoryLabel(seg.category, scope.options) : undefined,
-              }))}
-              selectedSlugs={selectedSegments}
-              onToggle={toggleSegment}
-              onClearAll={() =>
-                setSearchParams((sp) => {
-                  const next = new URLSearchParams(sp)
-                  next.delete('segment')
-                  return next
-                })
-              }
-            />
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {segments.size > 0 ? (
+              <SegmentFilterSelect
+                compact
+                showNoneOption={false}
+                segments={[...segments.values()]}
+                selectedSlugs={selectedSegments}
+                onToggle={toggleSegment}
+                onClearAll={() => setFilter('segment')}
+              />
+            ) : null}
+            {lines.length > 0 || lineId ? (
+              <select
+                className="inbox-filter-control min-w-0 flex-1"
+                aria-label="Filtrar por línea de WhatsApp"
+                value={lineId}
+                onChange={(event) => setFilter('lineId', event.target.value)}
+              >
+                <option value="">Todas las líneas</option>
+                {lineId && !lines.some((line) => String(line.id) === lineId) && (
+                  <option value={lineId}>Línea #{lineId}</option>
+                )}
+                {lines.map((line) => (
+                  <option key={line.id} value={line.id}>{line.label}</option>
+                ))}
+              </select>
+            ) : null}
+          </div>
         </div>
       }
+      footer={totalPages > 1 ? (
+        <InboxListPager
+          page={page}
+          totalPages={totalPages}
+          ariaLabel="Páginas de campañas"
+          onPageChange={setPage}
+        />
+      ) : null}
     >
-      {!filteredCampaigns ? (
-        <p className="inbox-empty-list">Cargando…</p>
-      ) : filteredCampaigns.length === 0 ? (
-        <p className="inbox-empty-list">No hay campañas en este filtro.</p>
+      {!items && failed ? (
+        <div className="inbox-empty-list" role="status">
+          <p>No se pudieron cargar las campañas.</p>
+          <button type="button" className="small-btn mt-2" onClick={() => {
+            setFailedRequest(null)
+            refresh()
+          }}>Reintentar</button>
+        </div>
+      ) : !items ? (
+        <p className="inbox-empty-list" role="status">Cargando…</p>
+      ) : items.length === 0 ? (
+        <p className="inbox-empty-list" role="status">No hay campañas en este filtro.</p>
       ) : (
         <ul className="inbox-chat-list">
-          {filteredCampaigns.map((c) => {
-            const sendWhen = c.first_send_at || c.scheduled_at
+          {items.map((c) => {
+            const sendWhen = c.first_send_at ?? c.scheduled_at ?? c.created_at
             const active = selectedId === c.id
             return (
               <li key={c.id} className={`inbox-chat-item ${active ? 'is-active' : ''}`}>
@@ -249,7 +330,7 @@ export function CampaignListSidebar({ selectedId, onRefresh }: CampaignListSideb
                     {c.line ? <span className="inbox-chat-preview">{c.line}</span> : null}
                     <span className="inbox-chat-preview">
                       {c.sent_ratio}
-                      {sendWhen ? ` · ${formatDateTime(sendWhen).split(',')[0]}` : ''}
+                      {` · ${formatDateTime(sendWhen).split(',')[0]}`}
                     </span>
                   </span>
                 </Link>

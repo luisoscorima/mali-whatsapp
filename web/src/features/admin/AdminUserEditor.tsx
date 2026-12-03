@@ -28,6 +28,26 @@ type AdminUserDetail = {
   can_manage_leads: boolean
   extra_areas: string[]
   categories: string[]
+  include_line_ids: number[]
+  exclude_line_ids: number[]
+  include_segment_ids: number[]
+  exclude_segment_ids: number[]
+}
+
+type AccessLineOption = {
+  id: number
+  label: string
+  display_phone_number: string | null
+  program_slug: string
+  program_label: string
+}
+
+type AccessSegmentOption = {
+  id: number
+  slug: string
+  label: string
+  program_slug: string
+  program_label: string
 }
 
 type AdminUserEditorProps = {
@@ -70,6 +90,43 @@ function AccessCheckboxList({
   )
 }
 
+function IdCheckboxList({
+  options,
+  selected,
+  onToggle,
+}: {
+  options: Array<{ id: number; label: string; hint?: string }>
+  selected: number[]
+  onToggle: (id: number) => void
+}) {
+  if (!options.length) {
+    return <p className="text-sm text-muted">No hay opciones activas.</p>
+  }
+  return (
+    <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+      {options.map((item) => (
+        <li key={item.id}>
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-surface-strong">
+            <input
+              type="checkbox"
+              checked={selected.includes(item.id)}
+              onChange={() => onToggle(item.id)}
+            />
+            <span className="min-w-0">
+              <span className="block">{item.label}</span>
+              {item.hint ? <span className="block text-xs text-muted">{item.hint}</span> : null}
+            </span>
+          </label>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function toggleId(selected: number[], id: number): number[] {
+  return selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]
+}
+
 export function AdminUserEditor({
   user,
   scrollPane,
@@ -103,6 +160,13 @@ export function AdminUserEditor({
   const [isMaster, setIsMaster] = useState(false)
   const [selectedCategories, setSelectedCategories] = useState<string[] | null>(null)
   const [categoryOptions, setCategoryOptions] = useState<AreaOption[] | 'error' | null>(null)
+  const [includeLineIds, setIncludeLineIds] = useState<number[]>([])
+  const [excludeLineIds, setExcludeLineIds] = useState<number[]>([])
+  const [includeSegmentIds, setIncludeSegmentIds] = useState<number[]>([])
+  const [excludeSegmentIds, setExcludeSegmentIds] = useState<number[]>([])
+  const [accessOptions, setAccessOptions] = useState<
+    { lines: AccessLineOption[]; segments: AccessSegmentOption[] } | 'error' | null
+  >(null)
   const availableAreas = Array.isArray(areaOptions) ? areaOptions : []
   const areas = availableAreas.map((item) => item.slug).filter((slug) => selectedAreas.includes(slug))
   const educationSelected = areas.includes('educacion')
@@ -142,6 +206,10 @@ export function AdminUserEditor({
             : 'asesor_comercial',
       )
       setSelectedCategories(areas.includes('educacion') ? user.categories : null)
+      setIncludeLineIds(user.include_line_ids ?? [])
+      setExcludeLineIds(user.exclude_line_ids ?? [])
+      setIncludeSegmentIds(user.include_segment_ids ?? [])
+      setExcludeSegmentIds(user.exclude_segment_ids ?? [])
     }
 
     void load().catch(() => {
@@ -173,6 +241,25 @@ export function AdminUserEditor({
     }
   }, [categoryOptions, educationSelected])
 
+  useEffect(() => {
+    if (!educationSelected || accessOptions !== null) return
+    let cancelled = false
+    void apiClient
+      .get<{ lines: AccessLineOption[]; segments: AccessSegmentOption[] }>(
+        '/api/admin/areas/educacion/access-options',
+      )
+      .then((result) => {
+        if (cancelled) return
+        setAccessOptions(result.ok ? result.data : 'error')
+      })
+      .catch(() => {
+        if (!cancelled) setAccessOptions('error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [accessOptions, educationSelected])
+
   function toggleArea(slug: string) {
     setSelectedAreas((current) =>
       current.includes(slug) ? current.filter((item) => item !== slug) : [...current, slug],
@@ -185,8 +272,23 @@ export function AdminUserEditor({
     .filter((slug) => selectedCategories === null || selectedCategories.includes(slug))
   const [originalArea] = originalAreas
   const area = areas.includes(originalArea) ? originalArea : areas[0]
-  const needsCategories = educationSelected &&
-    (!Array.isArray(categoryOptions) || (availableCategories.length > 0 && !categories.length))
+  const accessReady = accessOptions !== null && accessOptions !== 'error'
+  const lineOptions = accessReady ? accessOptions.lines : []
+  const segmentOptions = accessReady ? accessOptions.segments : []
+  const lineChoices = lineOptions.map((line) => ({
+    id: line.id,
+    label: `${line.label}${line.display_phone_number ? ` · ${line.display_phone_number}` : ''}`,
+    hint: line.program_label,
+  }))
+  const segmentChoices = segmentOptions.map((segment) => ({
+    id: segment.id,
+    label: segment.label,
+    hint: `${segment.program_label} · ${segment.slug}`,
+  }))
+  const needsAccessScope =
+    educationSelected &&
+    (!Array.isArray(categoryOptions) ||
+      (availableCategories.length > 0 && !categories.length && !includeLineIds.length))
 
   function toggleCategory(slug: string) {
     setSelectedCategories(
@@ -196,7 +298,7 @@ export function AdminUserEditor({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
-    if (saving || loading || loadFailed || !area || needsCategories) return
+    if (saving || loading || loadFailed || !area || needsAccessScope) return
     onSavingChange(true)
     const effectiveRole = isMaster ? 'master' : roleSlug
     const educationCategories = availableCategories.length > 0 ? categories : undefined
@@ -206,6 +308,10 @@ export function AdminUserEditor({
       role_slug: effectiveRole,
       extra_areas: areas.filter((slug) => slug !== area),
       categories: educationSelected ? educationCategories : [],
+      include_line_ids: educationSelected ? includeLineIds : [],
+      exclude_line_ids: educationSelected ? excludeLineIds : [],
+      include_segment_ids: educationSelected ? includeSegmentIds : [],
+      exclude_segment_ids: educationSelected ? excludeSegmentIds : [],
     }
 
     try {
@@ -252,7 +358,10 @@ export function AdminUserEditor({
   }
 
   const ready = !loading && !loadFailed
-  const layoutReady = ready && areaOptions !== null && (!educationSelected || categoryOptions !== null)
+  const layoutReady =
+    ready &&
+    areaOptions !== null &&
+    (!educationSelected || (categoryOptions !== null && accessOptions !== null))
 
   useLayoutEffect(() => {
     if (!layoutReady || !scrollPane.current || !pendingScroll.current) return
@@ -346,10 +455,82 @@ export function AdminUserEditor({
                   <fieldset data-editor-section="education-categories" aria-describedby={categoriesHintId} className="space-y-2">
                     <legend className="text-sm font-medium">Categorías de Educación</legend>
                     <p id={categoriesHintId} className="text-sm text-muted">
-                      Selecciona al menos una categoría para definir a cuáles tendrá acceso.
+                      Elige categorías y/o líneas sueltas. Puedes dar una sola línea sin marcar categoría.
                     </p>
                     <AccessCheckboxList options={availableCategories} selected={categories} onToggle={toggleCategory} />
                   </fieldset>
+                ) : null}
+
+                {educationSelected && accessOptions === 'error' ? (
+                  <div className="space-y-2">
+                    <p role="status" className="text-sm text-muted">No se pudieron cargar líneas y segmentos.</p>
+                    <Button variant="outline" onClick={() => setAccessOptions(null)}>
+                      Reintentar
+                    </Button>
+                  </div>
+                ) : null}
+                {educationSelected && accessOptions === null ? (
+                  <p role="status" className="text-sm text-muted">Cargando líneas y segmentos…</p>
+                ) : null}
+                {educationSelected && accessReady ? (
+                  <>
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-medium">Líneas incluidas</legend>
+                      <p className="text-sm text-muted">
+                        Números extra. Incluir un número también da acceso a los contactos de su categoría.
+                      </p>
+                      <IdCheckboxList
+                        options={lineChoices}
+                        selected={includeLineIds}
+                        onToggle={(id) => {
+                          setIncludeLineIds((current) => toggleId(current, id))
+                          setExcludeLineIds((current) => current.filter((item) => item !== id))
+                        }}
+                      />
+                    </fieldset>
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-medium">Líneas excluidas</legend>
+                      <p className="text-sm text-muted">
+                        Se quitan del alcance de las categorías concedidas.
+                      </p>
+                      <IdCheckboxList
+                        options={lineChoices}
+                        selected={excludeLineIds}
+                        onToggle={(id) => {
+                          setExcludeLineIds((current) => toggleId(current, id))
+                          setIncludeLineIds((current) => current.filter((item) => item !== id))
+                        }}
+                      />
+                    </fieldset>
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-medium">Segmentos incluidos</legend>
+                      <p className="text-sm text-muted">
+                        Si marcas alguno, solo verá contactos con al menos uno de ellos.
+                      </p>
+                      <IdCheckboxList
+                        options={segmentChoices}
+                        selected={includeSegmentIds}
+                        onToggle={(id) => {
+                          setIncludeSegmentIds((current) => toggleId(current, id))
+                          setExcludeSegmentIds((current) => current.filter((item) => item !== id))
+                        }}
+                      />
+                    </fieldset>
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-medium">Segmentos excluidos</legend>
+                      <p className="text-sm text-muted">
+                        Oculta contactos que tengan cualquiera de estos segmentos.
+                      </p>
+                      <IdCheckboxList
+                        options={segmentChoices}
+                        selected={excludeSegmentIds}
+                        onToggle={(id) => {
+                          setExcludeSegmentIds((current) => toggleId(current, id))
+                          setIncludeSegmentIds((current) => current.filter((item) => item !== id))
+                        }}
+                      />
+                    </fieldset>
+                  </>
                 ) : null}
 
                 <label data-editor-section="role" className="block space-y-1">
@@ -415,7 +596,7 @@ export function AdminUserEditor({
             <Button
               type="submit"
               form={formId}
-              disabled={saving || !area || needsCategories}
+              disabled={saving || !area || needsAccessScope}
               className="min-h-11 in-[html[data-theme=dark]]:text-wa-shell-bg supports-[color:contrast-color(red)]:[color:contrast-color(var(--accent))]"
             >
               {saving ? 'Guardando…' : 'Guardar'}

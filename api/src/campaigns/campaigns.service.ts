@@ -13,7 +13,19 @@ import { auditActor } from '../audit/audit-actor.util';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { businessReadScope } from '../config/areas';
-import { applyCategoryGrant, recordLineCategorySql, programScopeWhere } from '../config/category-scope';
+import { lineAccess } from '../business-model/business-access.context';
+import {
+  filterSegmentsByAccess,
+  segmentDefinitionAccessSql,
+} from '../business-model/segment-access.util';
+import { segmentAccessContactWhere } from '../config/business-scope';
+import {
+  campaignAudienceSql,
+  campaignLogContactIdSql,
+  campaignLogSegmentAccessSql,
+  campaignSegmentFilterSql,
+} from './campaign-segment-access.util';
+import { programScopeWhere } from '../config/category-scope';
 import { parseMonthKey } from '../shared/month-filter.util';
 import {
   buildCampaignDetailAnalytics,
@@ -76,6 +88,8 @@ import { CampaignRetryService } from './campaign-retry.service';
 import type {
   CampaignDetail,
   CampaignExcludedContact,
+  CampaignHistoryFilters,
+  CampaignHistoryPage,
   CampaignListItem,
   CampaignRetryActionResult,
   CampaignSummary,
@@ -199,6 +213,7 @@ function aggregateSummaryRows(rows: SummaryCampaignRow[]): CampaignTotalsRow {
 
 function buildMonthlySeries(
   rows: SummaryCampaignRow[],
+  visibleLogsOnly: boolean,
 ): CampaignSummaryMonthlyPoint[] {
   const months = buildRecentMonthOptions(6);
   const ranges = months.map((m) => ({
@@ -215,7 +230,7 @@ function buildMonthlySeries(
     for (const row of inMonth) {
       const cost = buildCampaignCostSummary(
         { ...row, priced_at: effectiveCampaignDate(row) },
-        row.delivered_count,
+        visibleLogsOnly ? null : row.delivered_count,
       );
       costUsd += Number(cost.usdAmount || 0);
     }
@@ -256,24 +271,6 @@ function lineLabelOf(
     .join(' · ');
 }
 
-function campaignAudienceSql(categories: string[] | null): Prisma.Sql {
-  categories = applyCategoryGrant(categories);
-  if (!categories) return Prisma.sql`TRUE`;
-  if (!categories.length) return Prisma.sql`FALSE`;
-  return Prisma.sql`(
-    CASE
-      WHEN jsonb_typeof(c.campaign_payload->'categories') = 'array'
-        AND jsonb_array_length(c.campaign_payload->'categories') > 0
-      THEN EXISTS (
-        SELECT 1
-        FROM jsonb_array_elements_text(c.campaign_payload->'categories') AS audience(slug)
-        WHERE audience.slug IN (${Prisma.join(categories)})
-      )
-      ELSE ${recordLineCategorySql('c', categories)}
-    END
-  )`;
-}
-
 type ListRow = {
   id: number;
   segment: string;
@@ -310,33 +307,25 @@ export class CampaignsService {
   ): Promise<Set<string>> {
     const rows = await this.prisma.segment_definitions.findMany({
       where: { area, active: true, ...programScopeWhere(categories) },
-      select: { slug: true },
+      select: { id: true, slug: true },
     });
-    return new Set(rows.map((row) => row.slug));
+    return new Set(filterSegmentsByAccess(rows).map((row) => row.slug));
   }
 
   private async loadExcludedContacts(
     area: AuthUser['area'],
     ids: number[],
+    segmentScope: Prisma.contactsWhereInput | undefined,
   ): Promise<CampaignExcludedContact[]> {
     if (!ids.length) return [];
     const rows = await this.prisma.contacts.findMany({
-      where: { area, id: { in: ids } },
+      where: { area, id: { in: ids }, ...(segmentScope ? { AND: [segmentScope] } : {}) },
       select: { id: true, name: true, last_name: true, phone: true },
     });
     const byId = new Map(rows.map((row) => [row.id, row]));
-    return ids.map((id) => {
-      const row = byId.get(id);
-      if (!row) {
-        return { id, name: '', last_name: '', phone: '' };
-      }
-      return {
-        id: row.id,
-        name: row.name,
-        last_name: row.last_name,
-        phone: row.phone,
-      };
-    });
+    return ids
+      .filter((id) => !segmentScope || byId.has(id))
+      .map((id) => byId.get(id) ?? { id, name: '', last_name: '', phone: '' });
   }
 
   async previewRecipients(
@@ -447,62 +436,108 @@ export class CampaignsService {
     month?: string,
     categories: string[] | null = null,
   ): Promise<CampaignListItem[]> {
-    const rows = await this.prisma.$queryRaw<ListRow[]>(Prisma.sql`
-      WITH latest_logs AS (
+    const { items } = await this.listHistory(area, { month, categories, pageSize: 200 });
+    return items;
+  }
+
+  async listHistory(
+    area: AuthUser['area'],
+    filters: CampaignHistoryFilters,
+  ): Promise<CampaignHistoryPage> {
+    const { categories = null, lineId, mode, page: requestedPage = 1, pageSize: requestedSize = 50 } = filters;
+    const pageSize = Number.isSafeInteger(requestedSize) && requestedSize > 0
+      ? Math.min(requestedSize, 200)
+      : 50;
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0
+      ? Math.min(requestedPage, Math.floor(Number.MAX_SAFE_INTEGER / pageSize))
+      : 1;
+    const segments = [...new Set((filters.segments ?? [])
+      .map((segment) => segment.trim().toLowerCase())
+      .filter(Boolean))];
+    const modeSql = mode === 'direct' || mode === 'mass'
+      ? Prisma.sql`AND c.send_mode = ${mode}`
+      : Prisma.empty;
+    const lineSql = lineId && Number.isSafeInteger(lineId) && lineId > 0
+      ? Prisma.sql`AND c.whatsapp_line_id = ${lineId}`
+      : Prisma.empty;
+    const range = parseMonthKey(filters.month);
+    const effectiveDate = Prisma.sql`COALESCE(
+      MIN(cl.created_at) AT TIME ZONE 'UTC',
+      c.scheduled_at,
+      c.created_at AT TIME ZONE 'UTC'
+    )`;
+    const monthSql = range
+      ? Prisma.sql`HAVING ${effectiveDate} >= ${range.start} AND ${effectiveDate} < ${range.end}`
+      : Prisma.empty;
+
+    const rows = await this.prisma.$queryRaw<(
+      | (ListRow & { total: number })
+      | { id: null; total: number }
+    )[]>(Prisma.sql`
+      WITH eligible_campaigns AS (
+        SELECT c.id, c.area
+        FROM campaigns c
+        WHERE c.area = ${area}
+          AND ${campaignAudienceSql(categories)}
+          AND ${campaignSegmentFilterSql(segments)}
+          ${modeSql}
+          ${lineSql}
+      ), latest_logs AS (
         SELECT DISTINCT ON (cl.campaign_id, cl.phone)
           cl.campaign_id,
           cl.phone,
           cl.status,
           cl.created_at
         FROM campaign_logs cl
-        JOIN campaigns cx ON cx.id = cl.campaign_id
-        WHERE cx.area = ${area}
+        JOIN eligible_campaigns cx ON cx.id = cl.campaign_id
+        WHERE ${campaignLogSegmentAccessSql('cl', Prisma.raw('cx.area'))}
         ORDER BY cl.campaign_id, cl.phone, cl.id DESC
+      ), filtered_campaigns AS (
+        SELECT
+          c.id,
+          MIN(cl.created_at) AT TIME ZONE 'UTC' AS first_send_at,
+          COUNT(cl.phone)::int AS log_count,
+          COUNT(*) FILTER (WHERE ${Prisma.raw(LOG_STATUS)} IN ${Prisma.raw(SALIDA_OK_IN)})::int AS salida_ok,
+          COUNT(*) FILTER (WHERE ${Prisma.raw(LOG_STATUS)} IN ('delivered', 'read'))::int AS delivered_count,
+          COUNT(*) FILTER (WHERE ${Prisma.raw(LOG_STATUS)} = 'read')::int AS read_count,
+          COUNT(*) FILTER (WHERE ${Prisma.raw(LOG_STATUS)} IN ${Prisma.raw(ERROR_IN)})::int AS failed_count
+        FROM campaigns c
+        JOIN eligible_campaigns e ON e.id = c.id
+        LEFT JOIN latest_logs cl ON cl.campaign_id = c.id
+        GROUP BY c.id
+        ${monthSql}
+      ), page_rows AS (
+        SELECT * FROM filtered_campaigns
+        ORDER BY id DESC
+        LIMIT ${pageSize}
+        OFFSET ${(page - 1) * pageSize}
       )
       SELECT
-        c.id,
+        totals.total,
+        p.*,
         c.segment,
         c.campaign_payload,
         c.template_name,
         c.message_text,
         c.status,
         c.total_recipients,
-        c.created_at,
+        c.created_at AT TIME ZONE 'UTC' AS created_at,
         c.scheduled_at,
         c.send_mode,
-        MIN(cl.created_at) AS first_send_at,
-        COALESCE(COUNT(cl.phone), 0)::int AS log_count,
-        COALESCE(SUM(CASE WHEN ${Prisma.raw(LOG_STATUS)} IN ${Prisma.raw(SALIDA_OK_IN)} THEN 1 ELSE 0 END), 0)::int AS salida_ok,
-        COALESCE(SUM(CASE WHEN ${Prisma.raw(LOG_STATUS)} IN ('delivered', 'read') THEN 1 ELSE 0 END), 0)::int AS delivered_count,
-        COALESCE(SUM(CASE WHEN ${Prisma.raw(LOG_STATUS)} = 'read' THEN 1 ELSE 0 END), 0)::int AS read_count,
-        COALESCE(SUM(CASE WHEN ${Prisma.raw(LOG_STATUS)} IN ${Prisma.raw(ERROR_IN)} THEN 1 ELSE 0 END), 0)::int AS failed_count,
-        COALESCE((
-          SELECT CASE
-            WHEN wl.program_id IS NULL AND COALESCE(BTRIM(wl.program_key), '') = '' THEN 'general'
-            ELSE COALESCE(bp.slug, NULLIF(BTRIM(wl.program_key), ''), 'general')
-          END
-          FROM whatsapp_lines wl
-          LEFT JOIN business_programs bp ON bp.id = wl.program_id
-          WHERE wl.id = c.whatsapp_line_id
-        ), 'general') AS line_category,
-        COALESCE((
-          SELECT NULLIF(CONCAT_WS(' · ', NULLIF(BTRIM(wl.label), ''), NULLIF(BTRIM(wl.display_phone_number), '')), '')
-          FROM whatsapp_lines wl
-          WHERE wl.id = c.whatsapp_line_id
-        ), '') AS line_label
-      FROM campaigns c
-      LEFT JOIN latest_logs cl ON cl.campaign_id = c.id
-      WHERE c.area = ${area}
-        AND ${campaignAudienceSql(categories)}
-      GROUP BY c.id
-      ORDER BY c.id DESC
-      LIMIT 200
+        COALESCE(bp.slug, NULLIF(BTRIM(wl.program_key), ''), 'general') AS line_category,
+        CONCAT_WS(' · ', NULLIF(BTRIM(wl.label), ''), NULLIF(BTRIM(wl.display_phone_number), '')) AS line_label
+      FROM (SELECT COUNT(*)::int AS total FROM filtered_campaigns) totals
+      LEFT JOIN page_rows p ON TRUE
+      LEFT JOIN campaigns c ON c.id = p.id
+      LEFT JOIN whatsapp_lines wl ON wl.id = c.whatsapp_line_id
+      LEFT JOIN business_programs bp ON bp.id = wl.program_id
+      ORDER BY p.id DESC
     `);
 
-    const range = parseMonthKey(month);
-    const mapped = rows.map((row) => {
+    const visibleLogsOnly = Boolean(segmentAccessContactWhere());
+    const items = rows.filter((row) => row.id !== null).map((row) => {
       const denom =
-        row.total_recipients > 0 ? row.total_recipients : row.log_count;
+        !visibleLogsOnly && row.total_recipients > 0 ? row.total_recipients : row.log_count;
       const sentPercent =
         denom > 0 ? Math.round((row.salida_ok * 100) / denom) : null;
       const segments = campaignSegmentSlugs(row);
@@ -530,12 +565,21 @@ export class CampaignsService {
         line: row.line_label || '',
       };
     });
-    if (!range) return mapped;
-    return mapped.filter((item) => {
-      const ts = item.first_send_at ?? item.scheduled_at ?? item.created_at;
-      const d = new Date(ts);
-      return d >= range.start && d < range.end;
-    });
+    return { items, total: rows[0]?.total ?? 0, page, pageSize };
+  }
+
+  async listHistoryLines(area: AuthUser['area'], categories: string[] | null) {
+    return this.prisma.$queryRaw<{ id: number; label: string }[]>(Prisma.sql`
+      SELECT wl.id, CONCAT_WS(' · ', NULLIF(BTRIM(wl.label), ''), NULLIF(BTRIM(wl.display_phone_number), '')) AS label
+      FROM whatsapp_lines wl
+      WHERE EXISTS (
+        SELECT 1 FROM campaigns c
+        WHERE c.area = ${area}
+          AND c.whatsapp_line_id = wl.id
+          AND ${campaignAudienceSql(categories)}
+      )
+      ORDER BY wl.label, wl.id
+    `);
   }
 
   async getSummary(
@@ -553,6 +597,7 @@ export class CampaignsService {
         FROM campaign_logs cl
         JOIN campaigns cx ON cx.id = cl.campaign_id
         WHERE cx.area = ${area}
+          AND ${campaignLogSegmentAccessSql('cl', Prisma.raw('cx.area'))}
         ORDER BY cl.campaign_id, cl.phone, cl.id DESC
       )
       SELECT
@@ -587,11 +632,13 @@ export class CampaignsService {
         })
       : rows;
 
+    const visibleLogsOnly = Boolean(segmentAccessContactWhere());
     const summary: CampaignSummary = buildCampaignIndexSummary(
       aggregateSummaryRows(filtered),
+      visibleLogsOnly,
     );
     if (!range) {
-      summary.monthlySeries = buildMonthlySeries(rows);
+      summary.monthlySeries = buildMonthlySeries(rows, visibleLogsOnly);
     }
     return summary;
   }
@@ -623,13 +670,14 @@ export class CampaignsService {
                FROM contact_segments cs
                JOIN segment_definitions sd ON sd.area = ${area} AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
                WHERE cs.contact_id = ct.id AND cs.area = ${area}
+                 AND ${segmentDefinitionAccessSql()}
              ), '') AS segment_labels
       FROM campaign_logs cl
-      LEFT JOIN contacts ct ON ct.area = ${area} AND (
-        ct.id = cl.contact_id
-        OR (cl.contact_id IS NULL AND ct.phone = cl.phone)
-      )
+      LEFT JOIN contacts ct
+        ON ct.id = ${campaignLogContactIdSql('cl', Prisma.sql`${area}`)}
+        AND ct.area = ${area}
       WHERE cl.campaign_id = ${id}
+        AND ${campaignLogSegmentAccessSql('cl', Prisma.sql`${area}`)}
       ORDER BY cl.id DESC
       LIMIT 500
     `);
@@ -646,11 +694,11 @@ export class CampaignsService {
       }[]
     >(Prisma.sql`
       WITH latest_logs AS (
-        SELECT DISTINCT ON (phone)
-          status, created_at
-        FROM campaign_logs
-        WHERE campaign_id = ${id}
-        ORDER BY phone, id DESC
+        SELECT DISTINCT ON (cl.phone)
+          cl.status, cl.created_at, cl.contact_id, cl.phone
+        FROM campaign_logs cl
+        WHERE cl.campaign_id = ${id}
+        ORDER BY cl.phone, cl.id DESC
       )
       SELECT
         COALESCE(COUNT(*), 0)::int AS log_count,
@@ -658,8 +706,9 @@ export class CampaignsService {
         COALESCE(SUM(CASE WHEN ${Prisma.raw(statusSql)} = 'delivered' THEN 1 ELSE 0 END), 0)::int AS delivered_only,
         COALESCE(SUM(CASE WHEN ${Prisma.raw(statusSql)} = 'read' THEN 1 ELSE 0 END), 0)::int AS read_count,
         COALESCE(SUM(CASE WHEN ${Prisma.raw(statusSql)} IN ${Prisma.raw(ERROR_IN)} THEN 1 ELSE 0 END), 0)::int AS failed_count,
-        MIN(created_at) AS first_send_at
+        MIN(latest_logs.created_at) AS first_send_at
       FROM latest_logs
+      WHERE ${campaignLogSegmentAccessSql('latest_logs', Prisma.sql`${area}`)}
     `);
 
     const normalizedLogs = logs.map((log) => ({
@@ -683,6 +732,7 @@ export class CampaignsService {
       area,
     );
 
+    const segmentScope = segmentAccessContactWhere();
     const analytics = buildCampaignDetailAnalytics(
       {
         ...campaign,
@@ -700,9 +750,14 @@ export class CampaignsService {
       },
       failedLogs,
       responderMetrics,
+      Boolean(segmentScope),
     );
 
-    const retryStats = await fetchCampaignRetryStats(this.prisma, id);
+    const retryStats = await fetchCampaignRetryStats(this.prisma, id, area);
+    const access = lineAccess();
+    if (access && !access.lineIds.includes(campaign.whatsapp_line_id ?? -1)) {
+      retryStats.canManualRetry = false;
+    }
 
     const templateRow = await this.resolveTemplateRowForPreview(area, campaign);
     const { preview: messagePreview, templateId } =
@@ -712,7 +767,16 @@ export class CampaignsService {
     const excludeContacts = await this.loadExcludedContacts(
       area,
       exclusions.exclude_contact_ids,
+      segmentScope,
     );
+    let visiblePayload: unknown = campaign.campaign_payload;
+    if (segmentScope && campaign.campaign_payload) {
+      const payload = { ...parseCampaignPayload(campaign.campaign_payload) };
+      delete payload.recipientContactIds;
+      delete payload.excludeContactIds;
+      delete payload.excludeContactIdsMerged;
+      visiblePayload = payload;
+    }
 
     const firstSendAt = toIso(statusTotals?.first_send_at ?? null);
     const line = campaign.whatsapp_line;
@@ -734,7 +798,7 @@ export class CampaignsService {
       cost_source: campaign.cost_source,
       cost_is_estimated: campaign.cost_is_estimated,
       cost_synced_at: toIso(campaign.cost_synced_at),
-      campaign_payload: campaign.campaign_payload,
+      campaign_payload: visiblePayload,
       analytics,
       failed_logs: failedLogs,
       logs: normalizedLogs,
@@ -744,7 +808,7 @@ export class CampaignsService {
       message_preview: messagePreview,
       param_summary: paramSummary,
       exclude_segment_slugs: exclusions.exclude_segment_slugs,
-      exclude_contact_ids: exclusions.exclude_contact_ids,
+      exclude_contact_ids: excludeContacts.map((contact) => contact.id),
       exclude_contacts: excludeContacts,
       first_send_at: firstSendAt,
       categories: audienceFromPayload(campaign.campaign_payload, lineCategory),
@@ -763,8 +827,14 @@ export class CampaignsService {
     }
 
     await this.assertCampaignInArea(user.area, id);
+    const access = lineAccess();
+    const where = {
+      id,
+      area: user.area,
+      ...(access ? { whatsapp_line_id: { in: access.lineIds } } : {}),
+    };
     const campaign = await this.prisma.campaigns.findFirst({
-      where: { id, area: user.area },
+      where,
       select: { status: true, scheduled_at: true },
     });
     if (!campaign) {
@@ -783,8 +853,7 @@ export class CampaignsService {
 
     const updated = await this.prisma.campaigns.updateMany({
       where: {
-        id,
-        area: user.area,
+        ...where,
         status: 'scheduled',
         scheduled_at: { equals: campaign.scheduled_at, gt: new Date() },
       },
@@ -918,6 +987,7 @@ export class CampaignsService {
                FROM contact_segments cs
                JOIN segment_definitions sd ON sd.area = ${area} AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
                WHERE cs.contact_id = ct.id AND cs.area = ${area}
+                 AND ${segmentDefinitionAccessSql()}
              ), '') AS segment_labels
       FROM (
         SELECT DISTINCT ON (phone)
@@ -926,11 +996,11 @@ export class CampaignsService {
         WHERE campaign_id = ${campaignId}
         ORDER BY phone, id DESC
       ) latest_logs
-      LEFT JOIN contacts ct ON ct.area = ${area} AND (
-        ct.id = latest_logs.contact_id
-        OR (latest_logs.contact_id IS NULL AND ct.phone = latest_logs.phone)
-      )
+      LEFT JOIN contacts ct
+        ON ct.id = ${campaignLogContactIdSql('latest_logs', Prisma.sql`${area}`)}
+        AND ct.area = ${area}
       WHERE ${Prisma.raw(sqlCampaignLogIsError('latest_logs.status'))}
+        AND ${campaignLogSegmentAccessSql('latest_logs', Prisma.sql`${area}`)}
       ORDER BY latest_logs.id DESC
     `);
 
@@ -969,13 +1039,14 @@ export class CampaignsService {
                FROM contact_segments cs
                JOIN segment_definitions sd ON sd.area = ${area} AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
                WHERE cs.contact_id = ct.id AND cs.area = ${area}
+                 AND ${segmentDefinitionAccessSql()}
              ), '') AS segment_labels
       FROM campaign_logs cl
-      LEFT JOIN contacts ct ON ct.area = ${area} AND (
-        ct.id = cl.contact_id
-        OR (cl.contact_id IS NULL AND ct.phone = cl.phone)
-      )
+      LEFT JOIN contacts ct
+        ON ct.id = ${campaignLogContactIdSql('cl', Prisma.sql`${area}`)}
+        AND ct.area = ${area}
       WHERE cl.campaign_id = ${campaignId}
+        AND ${campaignLogSegmentAccessSql('cl', Prisma.sql`${area}`)}
       ORDER BY cl.id DESC
     `);
 
@@ -1059,6 +1130,8 @@ export class CampaignsService {
     isEstimated: boolean;
     deliveredCount: number;
   }> {
+    // Lo que la lista oculta (categoría o ACL de segmentos) tampoco se abre por id.
+    await this.assertCampaignInArea(area, id);
     const campaign = await this.prisma.campaigns.findFirst({
       where: { id, area },
     });
@@ -1147,8 +1220,13 @@ export class CampaignsService {
 
   async listSendableLines(areaRaw: string, categories: string[] | null) {
     const area = businessReadScope(areaRaw).canonicalArea;
+    const access = lineAccess();
     const lines = await this.prisma.whatsapp_lines.findMany({
-      where: { active: true, business_area: { slug: area } },
+      where: {
+        active: true,
+        business_area: { slug: area },
+        ...(access ? { id: { in: access.lineIds } } : {}),
+      },
       orderBy: [{ is_default: 'desc' }, { label: 'asc' }],
       select: {
         id: true,
@@ -1179,27 +1257,19 @@ export class CampaignsService {
     categories: string[] | null,
   ): Promise<{ id: number; programId: number | null; wabaId: number }> {
     const requested = Number(raw);
-    if (!requested) {
-      if (categories?.length) {
-        throw new BadRequestException('Elige la línea que enviará la campaña');
-      }
-      const fallback = getWhatsAppLineForArea(area);
-      if (!fallback?.id) throw new BadRequestException('No hay una línea activa para enviar');
-      const fallbackRow = await this.prisma.whatsapp_lines.findFirst({
-        where: { id: fallback.id },
-        select: { id: true, program_id: true, waba_id: true },
-      });
-      if (!fallbackRow) {
-        throw new BadRequestException('No hay una línea activa para enviar');
-      }
-      return {
-        id: fallbackRow.id,
-        programId: fallbackRow.program_id,
-        wabaId: fallbackRow.waba_id,
-      };
+    if (!requested && categories?.length) {
+      throw new BadRequestException('Elige la línea que enviará la campaña');
+    }
+    const lineId = requested || getWhatsAppLineForArea(area)?.id;
+    if (!lineId) {
+      throw new BadRequestException('No hay una línea activa para enviar');
+    }
+    const access = lineAccess();
+    if (access && !access.lineIds.includes(lineId)) {
+      throw new BadRequestException('No tienes acceso a esta línea');
     }
     const line = await this.prisma.whatsapp_lines.findFirst({
-      where: { id: requested, active: true, business_area: { slug: area } },
+      where: { id: lineId, active: true, business_area: { slug: area } },
       select: {
         id: true,
         program_id: true,
@@ -1207,7 +1277,11 @@ export class CampaignsService {
         program: { select: { slug: true } },
       },
     });
-    if (!line) throw new BadRequestException('La línea no está activa en esta área');
+    if (!line) {
+      throw new BadRequestException(requested
+        ? 'La línea no está activa en esta área'
+        : 'No hay una línea activa para enviar');
+    }
     const slug = line.program?.slug || 'general';
     if (categories?.length && !categories.includes(slug)) {
       throw new BadRequestException('La línea no pertenece a las categorías de la audiencia');
@@ -1497,8 +1571,9 @@ export class CampaignsService {
   ): Promise<CampaignRetryActionResult> {
     const area = user.area;
     await this.assertCampaignInArea(area, id);
+    const access = lineAccess();
     const campaign = await this.prisma.campaigns.findFirst({
-      where: { id, area },
+      where: { id, area, ...(access ? { whatsapp_line_id: { in: access.lineIds } } : {}) },
       select: { id: true, status: true, manual_retry_count: true },
     });
     if (!campaign) {

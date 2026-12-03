@@ -18,8 +18,17 @@ import {
   lineCategoryPredicate,
   visibleConversationWhere,
 } from '../config/education-scope';
-import { contactAccessWhere } from '../config/business-scope';
-import { restrictedAccess } from '../business-model/business-access.context';
+import {
+  contactAccessWhere,
+  conversationAccessWhere,
+  segmentAccessContactWhere,
+  segmentAccessPredicate,
+} from '../config/business-scope';
+import { businessAccessContext, lineAccess } from '../business-model/business-access.context';
+import {
+  filterSegmentsByAccess,
+  segmentDefinitionAccessSql,
+} from '../business-model/segment-access.util';
 import { UserAreasService } from '../users/user-areas.service';
 import type { Prisma as PrismaTypes } from '@prisma/client';
 import type { AuthUser } from '../auth/auth.types';
@@ -355,10 +364,11 @@ export class ConversationsService {
           WHERE cs.contact_id = c.id
             AND cs.area = ${canonical}
             AND ${segmentMatchesConversationSql(input.conversationId)}
+            AND ${segmentDefinitionAccessSql('sd')}
         ), ARRAY[]::varchar[]) AS segment_slugs
       FROM contacts c
       LEFT JOIN lead_status_definitions ls ON ls.id = c.lead_status_id
-      WHERE c.id = ${input.contactId}
+      WHERE c.id = ${input.contactId} AND ${segmentAccessPredicate(Prisma.raw('c.id'))}
     `);
     const row = rows[0];
     if (!row) return null;
@@ -464,6 +474,7 @@ export class ConversationsService {
             ? [{ whatsapp_user_id: input.whatsappUserId }]
             : []),
         ],
+        AND: segmentAccessContactWhere(),
       },
       orderBy: { updated_at: 'desc' },
       select: {
@@ -593,7 +604,10 @@ export class ConversationsService {
       orderBy: [{ sort_order: 'asc' }, { slug: 'asc' }],
       select: { id: true, slug: true, label: true, color_key: true, program: { select: { slug: true } } },
     });
-    return rows.map(({ program, ...row }) => ({ ...row, category: program?.slug || 'general' }));
+    return filterSegmentsByAccess(rows).map(({ program, ...row }) => ({
+      ...row,
+      category: program?.slug || 'general',
+    }));
   }
 
   private async loadAssignableSegmentOptions(area: string) {
@@ -603,6 +617,7 @@ export class ConversationsService {
         active: true,
         assignable: true,
         assignment_group: { not: null },
+        ...programScopeWhere(null),
       },
       orderBy: [
         { assignment_group: 'asc' },
@@ -610,6 +625,7 @@ export class ConversationsService {
         { slug: 'asc' },
       ],
       select: {
+        id: true,
         slug: true,
         label: true,
         color_key: true,
@@ -617,7 +633,7 @@ export class ConversationsService {
         program: { select: { slug: true } },
       },
     });
-    return rows.map((row) => ({
+    return filterSegmentsByAccess(rows).map((row) => ({
       slug: row.slug,
       label: row.label,
       color_key: row.color_key,
@@ -915,6 +931,7 @@ export class ConversationsService {
           JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
           WHERE cs.contact_id = ct.id
             AND cs.area = ct.area
+            AND ${segmentDefinitionAccessSql('sd')}
         ), ARRAY[]::varchar[]) AS contact_segment_slugs,
         ''::text AS preview,
         ARRAY[]::varchar[] AS conversation_tags,
@@ -947,12 +964,12 @@ export class ConversationsService {
    */
   async loadInboxPushRows(ids: number[]): Promise<InboxPushRow[]> {
     if (!ids.length) return [];
-    const rows = await this.prisma.$queryRaw<
+    const rows = await businessAccessContext.run(undefined, () => this.prisma.$queryRaw<
       Array<InboxRow & { area: string; whatsapp_line_id: number | null }>
     >(Prisma.sql`
       ${this.inboxRowSelectSql(Prisma.sql`NULL::int`, Prisma.sql`, c.area, c.whatsapp_line_id`)}
       WHERE c.id IN (${Prisma.join(ids)})
-    `);
+    `));
     return rows.map((row) => ({
       area: row.area,
       whatsappLineId: row.whatsapp_line_id == null ? null : Number(row.whatsapp_line_id),
@@ -1012,6 +1029,7 @@ export class ConversationsService {
             SELECT ${this.inboxContactNameSql('ct_alt')}
             FROM contacts ct_alt
             WHERE ct_alt.phone = c.phone AND (ct.id IS NULL OR ct_alt.id <> ct.id)
+              AND ${segmentAccessPredicate(Prisma.raw('ct_alt.id'))}
             ORDER BY ct_alt.updated_at DESC NULLS LAST
             LIMIT 1
           )
@@ -1025,6 +1043,7 @@ export class ConversationsService {
           WHERE cs.contact_id = ct.id
             AND cs.area = ct.area
             AND ${segmentMatchesOuterLineSql()}
+            AND ${segmentDefinitionAccessSql('sd')}
         ), ARRAY[]::varchar[]) AS contact_segment_slugs,
         (SELECT LEFT(m.body_text, 160) FROM chat_messages m
          WHERE m.conversation_id = c.id
@@ -1815,10 +1834,11 @@ export class ConversationsService {
     let resolvedContactId = activeConversation.contact_id
       ? Number(activeConversation.contact_id)
       : null;
+    const segmentWhere = segmentAccessContactWhere();
 
     if (resolvedContactId) {
       const linked = await this.prisma.contacts.findFirst({
-        where: { id: resolvedContactId },
+        where: { id: resolvedContactId, ...segmentWhere },
         select: { id: true, area: true },
       });
       const linkedArea = linked ? canonicalBusinessArea(linked.area) : '';
@@ -1836,13 +1856,14 @@ export class ConversationsService {
             where: {
               area,
               whatsapp_user_id: activeConversation.whatsapp_user_id,
+              AND: segmentWhere,
             },
             select: { id: true },
           })
         : null;
       const byPhone = activeConversation.phone
         ? await this.prisma.contacts.findFirst({
-            where: { area, phone: activeConversation.phone },
+            where: { area, phone: activeConversation.phone, AND: segmentWhere },
             select: { id: true, whatsapp_user_id: true },
           })
         : null;
@@ -1865,18 +1886,27 @@ export class ConversationsService {
       (activeConversation.phone || activeConversation.whatsapp_user_id)
     ) {
       try {
-        const resolved = await this.people.resolve(this.prisma, {
-          area,
-          phone: activeConversation.phone,
-          whatsapp_user_id: activeConversation.whatsapp_user_id,
-          name:
-            String(activeConversation.wa_profile_name ?? '').trim() ||
-            undefined,
-        });
-        resolvedContactId = resolved.contact_id;
-        await this.prisma.conversations.update({
-          where: { id: conversationId },
-          data: { contact_id: resolved.contact_id, updated_at: new Date() },
+        resolvedContactId = await this.prisma.$transaction(async (tx) => {
+          const resolved = await this.people.resolve(tx, {
+            area,
+            phone: activeConversation.phone,
+            whatsapp_user_id: activeConversation.whatsapp_user_id,
+            name:
+              String(activeConversation.wa_profile_name ?? '').trim() ||
+              undefined,
+          });
+          if (segmentWhere) {
+            const visible = await tx.contacts.findFirst({
+              where: { id: resolved.contact_id, ...segmentWhere },
+              select: { id: true },
+            });
+            if (!visible) throw new NotFoundException('Contacto no encontrado');
+          }
+          await tx.conversations.update({
+            where: { id: conversationId },
+            data: { contact_id: resolved.contact_id, updated_at: new Date() },
+          });
+          return resolved.contact_id;
         });
       } catch (error) {
         this.logger.warn(
@@ -2378,15 +2408,12 @@ export class ConversationsService {
     }
     const area = user.area;
     const scope = businessReadScope(area);
-    const access = restrictedAccess();
     const assigneeLabel = await this.resolveAssigneeLabel(area, assignedUserId);
     const conversations = await this.prisma.conversations.findMany({
       where: {
         area: { in: scope.areas },
         contact_id: { in: ids },
-        ...(access
-          ? { whatsapp_line_id: { in: access.lineIds.length ? access.lineIds : [-1] } }
-          : {}),
+        ...conversationAccessWhere(),
       },
       select: {
         id: true,
@@ -2436,7 +2463,7 @@ export class ConversationsService {
     categories: string[] | null = null,
   ): Promise<OpenChatLine[]> {
     const scope = businessReadScope(user.area);
-    const access = restrictedAccess();
+    const access = lineAccess();
     const granted = applyCategoryGrant(categories);
     const lines = await this.prisma.whatsapp_lines.findMany({
       where: {
@@ -2532,6 +2559,16 @@ export class ConversationsService {
       orderBy: { id: 'asc' },
       select: { id: true, contact_id: true },
     });
+    if (existing?.contact_id != null && existing.contact_id !== contactId) {
+      const segmentWhere = segmentAccessContactWhere();
+      if (segmentWhere) {
+        const visible = await this.prisma.contacts.findFirst({
+          where: { id: existing.contact_id, ...segmentWhere },
+          select: { id: true },
+        });
+        if (!visible) throw new NotFoundException('Conversación no encontrada');
+      }
+    }
 
     // Inherit assignee only from the open lead of this line's category.
     const categoryLead =
@@ -4662,7 +4699,7 @@ export class ConversationsService {
       };
     }
 
-    const access = restrictedAccess();
+    const access = lineAccess();
     const lineIds = access ? (access.lineIds.length ? access.lineIds : [-1]) : null;
     const rows = await this.prisma.$queryRaw<ServiceReplyLineRow[]>(Prisma.sql`
       SELECT

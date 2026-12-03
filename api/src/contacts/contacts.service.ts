@@ -9,10 +9,20 @@ import {
   programScopeWhere,
 } from '../config/category-scope';
 import {
-  areaFamilySql,
   areaFamilyWhere,
   contactAreaPredicate,
+  contactAccessWhere,
+  conversationAccessWhere,
+  conversationAreaPredicate,
+  generalContactPredicate,
+  segmentAccessContactWhere,
 } from '../config/business-scope';
+import { currentBusinessAccess, lineAccess } from '../business-model/business-access.context';
+import {
+  contactHasGrantedSegmentSql,
+  filterSegmentsByAccess,
+  segmentDefinitionAccessSql,
+} from '../business-model/segment-access.util';
 import { payloadWithStandardCurso } from '../leads/lead-curso.util';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
@@ -130,6 +140,7 @@ export class ContactsService {
       }),
     ]);
 
+    const visibleSegments = filterSegmentsByAccess(segments);
     const seen = new Set<string>();
     const attribute_filters = attributeRows
       .map((row) => ({
@@ -146,7 +157,7 @@ export class ContactsService {
       });
 
     return {
-      segments: segments.map((row) => ({
+      segments: visibleSegments.map((row) => ({
         id: row.id,
         slug: row.slug,
         label: row.label,
@@ -178,9 +189,9 @@ export class ContactsService {
         area: catalogArea,
         ...(programId !== undefined ? { program_id: programId } : {}),
       },
-      select: { slug: true },
+      select: { id: true, slug: true },
     });
-    return new Set(rows.map((row) => row.slug));
+    return new Set(filterSegmentsByAccess(rows).map((row) => row.slug));
   }
 
   /** null = sin filtro. */
@@ -215,27 +226,7 @@ export class ContactsService {
   ): Prisma.Sql {
     const parts: Prisma.Sql[] = [];
     if (filter.includeGeneral) {
-      parts.push(Prisma.sql`EXISTS (
-        SELECT 1 FROM contact_segments cs_g
-        WHERE cs_g.contact_id = c.id AND cs_g.program_id IS NULL
-      )`);
-      parts.push(Prisma.sql`EXISTS (
-        SELECT 1 FROM contact_attributes ca_g
-        WHERE ca_g.contact_id = c.id AND ca_g.program_id IS NULL
-      )`);
-      parts.push(Prisma.sql`(
-        NOT EXISTS (
-          SELECT 1 FROM contact_segments cs_ng
-          WHERE cs_ng.contact_id = c.id AND cs_ng.program_id IS NOT NULL
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM contact_attributes ca_ng
-          WHERE ca_ng.contact_id = c.id AND ca_ng.program_id IS NOT NULL
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM contact_programs cp_ng WHERE cp_ng.contact_id = c.id
-        )
-      )`);
+      parts.push(generalContactPredicate('c'));
     }
     if (filter.programIds.length) {
       const ids = Prisma.join(filter.programIds);
@@ -349,19 +340,29 @@ export class ContactsService {
     programId?: number | null,
   ): Promise<string[]> {
     const rows = await this.prisma.contact_segments.findMany({
-      where: { contact_id: contactId },
+      where: {
+        contact_id: contactId,
+        ...(programId !== undefined ? { program_id: programId } : {}),
+      },
       orderBy: { segment_slug: 'asc' },
-      select: { segment_slug: true },
+      select: { segment_slug: true, program_id: true },
     });
-    if (programId === undefined || !area) {
+    if (!area || (!segmentAccessContactWhere() && programId === undefined)) {
       return rows.map((row) => row.segment_slug);
     }
     const defs = await this.prisma.segment_definitions.findMany({
-      where: { area, program_id: programId },
-      select: { slug: true },
+      where: {
+        area,
+        ...(programId !== undefined ? { program_id: programId } : {}),
+      },
+      select: { id: true, slug: true, program_id: true },
     });
-    const allowed = new Set(defs.map((def) => def.slug));
-    return rows.map((row) => row.segment_slug).filter((slug) => allowed.has(slug));
+    const allowed = new Set(
+      filterSegmentsByAccess(defs).map((def) => `${def.program_id}:${def.slug}`),
+    );
+    return rows
+      .filter((row) => allowed.has(`${row.program_id}:${row.segment_slug}`))
+      .map((row) => row.segment_slug);
   }
 
   private async buildListWhereClause(
@@ -382,10 +383,7 @@ export class ContactsService {
 
     const segmentClauses: Prisma.Sql[] = [];
     if (segmentFilter.slugs.length > 0) {
-      segmentClauses.push(Prisma.sql`EXISTS (
-        SELECT 1 FROM contact_segments csf
-        WHERE csf.contact_id = c.id AND csf.segment_slug = ANY(${segmentFilter.slugs}::varchar[])
-      )`);
+      segmentClauses.push(contactHasGrantedSegmentSql(Prisma.raw('c.id'), segmentFilter.slugs));
     }
     if (segmentFilter.includeNone) {
       segmentClauses.push(Prisma.sql`NOT EXISTS (
@@ -410,7 +408,7 @@ export class ContactsService {
           OR COALESCE(c.phone, '') ILIKE ${searchPat} ESCAPE '!'
           OR COALESCE(c.email, '') ILIKE ${searchPat} ESCAPE '!'
           OR COALESCE(c.dni, '') ILIKE ${searchPat} ESCAPE '!'
-          OR EXISTS (SELECT 1 FROM conversations conv WHERE ${areaFamilySql('conv', area)} AND conv.contact_id = c.id AND COALESCE(conv.wa_username, '') ILIKE ${usernameSearchPat} ESCAPE '!')
+          OR EXISTS (SELECT 1 FROM conversations conv WHERE ${conversationAreaPredicate('conv', area)} AND conv.contact_id = c.id AND COALESCE(conv.wa_username, '') ILIKE ${usernameSearchPat} ESCAPE '!')
           OR regexp_replace(COALESCE(c.phone, ''), '\\D', '', 'g') LIKE ${digitsPat}
         )`);
       } else {
@@ -420,7 +418,7 @@ export class ContactsService {
           OR COALESCE(c.phone, '') ILIKE ${searchPat} ESCAPE '!'
           OR COALESCE(c.email, '') ILIKE ${searchPat} ESCAPE '!'
           OR COALESCE(c.dni, '') ILIKE ${searchPat} ESCAPE '!'
-          OR EXISTS (SELECT 1 FROM conversations conv WHERE ${areaFamilySql('conv', area)} AND conv.contact_id = c.id AND COALESCE(conv.wa_username, '') ILIKE ${usernameSearchPat} ESCAPE '!')
+          OR EXISTS (SELECT 1 FROM conversations conv WHERE ${conversationAreaPredicate('conv', area)} AND conv.contact_id = c.id AND COALESCE(conv.wa_username, '') ILIKE ${usernameSearchPat} ESCAPE '!')
         )`);
       }
     }
@@ -455,40 +453,23 @@ export class ContactsService {
   ): Promise<{ updated: number }> {
     const area = user.area;
     const slug = String(segmentSlug || '').trim();
-    if (assignableOnly) {
-      const assignable = await this.prisma.segment_definitions.findFirst({
-        where: {
-          area,
-          active: true,
-          assignable: true,
-          slug,
-          assignment_group: { not: null },
-        },
-        select: { slug: true, assignment_group: true },
-      });
-      if (!assignable?.assignment_group) {
-        throw new BadRequestException('Segmento no asignable');
-      }
-    } else {
-      const segmentSet = await this.getSegmentSlugSet(area);
-      if (!segmentSet.has(slug)) {
-        throw new BadRequestException('Segmento invalido');
-      }
+    const programId = await this.programIdFromCategory(area, undefined);
+    const rows = await this.prisma.segment_definitions.findMany({
+      where: {
+        area,
+        program_id: programId,
+        ...(assignableOnly
+          ? { active: true, assignable: true, assignment_group: { not: null } }
+          : { slug }),
+      },
+      select: { id: true, slug: true, assignment_group: true },
+    });
+    const allowedRows = filterSegmentsByAccess(rows);
+    if (!allowedRows.some((row) => row.slug === slug)) {
+      throw new BadRequestException(assignableOnly ? 'Segmento no asignable' : 'Segmento invalido');
     }
-
-    const assignableRows = assignableOnly
-      ? await this.prisma.segment_definitions.findMany({
-          where: {
-            area,
-            active: true,
-            assignable: true,
-            assignment_group: { not: null },
-          },
-          select: { slug: true, assignment_group: true },
-        })
-      : [];
     const assignableBySlug = new Map(
-      assignableRows.map((row) => [
+      allowedRows.map((row) => [
         row.slug,
         String(row.assignment_group ?? '').trim(),
       ]),
@@ -517,13 +498,14 @@ export class ContactsService {
           where: {
             id: cid,
             area,
+            ...contactAccessWhere(),
           },
           select: { id: true },
         });
         if (!own) continue;
 
         const current = await tx.contact_segments.findMany({
-          where: { contact_id: cid, area },
+          where: { contact_id: cid, area, program_id: programId },
           select: { segment_slug: true },
         });
         let nextSlugs = current.map((row) => row.segment_slug);
@@ -543,6 +525,7 @@ export class ContactsService {
           cid,
           area,
           nextSlugs,
+          programId,
         );
         if (change.added.length || change.removed.length) {
           pendingAudits.push({ contactId: cid, change });
@@ -611,6 +594,7 @@ export class ContactsService {
           where: {
             id: cid,
             area,
+            ...contactAccessWhere(),
           },
           select: { id: true },
         });
@@ -666,10 +650,10 @@ export class ContactsService {
         assignment_group: { not: null },
         program_id: segmentProgramId,
       },
-      select: { slug: true, assignment_group: true },
+      select: { id: true, slug: true, assignment_group: true },
     });
     const assignableBySlug = new Map(
-      assignableRows.map((row) => [
+      filterSegmentsByAccess(assignableRows).map((row) => [
         row.slug,
         String(row.assignment_group ?? '').trim(),
       ]),
@@ -683,6 +667,7 @@ export class ContactsService {
       where: {
         id: contactId,
         area,
+        ...contactAccessWhere(),
       },
       select: { id: true },
     });
@@ -715,6 +700,7 @@ export class ContactsService {
       next: string[];
     } | null = null;
     await this.prisma.$transaction(async (tx) => {
+      await this.assertVisibleContact(tx, area, contactId);
       await tx.contacts.update({
         where: { id: contactId },
         data: {
@@ -758,7 +744,7 @@ export class ContactsService {
     const catalogArea = businessReadScope(area).canonicalArea;
     const segments = await this.prisma.segment_definitions.findMany({
       where: { area: catalogArea },
-      select: { slug: true },
+      select: { id: true, slug: true, program_id: true },
     });
     const slugSet = new Set(segments.map((row) => row.slug));
     const where = await this.buildListWhereClause(area, params, slugSet);
@@ -788,7 +774,7 @@ export class ContactsService {
         c.last_name,
         c.phone,
         (SELECT conv.wa_username FROM conversations conv
-         WHERE ${areaFamilySql('conv', area)} AND conv.contact_id = c.id AND conv.wa_username IS NOT NULL
+         WHERE ${conversationAreaPredicate('conv', area)} AND conv.contact_id = c.id AND conv.wa_username IS NOT NULL
          ORDER BY conv.updated_at DESC LIMIT 1) AS wa_username,
         c.email,
         c.dni
@@ -834,7 +820,11 @@ export class ContactsService {
 
     const categoriesByContact = new Map<number, Set<string>>();
     const segmentsByContact = new Map<number, string[]>();
+    const allowedSegments = segmentAccessContactWhere() && new Set(
+      filterSegmentsByAccess(segments).map((segment) => `${segment.program_id}:${segment.slug}`),
+    );
     for (const row of segRows) {
+      if (allowedSegments && !allowedSegments.has(`${row.program_id}:${row.segment_slug}`)) continue;
       const cat = categoryOfProgram(row.program?.slug);
       if (!categoriesByContact.has(row.contact_id)) {
         categoriesByContact.set(row.contact_id, new Set());
@@ -944,25 +934,33 @@ export class ContactsService {
       ...new Set(prevRows.map((r) => r.segment_slug)),
     ].sort();
     const requested = [...new Set(slugs.map((s) => String(s).trim()).filter(Boolean))];
-    const defs = requested.length
+    const candidates = [...new Set([...previous, ...requested])];
+    const defs = candidates.length
       ? await tx.segment_definitions.findMany({
-          where: { area, program_id: programId, slug: { in: requested } },
-          select: { slug: true },
+          where: { area, program_id: programId, slug: { in: candidates } },
+          select: { id: true, slug: true },
         })
       : [];
-    const allowed = new Set(defs.map((def) => def.slug));
-    const next = requested.filter((slug) => allowed.has(slug)).sort();
+    const allowed = new Set(filterSegmentsByAccess(defs).map((def) => def.slug));
+    const restrictSegments = Boolean(segmentAccessContactWhere());
+    const retained = restrictSegments ? previous.filter((slug) => !allowed.has(slug)) : [];
+    if (restrictSegments && requested.some((slug) => !allowed.has(slug) && !retained.includes(slug))) {
+      throw new BadRequestException('Segmento no autorizado para esta categoría');
+    }
+    const next = [...retained, ...requested.filter((slug) => allowed.has(slug))].sort();
     const prevSet = new Set(previous);
     const nextSet = new Set(next);
     const added = next.filter((s) => !prevSet.has(s));
     const removed = previous.filter((s) => !nextSet.has(s));
 
-    await tx.contact_segments.deleteMany({
-      where: { contact_id: contactId, program_id: programId },
-    });
-    if (next.length) {
+    if (removed.length) {
+      await tx.contact_segments.deleteMany({
+        where: { contact_id: contactId, program_id: programId, segment_slug: { in: removed } },
+      });
+    }
+    if (added.length) {
       await tx.contact_segments.createMany({
-        data: next.map((segment_slug) => ({
+        data: added.map((segment_slug) => ({
           contact_id: contactId,
           area,
           segment_slug,
@@ -978,7 +976,27 @@ export class ContactsService {
     category: unknown,
   ): Promise<number | null> {
     const slug = String(category ?? '').trim().toLowerCase();
-    if (!slug || slug === 'general') return null;
+    const categoryGrant = applyCategoryGrant(null);
+    if (!slug) {
+      const access = currentBusinessAccess();
+      const programs = [...new Set(
+        access?.segmentInclude?.map((segment) => segment.programId) ?? [],
+      )];
+      if (programs.length === 1) {
+        const [program] = programs;
+        if (
+          access?.mode !== 'restricted' ||
+          (program == null ? categoryGrant?.includes('general') : access.programIds.includes(program))
+        ) {
+          return program;
+        }
+      }
+    }
+    const requested = slug || (categoryGrant?.length === 1 ? categoryGrant[0] : 'general');
+    if (!applyCategoryGrant([requested])?.includes(requested)) {
+      throw new BadRequestException('Categoría no autorizada');
+    }
+    if (requested === 'general') return null;
     const canonical = businessReadScope(area).canonicalArea;
     const id = await programIdForCategory(
       (programSlug) =>
@@ -989,7 +1007,7 @@ export class ContactsService {
           },
           select: { id: true },
         }),
-      slug,
+      requested,
     );
     if (!id) throw new BadRequestException('Categoría no válida');
     return id;
@@ -1136,6 +1154,7 @@ export class ContactsService {
       where: {
         ...areaFamilyWhere(area),
         contact_id: row.id,
+        ...conversationAccessWhere(),
         wa_username: { not: null },
       },
       select: { wa_username: true },
@@ -1182,7 +1201,7 @@ export class ContactsService {
     includeGeneral = false,
   ): Promise<ContactDetail> {
     const row = await this.prisma.contacts.findFirst({
-      where: { id, ...areaFamilyWhere(area) },
+      where: { id, ...areaFamilyWhere(area), ...contactAccessWhere() },
       include: {
         lead_status: { select: { id: true, slug: true, label: true } },
       },
@@ -1191,14 +1210,12 @@ export class ContactsService {
       throw new NotFoundException('Contacto no encontrado');
     }
     const scoped = Boolean(category);
-    const programId = !scoped
-      ? undefined
-      : category === 'general'
-        ? null
-        : (await this.programIdFromCategory(area, category)) ?? -1;
+    const programId = scoped
+      ? await this.programIdFromCategory(area, category)
+      : undefined;
     const segmentSlugs = await this.loadContactSegmentSlugs(
       id,
-      scoped ? area : undefined,
+      area,
       programId,
     );
     const detail = await this.mapContactDetail(area, row, segmentSlugs, programId, includeGeneral);
@@ -1246,9 +1263,32 @@ export class ContactsService {
     }
   }
 
+  private async assertVisibleContact(
+    tx: Prisma.TransactionClient,
+    area: string,
+    contactId: number,
+  ): Promise<void> {
+    const access = contactAccessWhere();
+    if (!Object.keys(access).length) return;
+    const visible = await tx.contacts.findFirst({
+      where: { id: contactId, ...areaFamilyWhere(area), ...access },
+      select: { id: true },
+    });
+    if (!visible) throw new NotFoundException('Contacto no encontrado');
+  }
+
+  private contactLinkLineWhere(): Prisma.conversationsWhereInput {
+    const access = lineAccess();
+    return access ? { whatsapp_line_id: { in: access.lineIds } } : {};
+  }
+
   async create(user: AuthUser, dto: UpsertContactDto): Promise<ContactDetail> {
     const area = educationWriteArea(user.area);
-    const segmentSet = await this.getSegmentSlugSet(area);
+    const segmentProgramId = await this.programIdFromCategory(area, dto.category);
+    const segmentSet = await this.getSegmentSlugSet(
+      area,
+      segmentAccessContactWhere() ? segmentProgramId : undefined,
+    );
     const validation = validateContactIdentityInput(dto, segmentSet);
     if (!validation.ok) {
       throw new BadRequestException(validation.message);
@@ -1273,36 +1313,39 @@ export class ContactsService {
     const dni = this.normalizeOptionalDni(dto.dni);
     const opt_in_email =
       dto.opt_in_email !== undefined ? Boolean(dto.opt_in_email) : true;
-    const segmentProgramId = await this.programIdFromCategory(area, dto.category);
 
     try {
       if (this.people) {
-        const resolved = await this.people.resolve(this.prisma, {
-          area,
-          name,
-          last_name,
-          phone,
-          whatsapp_user_id,
-          email,
-          dni,
-          opt_in: true,
-          opt_in_email,
-        });
+        const people = this.people;
         const created = await this.prisma.$transaction(async (tx) => {
+          const resolved = await people.resolve(tx, {
+            area,
+            name,
+            last_name,
+            phone,
+            whatsapp_user_id,
+            email,
+            dni,
+            opt_in: true,
+            opt_in_email,
+          });
+          if (!resolved.created) await this.assertVisibleContact(tx, area, resolved.contact_id);
           await this.assertConversationIdentityCompatible(tx, area, phone, whatsapp_user_id);
           const change = await this.replaceContactSegments(tx, resolved.contact_id, area, segments, segmentProgramId);
           await this.upsertContactAttributes(tx, resolved.contact_id, attrs, segmentProgramId);
           if (dni) await this.upsertContactAttributes(tx, resolved.contact_id, { dni }, segmentProgramId);
           await this.ensureContactProgram(tx, resolved.contact_id, segmentProgramId, 'contact');
           await tx.conversations.updateMany({
-            where: { area, contact_id: null, OR: [
+            where: { area, contact_id: null, ...this.contactLinkLineWhere(), OR: [
               ...(phone ? [{ phone }] : []),
               ...(whatsapp_user_id ? [{ whatsapp_user_id }] : []),
             ] },
             data: { contact_id: resolved.contact_id, updated_at: new Date() },
           });
-          return { contactId: resolved.contact_id, change };
+          await this.assertVisibleContact(tx, area, resolved.contact_id);
+          return { contactId: resolved.contact_id, change, resolved };
         });
+        const { resolved } = created;
         await this.auditLog.write({
           event_type: resolved.created ? AuditEvent.CONTACT_CREATED : AuditEvent.CONTACT_UPDATED,
           message: resolved.created
@@ -1357,12 +1400,13 @@ export class ContactsService {
         }
         await this.ensureContactProgram(tx, contact.id, segmentProgramId, 'contact');
         await tx.conversations.updateMany({
-          where: { area, contact_id: null, OR: [
+          where: { area, contact_id: null, ...this.contactLinkLineWhere(), OR: [
             ...(phone ? [{ phone }] : []),
             ...(whatsapp_user_id ? [{ whatsapp_user_id }] : []),
           ] },
           data: { contact_id: contact.id, updated_at: new Date() },
         });
+        await this.assertVisibleContact(tx, area, contact.id);
         return { contactId: contact.id, change };
       });
       await this.auditLog.write({
@@ -1406,7 +1450,7 @@ export class ContactsService {
   ): Promise<ContactDetail> {
     const area = user.area;
     const current = await this.prisma.contacts.findFirst({
-      where: { id, ...areaFamilyWhere(area) },
+      where: { id, ...areaFamilyWhere(area), ...contactAccessWhere() },
     });
     if (!current) {
       throw new NotFoundException('Contacto no encontrado');
@@ -1418,7 +1462,11 @@ export class ContactsService {
     ) {
       throw new BadRequestException('La identidad de WhatsApp no se edita manualmente');
     }
-    const segmentSet = await this.getSegmentSlugSet(area);
+    const segmentProgramId = await this.programIdFromCategory(area, dto.category);
+    const segmentSet = await this.getSegmentSlugSet(
+      area,
+      segmentAccessContactWhere() ? segmentProgramId : undefined,
+    );
     const validation = validateContactIdentityInput(
       {
         ...dto,
@@ -1484,9 +1532,9 @@ export class ContactsService {
       dto.opt_in_email !== undefined
         ? Boolean(dto.opt_in_email)
         : current.opt_in_email;
-    const segmentProgramId = await this.programIdFromCategory(area, dto.category);
     {
       const change = await this.prisma.$transaction(async (tx) => {
+        await this.assertVisibleContact(tx, area, id);
         await this.assertConversationIdentityCompatible(tx, area, phone, whatsapp_user_id);
         await tx.contacts.update({
           where: { id },
@@ -1521,7 +1569,7 @@ export class ContactsService {
         }
         await this.ensureContactProgram(tx, id, segmentProgramId, 'contact');
         await tx.conversations.updateMany({
-          where: { area, AND: [
+          where: { area, ...this.contactLinkLineWhere(), AND: [
             { OR: [{ contact_id: null }, { contact_id: id }] },
             { OR: [
               ...(phone ? [{ phone }] : []),
@@ -1530,6 +1578,7 @@ export class ContactsService {
           ] },
           data: { contact_id: id, updated_at: new Date() },
         });
+        await this.assertVisibleContact(tx, area, id);
         return segmentChange;
       });
       await this.auditSegmentChange(user, id, area, change, phone);
@@ -1553,7 +1602,7 @@ export class ContactsService {
   async remove(user: AuthUser, id: number): Promise<void> {
     const area = user.area;
     const result = await this.prisma.contacts.deleteMany({
-      where: { id, ...areaFamilyWhere(area) },
+      where: { id, ...areaFamilyWhere(area), ...contactAccessWhere() },
     });
     if (result.count === 0) {
       throw new NotFoundException('Contacto no encontrado');
@@ -1567,17 +1616,8 @@ export class ContactsService {
   }
 
   async reactivate(area: AuthUser['area'], id: number): Promise<ContactDetail> {
-    const current = await this.prisma.contacts.findFirst({
-      where: { id, ...areaFamilyWhere(area) },
-    });
-    if (!current) {
-      throw new NotFoundException('Contacto no encontrado');
-    }
-    if (current.active) {
-      return this.getById(area, id);
-    }
-    await this.prisma.contacts.update({
-      where: { id },
+    await this.prisma.contacts.updateMany({
+      where: { id, active: false, ...areaFamilyWhere(area), ...contactAccessWhere() },
       data: {
         active: true,
         updated_at: new Date(),
@@ -1619,7 +1659,7 @@ export class ContactsService {
 
     const phones = parsed.rows.map((r) => r.phone);
     const existingContacts = await this.prisma.contacts.findMany({
-      where: { area, phone: { in: phones } },
+      where: { area, phone: { in: phones }, ...contactAccessWhere() },
       select: { phone: true, email: true },
     });
     const existingByPhone = new Map(
@@ -1633,6 +1673,7 @@ export class ContactsService {
     const allEmails = await this.prisma.contacts.findMany({
       where: {
         area,
+        ...contactAccessWhere(),
         email: {
           in: parsed.rows
             .map((r) => r.email)
@@ -1710,6 +1751,10 @@ export class ContactsService {
         await this.importSingleRow(user, area, row);
         imported += 1;
       } catch (error) {
+        if (error instanceof NotFoundException || error instanceof BadRequestException) {
+          runtimeErrors.push({ line: rowIndex, message: error.message });
+          continue;
+        }
         if (
           error instanceof Prisma.PrismaClientKnownRequestError &&
           error.code === 'P2002'
@@ -1765,6 +1810,7 @@ export class ContactsService {
       const existing = await tx.contacts.findFirst({
         where: { area, phone: row.phone },
       });
+      if (existing) await this.assertVisibleContact(tx, area, existing.id);
 
       let safeEmail: string | null | undefined = row.email;
       if (safeEmail) {
@@ -1819,9 +1865,15 @@ export class ContactsService {
       }
       await this.ensureContactProgram(tx, contact.id, programId, 'import');
       await tx.conversations.updateMany({
-        where: { area, phone: row.phone, OR: [{ contact_id: null }, { contact_id: contact.id }] },
+        where: {
+          area,
+          phone: row.phone,
+          ...this.contactLinkLineWhere(),
+          OR: [{ contact_id: null }, { contact_id: contact.id }],
+        },
         data: { contact_id: contact.id, updated_at: new Date() },
       });
+      await this.assertVisibleContact(tx, area, contact.id);
       return { contactId: contact.id, change };
     });
 
@@ -1866,7 +1918,7 @@ export class ContactsService {
         c.phone,
         c.whatsapp_user_id,
         (SELECT conv.wa_username FROM conversations conv
-         WHERE ${areaFamilySql('conv', area)} AND conv.contact_id = c.id AND conv.wa_username IS NOT NULL
+         WHERE ${conversationAreaPredicate('conv', area)} AND conv.contact_id = c.id AND conv.wa_username IS NOT NULL
          ORDER BY conv.updated_at DESC LIMIT 1) AS wa_username,
         c.email,
         c.dni,
@@ -1879,6 +1931,7 @@ export class ContactsService {
           FROM contact_segments cs
           JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
           WHERE cs.contact_id = c.id
+            AND ${segmentDefinitionAccessSql('sd')}
         ), ARRAY[]::varchar[]) AS segment_slugs,
         COUNT(*) OVER()::int AS _total
       FROM contacts c

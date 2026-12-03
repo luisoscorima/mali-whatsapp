@@ -292,6 +292,48 @@ export class AdminAreasService {
     ];
   }
 
+  async listAccessOptions(areaSlug: string) {
+    const area = await this.requireArea(areaSlug);
+    const [lines, segments] = await Promise.all([
+      this.prisma.whatsapp_lines.findMany({
+        where: { business_area_id: area.id, active: true },
+        orderBy: [{ label: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          label: true,
+          display_phone_number: true,
+          program: { select: { slug: true, label: true } },
+        },
+      }),
+      this.prisma.segment_definitions.findMany({
+        where: { business_area_id: area.id, active: true },
+        orderBy: [{ sort_order: 'asc' }, { label: 'asc' }],
+        select: {
+          id: true,
+          slug: true,
+          label: true,
+          program: { select: { slug: true, label: true } },
+        },
+      }),
+    ]);
+    return {
+      lines: lines.map((line) => ({
+        id: line.id,
+        label: line.label,
+        display_phone_number: line.display_phone_number,
+        program_slug: line.program?.slug ?? 'general',
+        program_label: line.program?.label ?? 'General',
+      })),
+      segments: segments.map((segment) => ({
+        id: segment.id,
+        slug: segment.slug,
+        label: segment.label,
+        program_slug: segment.program?.slug ?? 'general',
+        program_label: segment.program?.label ?? 'General',
+      })),
+    };
+  }
+
   async createCategory(areaSlug: string, input: { slug: string; label: string }) {
     const area = await this.requireArea(areaSlug);
     const slug = input.slug.trim().toLowerCase();

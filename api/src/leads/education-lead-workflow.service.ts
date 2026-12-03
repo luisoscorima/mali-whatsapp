@@ -18,6 +18,7 @@ import {
 import {
   ATTENTION_V1_SETTING_KEY,
   categorySlugOfCycle,
+  cycleSegmentAccessWhere,
   exactCategoryCycleWhere,
   exactOpenCycleWhere,
   inactivityDeadlineFrom,
@@ -31,6 +32,10 @@ import {
   educationWriteArea,
 } from '../config/education-scope';
 import { userWorksArea } from '../users/area-membership.where';
+import {
+  conversationAccessWhere,
+  segmentAccessContactWhere,
+} from '../config/business-scope';
 import { MaliOneOpportunityLinkService } from './mali-one-opportunity-link.service';
 import { endLeadConversationLinks, projectLeadAssignee, withLeadCreateSavepoint } from './education-lead-lifecycle.util';
 import { cursoFromOriginPayload } from './lead-curso.util';
@@ -137,26 +142,50 @@ export class EducationLeadWorkflowService {
     lineId?: number | null,
   ): void {
     if (user.isMaster) return;
-    const allowedAreas = new Set<string>([
-      user.area,
-      ...(user.allowedAreas ?? []),
-    ]);
-    if (!allowedAreas.has(cycle.area)) {
+    const access = user.businessAccess;
+    const activeArea = access?.canonicalArea ?? educationWriteArea(user.area);
+    if (activeArea !== educationWriteArea(cycle.area)) {
       throw new ForbiddenException('No autorizado para el área de este lead');
     }
-    const access = user.businessAccess;
     if (access?.mode === 'restricted') {
       const category = categorySlugOfCycle(cycle);
       if (access.categorySlugs && !access.categorySlugs.includes(category)) {
         throw new ForbiddenException('No autorizado para esta categoría');
       }
-      if (
-        lineId != null &&
-        access.lineIds.length > 0 &&
-        !access.lineIds.includes(lineId)
-      ) {
-        throw new ForbiddenException('No autorizado para esta línea');
-      }
+    }
+    if (
+      access?.lineMode === 'restricted' &&
+      lineId !== undefined &&
+      (lineId === null || !access.lineIds.includes(lineId))
+    ) {
+      throw new ForbiddenException('No autorizado para esta línea');
+    }
+  }
+
+  async assertCanAccessCycle(user: AuthUser, id: number, contactId?: number): Promise<void> {
+    const cycle = await this.prisma.education_lead_cycles.findUnique({
+      where: { id, ...cycleSegmentAccessWhere() },
+      select: {
+        area: true,
+        contact_id: true,
+        person_id: true,
+        program_id: true,
+        program: { select: { slug: true } },
+      },
+    });
+    if (!cycle) throw new NotFoundException('Ciclo no encontrado');
+    this.assertCanAccessLeadContext(user, cycle);
+    if (contactId !== undefined && contactId !== cycle.contact_id) {
+      const contact = await this.prisma.contacts.findFirst({
+        where: {
+          id: contactId,
+          area: cycle.area,
+          person_id: cycle.person_id,
+          ...segmentAccessContactWhere(),
+        },
+        select: { id: true },
+      });
+      if (!contact) throw new NotFoundException('Contacto no encontrado para este ciclo');
     }
   }
 
@@ -1287,26 +1316,26 @@ export class EducationLeadWorkflowService {
     });
     if (!conversation?.contact_id || !conversation.contacts) return null;
     const programId = conversation.whatsapp_line?.program_id ?? null;
+    const cycleWhere = {
+      ...exactOpenCycleWhere({
+        personId: conversation.contacts.person_id,
+        area,
+        programId,
+      }),
+      ...cycleSegmentAccessWhere(),
+    };
     const linked = await this.prisma.education_lead_conversation_links.findFirst({
       where: {
         conversation_id: conversationId,
         unlinked_at: null,
-        cycle: exactOpenCycleWhere({
-          personId: conversation.contacts.person_id,
-          area,
-          programId,
-        }),
+        cycle: cycleWhere,
       },
       orderBy: [{ linked_at: 'desc' }, { id: 'desc' }],
       include: { cycle: true },
     });
     if (linked?.cycle) return linked.cycle;
     return this.prisma.education_lead_cycles.findFirst({
-      where: exactOpenCycleWhere({
-        personId: conversation.contacts.person_id,
-        area,
-        programId,
-      }),
+      where: cycleWhere,
       orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
     });
   }
@@ -1320,15 +1349,15 @@ export class EducationLeadWorkflowService {
   }) {
     this.areas(input.area);
     const contact = await this.prisma.contacts.findFirst({
-      where: { id: input.contactId, area: input.area },
+      where: { id: input.contactId, area: input.area, ...segmentAccessContactWhere() },
       select: { id: true, person_id: true },
     });
     if (!contact) throw new NotFoundException('Contacto no encontrado');
     let programId = input.programId ?? null;
-    let lineId: number | null = null;
+    let lineId: number | null | undefined;
     if (input.conversationId) {
       const conversation = await this.prisma.conversations.findFirst({
-        where: { id: input.conversationId, area: input.area },
+        where: { id: input.conversationId, area: input.area, ...conversationAccessWhere() },
         select: {
           contact_id: true,
           whatsapp_line_id: true,
@@ -1348,12 +1377,12 @@ export class EducationLeadWorkflowService {
         select: { id: true, first_name: true, last_name: true, email: true },
       },
     } as const;
+    const cycleScope = cycleSegmentAccessWhere();
     const openCycle = await this.prisma.education_lead_cycles.findFirst({
-      where: exactOpenCycleWhere({
-        personId: contact.person_id,
-        area: input.area,
-        programId,
-      }),
+      where: {
+        ...exactOpenCycleWhere({ personId: contact.person_id, area: input.area, programId }),
+        ...cycleScope,
+      },
       orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
       include: cycleInclude,
     });
@@ -1361,11 +1390,10 @@ export class EducationLeadWorkflowService {
     const cycle =
       openCycle ??
       (await this.prisma.education_lead_cycles.findFirst({
-        where: exactCategoryCycleWhere({
-          personId: contact.person_id,
-          area: input.area,
-          programId,
-        }),
+        where: {
+          ...exactCategoryCycleWhere({ personId: contact.person_id, area: input.area, programId }),
+          ...cycleScope,
+        },
         orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
         include: cycleInclude,
       }));
@@ -1402,15 +1430,15 @@ export class EducationLeadWorkflowService {
     }
     return this.prisma.$transaction(async (tx) => {
       const contact = await tx.contacts.findFirst({
-        where: { id: input.contactId, area: input.area },
+        where: { id: input.contactId, area: input.area, ...segmentAccessContactWhere() },
         select: { id: true, person_id: true, business_area_id: true, created_at: true },
       });
       if (!contact) throw new NotFoundException('Contacto no encontrado');
       let programId = input.programId ?? null;
-      let lineId: number | null = null;
+      let lineId: number | null | undefined;
       if (input.conversationId) {
         const conversation = await tx.conversations.findFirst({
-          where: { id: input.conversationId, area: input.area },
+          where: { id: input.conversationId, area: input.area, ...conversationAccessWhere() },
           select: {
             contact_id: true,
             whatsapp_line_id: true,
@@ -1453,6 +1481,16 @@ export class EducationLeadWorkflowService {
         orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
       });
       if (open) {
+        const segmentScope = cycleSegmentAccessWhere();
+        if (
+          segmentScope.contact &&
+          !(await tx.education_lead_cycles.findFirst({
+            where: { id: open.id, ...segmentScope },
+            select: { id: true },
+          }))
+        ) {
+          throw new NotFoundException('Lead no encontrado');
+        }
         if (input.conversationId) {
           const existing = await tx.education_lead_conversation_links.findFirst({
             where: {
@@ -1527,7 +1565,7 @@ export class EducationLeadWorkflowService {
     transactionCode?: string;
   }) {
     const cycle = await this.prisma.education_lead_cycles.findFirst({
-      where: { id: input.cycleId },
+      where: { id: input.cycleId, ...cycleSegmentAccessWhere() },
       include: {
         lead_status: { select: { slug: true } },
         program: { select: { slug: true } },
@@ -1583,7 +1621,7 @@ export class EducationLeadWorkflowService {
       throw new BadRequestException('Motivo de cierre inválido');
     }
     const cycle = await this.prisma.education_lead_cycles.findFirst({
-      where: { id: input.cycleId },
+      where: { id: input.cycleId, ...cycleSegmentAccessWhere() },
       include: {
         lead_status: { select: { id: true, slug: true } },
         program: { select: { slug: true } },
@@ -1644,7 +1682,10 @@ export class EducationLeadWorkflowService {
     const q = String(params.q ?? '').trim();
     const now = new Date();
     const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+    const conversationScope = conversationAccessWhere();
     const scoped: Prisma.education_lead_cyclesWhereInput[] = [];
+    const segmentWhere = segmentAccessContactWhere();
+    if (segmentWhere) scoped.push({ contact: { is: segmentWhere } });
     if (scope.onlyGeneral) scoped.push({ program_id: null, area: 'educacion' });
     else if (scope.program) scoped.push(this.programOrLegacyCycleFilter(scope.program));
     else scoped.push({ area: { in: scope.areas } });
@@ -1657,6 +1698,7 @@ export class EducationLeadWorkflowService {
           { contact: { is: { phone: { contains: q } } } },
           { contact: { is: { whatsapp_user_id: { contains: q, mode: 'insensitive' } } } },
           { contact: { is: { conversations: { some: {
+            ...conversationScope,
             wa_username: { contains: q.replace(/^@/, ''), mode: 'insensitive' },
           } } } } },
           { contact: { is: { email: { contains: q, mode: 'insensitive' } } } },
@@ -1707,14 +1749,14 @@ export class EducationLeadWorkflowService {
               id: true, person_id: true, name: true, last_name: true,
               phone: true, email: true, whatsapp_user_id: true,
               conversations: {
-                where: { wa_username: { not: null } },
+                where: { ...conversationScope, wa_username: { not: null } },
                 orderBy: { updated_at: 'desc' }, take: 1,
                 select: { wa_username: true },
               },
             },
           },
           conversation_links: {
-            where: { unlinked_at: null },
+            where: { unlinked_at: null, conversation: { is: conversationScope } },
             orderBy: { linked_at: 'desc' },
             take: 1,
             select: { conversation_id: true },
@@ -1832,12 +1874,17 @@ export class EducationLeadWorkflowService {
     }
 
     const limit = Math.min(Math.max(params?.limit ?? 30, 1), 100);
+    const segmentWhere = segmentAccessContactWhere();
+    const conversationScope = conversationAccessWhere();
     const alerts = await this.prisma.education_lead_alerts.findMany({
       where: {
         area: { in: areas },
         event_type: { in: [NEW_LEAD_ALERT_EVENT_TYPE, SLA_ALERT_EVENT_TYPE] },
         reads: { none: { user_id: user.id } },
-        cycle: { closed_at: null },
+        cycle: {
+          closed_at: null,
+          ...(segmentWhere ? { contact: { is: segmentWhere } } : {}),
+        },
         ...categoryFilter,
       },
       orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
@@ -1854,7 +1901,7 @@ export class EducationLeadWorkflowService {
               select: { id: true, name: true, last_name: true, phone: true },
             },
             conversation_links: {
-              where: { unlinked_at: null },
+              where: { unlinked_at: null, conversation: { is: conversationScope } },
               orderBy: { linked_at: 'desc' },
               take: 1,
               select: { conversation_id: true },
@@ -1952,10 +1999,16 @@ export class EducationLeadWorkflowService {
     return { created, scanned: candidates.length, purged: purged.count };
   }
 
-  async markAlertRead(alertId: number, userId: number) {
+  async markAlertRead(alertId: number, user: AuthUser) {
+    const alert = await this.prisma.education_lead_alerts.findFirst({
+      where: { id: alertId, area: user.area, cycle: cycleSegmentAccessWhere() },
+      select: { cycle: { select: { area: true, program_id: true, program: { select: { slug: true } } } } },
+    });
+    if (!alert) throw new NotFoundException('Alerta no encontrada');
+    this.assertCanAccessLeadContext(user, alert.cycle);
     await this.prisma.education_lead_alert_reads.upsert({
-      where: { alert_id_user_id: { alert_id: alertId, user_id: userId } },
-      create: { alert_id: alertId, user_id: userId },
+      where: { alert_id_user_id: { alert_id: alertId, user_id: user.id } },
+      create: { alert_id: alertId, user_id: user.id },
       update: { read_at: new Date() },
     });
     return { ok: true };
@@ -2010,7 +2063,7 @@ export class EducationLeadWorkflowService {
       throw new BadRequestException('Atención v1 no está activada en este entorno');
     }
     const cycle = await this.prisma.education_lead_cycles.findUnique({
-      where: { id: cycleId },
+      where: { id: cycleId, ...cycleSegmentAccessWhere() },
       select: {
         id: true,
         area: true,
@@ -2020,8 +2073,8 @@ export class EducationLeadWorkflowService {
       },
     });
     if (!cycle) throw new NotFoundException('Lead no encontrado');
-    if (cycle.closed_at) throw new BadRequestException('No se editan atributos de un lead cerrado');
     if (user) this.assertCanAccessLeadContext(user, cycle);
+    if (cycle.closed_at) throw new BadRequestException('No se editan atributos de un lead cerrado');
     const keys = Object.keys(values);
     if (!keys.length) return [];
     const defs = await this.prisma.contact_attribute_definitions.findMany({

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { campaignLogSegmentAccessSql } from './campaign-segment-access.util';
 import {
   campaignLogStatusColumnSql,
   SALIDA_OK_STATUSES,
@@ -64,6 +65,7 @@ type CampaignRetryRow = {
 export async function fetchCampaignRetryStats(
   prisma: { $queryRaw: <T>(query: Prisma.Sql) => Promise<T> },
   campaignId: number,
+  area: string,
 ): Promise<CampaignRetryStats> {
   const config = readCampaignConfig();
   const okStatus = campaignLogStatusColumnSql('status');
@@ -74,6 +76,7 @@ export async function fetchCampaignRetryStats(
       COALESCE(SUM(CASE WHEN ${Prisma.raw(sqlFailedStillNeedsRetry())} THEN 1 ELSE 0 END), 0)::int AS failed_count
     FROM campaign_logs
     WHERE campaign_id = ${campaignId}
+      AND ${campaignLogSegmentAccessSql('campaign_logs', Prisma.sql`${area}`)}
   `);
 
   const campaignRows = await prisma.$queryRaw<CampaignRetryRow[]>(Prisma.sql`

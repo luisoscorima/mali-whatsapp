@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
+import { businessAccessContext } from '../business-model/business-access.context';
 import { buildContactCommunicationXlsxBuffer } from './contact-communication-export.util';
-import { buildConversationHistoryXlsxBuffer } from './conversation-history-report.util';
+import { buildConversationHistoryXlsxBuffer, fetchConversationHistoryReport } from './conversation-history-report.util';
 import { buildSegmentHistoryXlsxBuffer } from './segment-history-report.util';
 import { reportExportSourceCells } from './report-export-source.util';
 
@@ -68,5 +69,31 @@ describe('report export source', () => {
       whatsapp_line: 'PAM · 51923998190',
     })).toEqual(['No aplica', 'PAM · 51923998190']);
     expect(reportExportSourceCells('educacion_ep')).toEqual(['Sin categoría', 'Sin línea']);
+  });
+
+  it('binds the same restricted lines for the conversation audit count and rows', async () => {
+    const prisma = {
+      $queryRawUnsafe: jest.fn().mockResolvedValueOnce([{ c: 0 }]).mockResolvedValueOnce([]),
+      $queryRaw: jest.fn(),
+      users: { findMany: jest.fn() },
+    };
+    await businessAccessContext.run({
+      businessAreaId: 4,
+      canonicalArea: 'educacion',
+      mode: 'all',
+      lineMode: 'restricted',
+      programIds: [],
+      lineIds: [],
+      categorySlugs: null,
+      segmentInclude: null,
+      segmentExclude: [],
+    }, () => fetchConversationHistoryReport(prisma, 'educacion', {}, { limit: 25 }));
+
+    const [count, rows] = prisma.$queryRawUnsafe.mock.calls;
+    expect(count[0]).toContain('conv.whatsapp_line_id = ANY($5::int[])');
+    expect(rows[0]).toContain('conv.whatsapp_line_id = ANY($5::int[])');
+    expect(rows[0]).toContain('LIMIT $6 OFFSET $7');
+    expect(count[5]).toEqual([]);
+    expect(rows.slice(5)).toEqual([[], 25, 0]);
   });
 });

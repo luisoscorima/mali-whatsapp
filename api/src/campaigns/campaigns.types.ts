@@ -29,6 +29,23 @@ export type CampaignListItem = {
   line: string;
 };
 
+export type CampaignHistoryFilters = {
+  month?: string;
+  categories?: string[] | null;
+  segments?: string[];
+  mode?: string;
+  lineId?: number;
+  page?: number;
+  pageSize?: number;
+};
+
+export type CampaignHistoryPage = {
+  items: CampaignListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
 export type CampaignSummaryMonthlyPoint = {
   monthKey: string;
   label: string;

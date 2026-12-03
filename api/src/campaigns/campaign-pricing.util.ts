@@ -170,13 +170,15 @@ export function buildCampaignCostSummary(
     cost_is_estimated?: boolean | null;
     priced_at?: Date | string | null;
   },
-  deliveredCount: number,
+  deliveredCount: number | null,
 ): CampaignCostSummary {
-  const delivered = Math.max(0, Math.round(Number(deliveredCount) || 0));
+  const delivered = deliveredCount === null
+    ? null
+    : Math.max(0, Math.round(Number(deliveredCount) || 0));
   const category = getCampaignTemplateCategory(campaign);
   const pricing = rateForCategory(category, campaign.priced_at);
 
-  if (pricing) {
+  if (pricing && delivered !== null) {
     return {
       usdAmount: delivered * pricing.usd,
       penAmount: delivered * pricing.pen,
@@ -187,7 +189,9 @@ export function buildCampaignCostSummary(
     };
   }
 
-  const stored = toFiniteNumber(campaign.cost_amount);
+  const stored = delivered === null && campaign.cost_amount == null
+    ? null
+    : toFiniteNumber(campaign.cost_amount);
   if (stored === null) {
     return {
       usdAmount: null,
@@ -212,11 +216,13 @@ export function buildCampaignCostSummary(
   return {
     usdAmount,
     penAmount,
-    unitUsdAmount: delivered > 0 && usdAmount !== null ? usdAmount / delivered : null,
-    unitPenAmount: delivered > 0 && penAmount !== null ? penAmount / delivered : null,
+    unitUsdAmount: delivered !== null && delivered > 0 ? usdAmount / delivered : null,
+    unitPenAmount: delivered !== null && delivered > 0 ? penAmount / delivered : null,
     sourceLabel: campaign.cost_is_estimated ? 'Estimado' : 'Meta WABA',
-    hint: campaign.cost_is_estimated
-      ? 'Valor guardado; la categoría no tiene tarifa configurada.'
-      : 'Costo reportado por Meta.',
+    hint: !campaign.cost_is_estimated
+      ? 'Costo reportado por Meta.'
+      : delivered === null
+        ? 'Importe estimado guardado para toda la campaña.'
+        : 'Valor guardado; la categoría no tiene tarifa configurada.',
   };
 }

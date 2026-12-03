@@ -20,6 +20,7 @@ import {
   type BusinessArea,
 } from '../config/areas';
 import { programIdForCategory, programScopeWhere } from '../config/category-scope';
+import { conversationAccessWhere, segmentAccessContactWhere } from '../config/business-scope';
 import {
   educationProgramOf,
   educationReadScope,
@@ -27,6 +28,7 @@ import {
   isEducationAreaSlug,
 } from '../config/education-scope';
 import {
+  cycleSegmentAccessWhere,
   exactOpenCycleWhere,
   isEducationAttentionArea,
 } from './education-lead-context.util';
@@ -53,6 +55,7 @@ import {
 import { matchMaliOneWhatsappLink } from './mali-one-link-match.util';
 import { matchWebButtonWhatsapp } from './web-button-match.util';
 import {
+  leadOriginSegmentAccessWhere,
   type LeadChatEnrichInput,
   type ConversationHint,
   resolveLeadChatEnrichment,
@@ -275,6 +278,8 @@ export class LeadsService implements OnModuleInit {
     const q = String(params.q ?? '').trim();
     const usernameQ = q.replace(/^@/, '');
     const and: Prisma.contact_originsWhereInput[] = [];
+    const segmentFilter = leadOriginSegmentAccessWhere();
+    if (segmentFilter) and.push(segmentFilter);
     if (program) {
       and.push({
         OR: [
@@ -300,7 +305,10 @@ export class LeadsService implements OnModuleInit {
           { source_label: { contains: q, mode: 'insensitive' } },
           { contacts: { is: { name: { contains: q, mode: 'insensitive' } } } },
           { contacts: { is: { last_name: { contains: q, mode: 'insensitive' } } } },
-          { conversations: { is: { wa_username: { contains: usernameQ, mode: 'insensitive' } } } },
+          { conversations: { is: {
+            ...conversationAccessWhere(),
+            wa_username: { contains: usernameQ, mode: 'insensitive' },
+          } } },
         ],
       });
     }
@@ -1502,7 +1510,7 @@ export class LeadsService implements OnModuleInit {
   ) {
     const areaNorm = normalizeArea(area);
     const contact = await this.prisma.contacts.findFirst({
-      where: { id: contactId, area: areaNorm },
+      where: { id: contactId, area: areaNorm, ...segmentAccessContactWhere() },
       include: { lead_status: { select: { id: true, label: true } } },
     });
     if (!contact) throw new NotFoundException('Contacto no encontrado');
@@ -1542,12 +1550,30 @@ export class LeadsService implements OnModuleInit {
       lead_status: { id: number; label: string } | null;
     } | null = null;
     if (isEducationAttentionArea(areaNorm)) {
+      const cycleScope = cycleSegmentAccessWhere();
+      const conversation = opts?.conversationId
+        ? await this.prisma.conversations.findFirst({
+            where: {
+              id: opts.conversationId,
+              contact_id: contactId,
+              ...conversationAccessWhere(),
+            },
+            select: {
+              whatsapp_line_id: true,
+              whatsapp_line: { select: { program_id: true } },
+            },
+          })
+        : null;
+      if (opts?.conversationId && !conversation) {
+        throw new NotFoundException('Conversación no encontrada para este contacto');
+      }
       if (opts?.leadId) {
         resolvedCycle = await this.prisma.education_lead_cycles.findFirst({
           where: {
             id: opts.leadId,
             person_id: contact.person_id,
             closed_at: null,
+            ...cycleScope,
           },
           select: cycleSelect,
         });
@@ -1556,37 +1582,15 @@ export class LeadsService implements OnModuleInit {
             'Lead no encontrado o ya cerrado para este contacto',
           );
         }
-      } else if (opts?.conversationId) {
-        // Preferir la categoría de la línea del chat (no el espejo del contacto).
-        const conversation = await this.prisma.conversations.findFirst({
-          where: {
-            id: opts.conversationId,
-            contact_id: contactId,
-          },
-          select: { whatsapp_line: { select: { program_id: true } } },
-        });
-        if (!conversation) {
-          throw new BadRequestException(
-            'La conversación no pertenece a este contacto',
-          );
+      } else if (conversation || programId !== undefined) {
+        if (conversation) {
+          programId = conversation.whatsapp_line?.program_id ?? null;
         }
-        programId = conversation.whatsapp_line?.program_id ?? null;
         resolvedCycle = await this.prisma.education_lead_cycles.findFirst({
-          where: exactOpenCycleWhere({
-            personId: contact.person_id,
-            area: areaNorm,
-            programId,
-          }),
-          orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-          select: cycleSelect,
-        });
-      } else if (programId !== undefined) {
-        resolvedCycle = await this.prisma.education_lead_cycles.findFirst({
-          where: exactOpenCycleWhere({
-            personId: contact.person_id,
-            area: areaNorm,
-            programId,
-          }),
+          where: {
+            ...exactOpenCycleWhere({ personId: contact.person_id, area: areaNorm, programId }),
+            ...cycleScope,
+          },
           orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
           select: cycleSelect,
         });
@@ -1596,6 +1600,7 @@ export class LeadsService implements OnModuleInit {
             person_id: contact.person_id,
             closed_at: null,
             area: { in: this.educationAreas() },
+            ...cycleScope,
           },
           orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
           take: 2,
@@ -1617,6 +1622,7 @@ export class LeadsService implements OnModuleInit {
         this.educationWorkflow.assertCanAccessLeadContext(
           opts.user,
           resolvedCycle,
+          conversation?.whatsapp_line_id,
         );
       }
     }
@@ -1743,9 +1749,14 @@ export class LeadsService implements OnModuleInit {
       : categoryOr.length
         ? { OR: categoryOr }
         : { id: -1 };
+    const segmentFilter = leadOriginSegmentAccessWhere();
     const rows = await this.prisma.contact_origins.groupBy({
       by: ['channel'],
-      where: { area: { in: scope.areas }, ...categoryWhere },
+      where: {
+        area: { in: scope.areas },
+        ...categoryWhere,
+        ...(segmentFilter ? { AND: [segmentFilter] } : {}),
+      },
       _count: { _all: true },
       _max: { last_seen_at: true },
     });
@@ -1777,6 +1788,8 @@ export class LeadsService implements OnModuleInit {
     const filters: Prisma.contact_originsWhereInput[] = [
       { area: { in: scope.areas } },
     ];
+    const segmentFilter = leadOriginSegmentAccessWhere();
+    if (segmentFilter) filters.push(segmentFilter);
     const categoryWhere = programScopeWhere(params.categories ?? null);
     if (Object.keys(categoryWhere).length) filters.push(categoryWhere);
     if (params.channel === 'meta') {
@@ -1813,6 +1826,7 @@ export class LeadsService implements OnModuleInit {
               { contacts: { whatsapp_user_id: { contains: q, mode: 'insensitive' } } },
               {
                 conversations: {
+                  ...conversationAccessWhere(),
                   wa_username: { contains: usernameQ, mode: 'insensitive' },
                 },
               },
@@ -1868,11 +1882,14 @@ export class LeadsService implements OnModuleInit {
 
     return {
       total,
-      items: withCycleStatus.map((item) => ({
-        ...item,
-        ...leadCategoryOf(item),
-        payload: payloadWithStandardCurso(item.payload),
-      })),
+      items: withCycleStatus.map((item) => {
+        const visibleItem = item.conversation_id == null ? { ...item, conversations: null } : item;
+        return {
+          ...visibleItem,
+          ...leadCategoryOf(visibleItem),
+          payload: payloadWithStandardCurso(item.payload),
+        };
+      }),
       limit: take,
       offset: skip,
     };
@@ -2084,17 +2101,23 @@ export class LeadsService implements OnModuleInit {
     area: string,
     rows: T[],
   ): Promise<Array<T & { chat_conversation_id: number | null; came_with_inbound: boolean }>> {
-    const chatMaps = await this.loadConversationMaps(area, rows);
-    return rows.map((row) => ({
-      ...row,
-      ...resolveLeadChatEnrichment(row, chatMaps),
-    }));
+    const conversationScope = conversationAccessWhere();
+    const restrictConversationIds = Object.keys(conversationScope).length > 0;
+    const chatMaps = await this.loadConversationMaps(area, rows, conversationScope);
+    return rows.map((row) => {
+      const visibleRow =
+        restrictConversationIds && row.conversation_id != null && !chatMaps.byId.has(row.conversation_id)
+          ? { ...row, conversation_id: null }
+          : row;
+      return { ...visibleRow, ...resolveLeadChatEnrichment(visibleRow, chatMaps) };
+    });
   }
 
   /** Resuelve conversaciones del contacto/origen y si ella abrió el hilo. */
   private async loadConversationMaps(
     area: string,
     rows: LeadChatEnrichInput[],
+    access: Prisma.conversationsWhereInput,
   ): Promise<{
     byId: Map<number, ConversationHint>;
     byContact: Map<number, ConversationHint[]>;
@@ -2132,7 +2155,7 @@ export class LeadsService implements OnModuleInit {
 
     const scope = businessReadScope(area);
     const convs = await this.prisma.conversations.findMany({
-      where: { area: { in: scope.areas }, OR: or },
+      where: { area: { in: scope.areas }, OR: or, ...access },
       select: {
         id: true,
         contact_id: true,

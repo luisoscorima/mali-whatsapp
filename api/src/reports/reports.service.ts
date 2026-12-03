@@ -262,6 +262,7 @@ export class ReportsService {
       typeof query.from === 'string' ? query.from : undefined,
       typeof query.to === 'string' ? query.to : undefined,
     );
+    // El ACL de segmentos se aplica en la consulta, por (slug, categoría).
     const segment_slugs = parseSegmentQueryParam(
       query.segment as string | string[] | undefined,
     );

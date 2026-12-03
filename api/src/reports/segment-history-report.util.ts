@@ -5,6 +5,11 @@ import type { BusinessArea } from '../config/areas';
 import { REPORT_SOURCE_HEADERS, reportExportSourceCells, type ReportSource } from './report-export-source.util';
 import { auditCreatedDateSql } from './audit-log-query.util';
 import { resolveReportDateRange } from './report-date-range.util';
+import { currentBusinessAccess } from '../business-model/business-access.context';
+import {
+  auditSegmentChangeAccessSql,
+  filterSegmentsByAccess,
+} from '../business-model/segment-access.util';
 import {
   auditSegmentCategorySql,
   parseCategorySlugs,
@@ -45,8 +50,16 @@ function readMeta(meta: unknown): Record<string, unknown> {
   return meta as Record<string, unknown>;
 }
 
-function listField(meta: Record<string, unknown>, key: string): string {
+function listField(
+  meta: Record<string, unknown>,
+  key: string,
+  allowedSlugs?: ReadonlySet<string>,
+): string {
   const v = meta[key];
+  if (allowedSlugs) {
+    const entries = Array.isArray(v) ? v : String(v ?? '').split(',');
+    return entries.map((item) => String(item).trim()).filter((slug) => allowedSlugs.has(slug)).join(', ');
+  }
   if (Array.isArray(v)) return v.map((x) => String(x)).filter(Boolean).join(', ');
   return String(v ?? '').trim();
 }
@@ -79,7 +92,7 @@ export async function fetchSegmentHistoryReport(
   const whereSql = `WHERE area = $1
     AND event_type = $2
     AND ${dateExpr} >= $3::date
-    AND ${dateExpr} <= $4::date${auditSegmentCategorySql(categories)}`;
+    AND ${dateExpr} <= $4::date${auditSegmentCategorySql(categories)}${auditSegmentChangeAccessSql()}`;
   const params: unknown[] = [area, 'contact.segment_change', from, to];
 
   const countRows = await prisma.$queryRawUnsafe<{ c: number }[]>(
@@ -143,6 +156,33 @@ export async function fetchSegmentHistoryReport(
         })
       : [];
   const byId = new Map(contacts.map((c) => [c.id, c]));
+  const access = currentBusinessAccess();
+  const hasSegmentRestriction = Boolean(access?.segmentInclude?.length || access?.segmentExclude.length);
+  const allowedByCategory = new Map<string, Set<string>>();
+  const allowedWithoutCategory = new Set<string>();
+  if (rows.length && hasSegmentRestriction) {
+    const definitions = await prisma.$queryRawUnsafe<
+      { id: number; slug: string; category: string }[]
+    >(
+      `SELECT sd.id, sd.slug, COALESCE(bp.slug, 'general') AS category
+       FROM segment_definitions sd
+       LEFT JOIN business_programs bp ON bp.id = sd.program_id
+       WHERE sd.area = $1`,
+      area,
+    );
+    const allowedDefinitions = filterSegmentsByAccess(definitions);
+    const allowedIds = new Set(allowedDefinitions.map((definition) => definition.id));
+    const hiddenSlugs = new Set(
+      definitions.filter((definition) => !allowedIds.has(definition.id)).map((definition) => definition.slug),
+    );
+    for (const definition of allowedDefinitions) {
+      const allowed = allowedByCategory.get(definition.category) ?? new Set<string>();
+      allowed.add(definition.slug);
+      allowedByCategory.set(definition.category, allowed);
+      if (!hiddenSlugs.has(definition.slug)) allowedWithoutCategory.add(definition.slug);
+    }
+  }
+  const emptySlugs = new Set<string>();
 
   return {
     total,
@@ -155,6 +195,11 @@ export async function fetchSegmentHistoryReport(
         Number.isFinite(contactId) && contactId > 0 ? byId.get(contactId) : undefined;
       const phone =
         String(meta.phone ?? '').trim() || contact?.phone || '';
+      const allowedSlugs = hasSegmentRestriction
+        ? row.category
+          ? allowedByCategory.get(row.category) ?? emptySlugs
+          : allowedWithoutCategory
+        : undefined;
       return {
         category: row.category,
         category_label: row.category_label,
@@ -168,9 +213,9 @@ export async function fetchSegmentHistoryReport(
         last_name: contact?.last_name || '',
         dni: contact?.dni || '',
         email: contact?.email || '',
-        added: listField(meta, 'added'),
-        removed: listField(meta, 'removed'),
-        segments: listField(meta, 'segments'),
+        added: listField(meta, 'added', allowedSlugs),
+        removed: listField(meta, 'removed', allowedSlugs),
+        segments: listField(meta, 'segments', allowedSlugs),
         actor_email: String(row.actor_email ?? '').trim(),
       };
     }),

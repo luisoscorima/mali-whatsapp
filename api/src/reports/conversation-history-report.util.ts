@@ -2,7 +2,12 @@ import * as XLSX from 'xlsx';
 import type { BusinessArea } from '../config/areas';
 import { REPORT_SOURCE_HEADERS, reportExportSourceCells, reportConversationSourceSql, type ReportSource } from './report-export-source.util';
 import { Prisma } from '@prisma/client';
-import { areaFamilySql } from '../config/business-scope';
+import { areaFamilySql, segmentAccessPredicate } from '../config/business-scope';
+import { lineAccess } from '../business-model/business-access.context';
+import {
+  auditConversationSegmentAccessSql,
+  segmentDefinitionAccessSql,
+} from '../business-model/segment-access.util';
 import {
   auditConversationCategorySql,
   parseCategorySlugs,
@@ -98,11 +103,20 @@ export async function fetchConversationHistoryReport(
   const categories = parseCategorySlugs(
     (query as { category?: string | string[] }).category,
   );
+  const access = lineAccess();
+  const lineFilter = access ? ` AND EXISTS (
+    SELECT 1 FROM conversations conv
+    WHERE conv.id = CASE
+      WHEN (meta->>'conversation_id') ~ '^[0-9]+$' THEN (meta->>'conversation_id')::int
+      ELSE NULL
+    END AND conv.whatsapp_line_id = ANY($5::int[])
+  )` : '';
   const whereSql = `WHERE area = $1
     AND event_type = ANY($2::text[])
     AND ${dateExpr} >= $3::date
-    AND ${dateExpr} <= $4::date${auditConversationCategorySql(categories)}`;
+    AND ${dateExpr} <= $4::date${auditConversationCategorySql(categories)}${auditConversationSegmentAccessSql()}${lineFilter}`;
   const params: unknown[] = [area, [...EVENT_TYPES], from, to];
+  if (access) params.push(access.lineIds);
 
   const countRows = await prisma.$queryRawUnsafe<{ c: number }[]>(
     `SELECT COUNT(*)::int AS c FROM audit_logs ${whereSql}`,
@@ -124,7 +138,7 @@ export async function fetchConversationHistoryReport(
     `SELECT id, created_at, event_type, message, actor_email, meta
      FROM audit_logs ${whereSql}
      ORDER BY created_at DESC, id DESC
-     LIMIT $5 OFFSET $6`,
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     ...listParams,
   );
 
@@ -171,6 +185,7 @@ export async function fetchConversationHistoryReport(
           FROM contact_segments cs
           JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug AND sd.program_id IS NOT DISTINCT FROM cs.program_id
           WHERE cs.contact_id = c.id AND ${areaFamilySql('cs', area)}
+            AND ${segmentDefinitionAccessSql('sd')}
         ), '') AS segments,
         COALESCE((
           SELECT string_agg(
@@ -181,10 +196,11 @@ export async function fetchConversationHistoryReport(
           WHERE co.contact_id = c.id AND ${areaFamilySql('co', area)}
         ), '') AS origins
       FROM conversations conv
-      LEFT JOIN contacts c ON c.id = conv.contact_id
+      LEFT JOIN contacts c ON (c.id = conv.contact_id
         OR (${areaFamilySql('c', area)} AND
           ((c.phone IS NOT NULL AND c.phone = conv.phone)
-           OR (c.whatsapp_user_id IS NOT NULL AND c.whatsapp_user_id = conv.whatsapp_user_id)))
+           OR (c.whatsapp_user_id IS NOT NULL AND c.whatsapp_user_id = conv.whatsapp_user_id))))
+        AND ${segmentAccessPredicate(Prisma.raw('c.id'))}
       WHERE conv.id = ANY(${ids}::int[])
     `);
     for (const er of enrichRows) {

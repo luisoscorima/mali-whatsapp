@@ -135,6 +135,7 @@ model whatsapp_wabas {
 /// A WhatsApp phone number routed to one canonical business area.
 model whatsapp_lines {
   access_grants          user_line_grants[]
+  access_exclusions      user_line_exclusions[]
   id                     Int                @id @default(autoincrement())
   business_area_id       Int
   waba_id                Int
@@ -976,6 +977,8 @@ model segment_definitions {
   program          business_programs? @relation(fields: [program_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   created_at       DateTime       @default(now()) @db.Timestamp(6)
   updated_at       DateTime       @default(now()) @db.Timestamp(6)
+  access_grants      user_segment_grants[]
+  access_exclusions  user_segment_exclusions[]
 
   @@index([area], map: "idx_segment_definitions_area")
   @@index([program_id], map: "idx_segment_definitions_program")
@@ -1129,6 +1132,9 @@ model user_area_memberships {
   business_area    business_areas        @relation(fields: [business_area_id], references: [id], onDelete: Restrict)
   programs         user_program_grants[]
   lines            user_line_grants[]
+  line_exclusions  user_line_exclusions[]
+  segments         user_segment_grants[]
+  segment_exclusions user_segment_exclusions[]
 
   @@unique([user_id, business_area_id])
 }
@@ -1149,4 +1155,34 @@ model user_line_grants {
   line          whatsapp_lines        @relation(fields: [line_id], references: [id], onDelete: Cascade)
 
   @@id([membership_id, line_id])
+}
+
+/// Overlay: quita líneas del alcance base (categoría/área).
+model user_line_exclusions {
+  membership_id Int
+  line_id       Int
+  membership    user_area_memberships @relation(fields: [membership_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  line          whatsapp_lines        @relation(fields: [line_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([membership_id, line_id])
+}
+
+/// Overlay: solo ve contactos con estos segmentos (ACL duro).
+model user_segment_grants {
+  membership_id Int
+  segment_id    Int
+  membership    user_area_memberships @relation(fields: [membership_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  segment       segment_definitions   @relation(fields: [segment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([membership_id, segment_id])
+}
+
+/// Overlay: oculta contactos que tengan estos segmentos.
+model user_segment_exclusions {
+  membership_id Int
+  segment_id    Int
+  membership    user_area_memberships @relation(fields: [membership_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  segment       segment_definitions   @relation(fields: [segment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([membership_id, segment_id])
 }

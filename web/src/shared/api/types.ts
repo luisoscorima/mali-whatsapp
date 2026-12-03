@@ -18,9 +18,12 @@ export type AuthUser = {
   loginLogId?: number;
   businessAccess?: {
     mode: 'all' | 'restricted';
+    lineMode: 'all' | 'restricted';
     lineIds: number[];
     programIds: number[];
     categorySlugs: string[] | null;
+    segmentInclude: Array<{ id: number; slug: string; programId: number | null }> | null;
+    segmentExclude: Array<{ id: number; slug: string; programId: number | null }>;
   };
   email: string;
   area: string;

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
 import { JwtService } from '@nestjs/jwt';
 import {
   ConnectedSocket,
@@ -19,6 +20,7 @@ import { runWithBusinessAccess } from '../business-model/business-access.context
 import { visibleConversationWhere } from '../config/business-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { formatAdvisorLabel } from '../users/advisor-label.util';
+import { INBOX_INVALIDATED_SOCKET_EVENT } from './inbox-events';
 
 /** Revalida permisos de sockets abiertos (revocación / cambio de líneas). */
 const REVALIDATE_MS = 2 * 60 * 1000;
@@ -40,17 +42,28 @@ type InboxSocket = Socket<
     area?: AuthUser['area'];
     userId?: number;
     user?: AuthUser;
+    accessRevision?: number;
     revalidateTimer?: NodeJS.Timeout;
     typingWatch?: TypingWatch;
     typingRevision?: number;
   }
 >;
 
+/** Salas de sockets con ACL de segmentos: reciben invalidación, no filas. */
+export const ACL_ROOM_PREFIX = 'acl:';
+
 export function inboxRoomsForUser(user: AuthUser): string[] {
   const access = user.isMaster ? undefined : user.businessAccess;
-  if (access?.mode === 'restricted')
-    return access.lineIds.map((id) => `line:${id}`);
-  return [`area:${user.area}`];
+  const rooms =
+    access?.lineMode === 'restricted'
+      ? access.lineIds.map((id) => `line:${id}`)
+      : [`area:${user.area}`];
+  // Por sala no se puede saber si la fila pasa el ACL de segmentos: a esos
+  // sockets se les avisa para que recarguen por la API, ya filtrada.
+  const segmentAcl =
+    Boolean(access?.segmentInclude?.length) ||
+    Boolean(access?.segmentExclude.length);
+  return segmentAcl ? rooms.map((room) => ACL_ROOM_PREFIX + room) : rooms;
 }
 
 function readCookie(header: string | undefined, name: string): string | null {
@@ -89,6 +102,8 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
       socket.disconnect(true);
       return;
     }
+    socket.data.area = user.area;
+    socket.data.userId = user.id;
     await this.applyRooms(socket, user);
     if (!socket.connected) return;
     socket.emit('inbox.ready');
@@ -104,6 +119,24 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const timer = socket.data.revalidateTimer;
     if (timer) clearInterval(timer);
     this.clearTypingWatch(socket);
+  }
+
+  @OnEvent('user.access.changed')
+  async revalidateUserAccess(userId: number): Promise<void> {
+    if (!this.server) return;
+    const sockets = [...this.server.sockets.sockets.values()] as InboxSocket[];
+    await Promise.all(sockets
+      .filter((socket) => socket.data.userId === userId)
+      .map(async (socket) => {
+        socket.data.accessRevision = (socket.data.accessRevision ?? 0) + 1;
+        socket.data.user = undefined;
+        this.clearTypingWatch(socket);
+        await Promise.all([...socket.rooms]
+          .filter((room) => room !== socket.id)
+          .map((room) => socket.leave(room)));
+        await this.revalidate(socket);
+        if (socket.connected) socket.emit(INBOX_INVALIDATED_SOCKET_EVENT, { reason: 'acl' });
+      }));
   }
 
   @SubscribeMessage('inbox.watch')
@@ -218,13 +251,17 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private async revalidate(socket: InboxSocket): Promise<void> {
     if (!socket.connected) return;
+    const revision = (socket.data.accessRevision ?? 0) + 1;
+    socket.data.accessRevision = revision;
     const user = await this.authenticate(socket);
+    if (!socket.connected || socket.data.accessRevision !== revision) return;
     if (!user || user.area !== socket.data.area) {
       socket.emit('inbox.unauthorized');
       socket.disconnect(true);
       return;
     }
-    await this.applyRooms(socket, user);
+    await this.applyRooms(socket, user, revision);
+    if (!socket.connected || socket.data.accessRevision !== revision) return;
     const watch = socket.data.typingWatch;
     if (watch) {
       const allowed = await this.canWatch(user, watch.conversationId).catch(
@@ -238,7 +275,11 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  private async applyRooms(socket: InboxSocket, user: AuthUser): Promise<void> {
+  private async applyRooms(
+    socket: InboxSocket,
+    user: AuthUser,
+    revision = socket.data.accessRevision,
+  ): Promise<void> {
     const next = new Set(inboxRoomsForUser(user));
     for (const room of socket.rooms) {
       if (
@@ -249,7 +290,9 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
         await socket.leave(room);
       }
     }
+    if (!socket.connected || socket.data.accessRevision !== revision) return;
     await socket.join([...next]);
+    if (!socket.connected || socket.data.accessRevision !== revision) return;
     socket.data.area = user.area;
     socket.data.userId = user.id;
     socket.data.user = user;

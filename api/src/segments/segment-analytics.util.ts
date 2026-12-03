@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { segmentDefinitionAccessSql } from '../business-model/segment-access.util';
 import type { MetricCard } from '../campaigns/campaign-analytics.util';
 import { businessReadScope } from '../config/areas';
 import { contactAreaPredicate } from '../config/business-scope';
@@ -43,9 +44,11 @@ export async function fetchSegmentSummary(
     >(Prisma.sql`
       SELECT
         (SELECT COUNT(*)::int FROM segment_definitions sd
-         WHERE sd.area = ${catalogArea} AND sd.active = true AND ${categorySql}) AS defs_active,
+         WHERE sd.area = ${catalogArea} AND sd.active = true
+           AND ${categorySql} AND ${segmentDefinitionAccessSql('sd')}) AS defs_active,
         (SELECT COUNT(*)::int FROM segment_definitions sd
-         WHERE sd.area = ${catalogArea} AND sd.active = true AND sd.assignable = true AND ${categorySql}) AS defs_assignable,
+         WHERE sd.area = ${catalogArea} AND sd.active = true AND sd.assignable = true
+           AND ${categorySql} AND ${segmentDefinitionAccessSql('sd')}) AS defs_assignable,
         (SELECT COUNT(DISTINCT c.id)::int FROM contacts c
          WHERE ${contactAreaPredicate('c', area)}
            AND c.active = true
@@ -54,6 +57,7 @@ export async function fetchSegmentSummary(
              JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug
                AND sd.program_id IS NOT DISTINCT FROM cs.program_id
              WHERE cs.contact_id = c.id AND ${categorySql}
+               AND ${segmentDefinitionAccessSql('sd')}
            )) AS labeled_contacts,
         (SELECT COUNT(*)::int FROM contacts c
          WHERE ${contactAreaPredicate('c', area)}
@@ -63,6 +67,7 @@ export async function fetchSegmentSummary(
              JOIN segment_definitions sd ON sd.area = cs.area AND sd.slug = cs.segment_slug
                AND sd.program_id IS NOT DISTINCT FROM cs.program_id
              WHERE cs.contact_id = c.id AND ${categorySql}
+               AND ${segmentDefinitionAccessSql('sd')}
            )) AS unlabeled_contacts,
         (SELECT COUNT(*)::int FROM contact_segments cs
          JOIN contacts c ON c.id = cs.contact_id
@@ -71,7 +76,9 @@ export async function fetchSegmentSummary(
          WHERE cs.area = ${catalogArea}
            AND c.active = true
            AND cs.created_at >= ${since}
-           AND ${categorySql}) AS joins_in_period
+           AND ${categorySql}
+           AND ${segmentDefinitionAccessSql('sd')}
+           AND ${contactAreaPredicate('c', area)}) AS joins_in_period
     `),
     prisma.$queryRaw<{ slug: string; label: string; total: number }[]>(Prisma.sql`
       SELECT
@@ -83,9 +90,11 @@ export async function fetchSegmentSummary(
         AND cs.program_id IS NOT DISTINCT FROM sd.program_id
       LEFT JOIN contacts c ON c.id = cs.contact_id
         AND c.active = true
+        AND ${contactAreaPredicate('c', area)}
       WHERE sd.area = ${catalogArea}
         AND sd.active = true
         AND ${categorySql}
+        AND ${segmentDefinitionAccessSql('sd')}
       GROUP BY sd.id, sd.slug, sd.label, sd.sort_order
       ORDER BY total DESC, sd.sort_order ASC, sd.label ASC
       LIMIT 5
