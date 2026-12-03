@@ -16,9 +16,18 @@ import {
 } from '../auth/roles';
 import { AuditEvent } from '../audit/audit-events';
 import { AuditLogService } from '../audit/audit-log.service';
-import { isValidMaliEmail, normalizeEmail } from '../config/areas';
+import {
+  canonicalBusinessArea,
+  isValidMaliEmail,
+  normalizeArea,
+  normalizeEmail,
+} from '../config/areas';
 import { PrismaService } from '../prisma/prisma.service';
-import { UserAreasService } from '../users/user-areas.service';
+import {
+  categoriesFromEducationSlugs,
+  explicitEducationCategories,
+  UserAreasService,
+} from '../users/user-areas.service';
 import type {
   AdminOnlineUsersResult,
   AdminUserDetail,
@@ -49,7 +58,7 @@ function mapUserRow(row: {
   can_view_conversation_stats: boolean;
   can_view_campaign_stats: boolean;
   can_manage_leads: boolean;
-}): AdminUserListItem {
+}): Omit<AdminUserListItem, 'extra_areas' | 'categories'> {
   return {
     id: row.id,
     email: row.email,
@@ -176,9 +185,56 @@ export class AdminUsersService {
   async list(): Promise<AdminUserListItem[]> {
     const rows = await this.prisma.users.findMany({
       orderBy: { email: 'asc' },
-      select: USER_SELECT,
+      select: {
+        ...USER_SELECT,
+        business_area: { select: { slug: true } },
+        user_areas: { orderBy: { area: 'asc' }, select: { area: true } },
+        memberships: {
+          where: { active: true, business_area: { active: true } },
+          select: {
+            business_area_id: true,
+            business_area: { select: { slug: true } },
+            access_mode: true,
+            include_general: true,
+            programs: { select: { program: { select: { slug: true, active: true } } } },
+            lines: {
+              select: {
+                line_id: true,
+                line: {
+                  select: { business_area_id: true, program: { select: { slug: true } } },
+                },
+              },
+            },
+            line_exclusions: { select: { line_id: true } },
+          },
+        },
+      },
     });
-    return rows.map(mapUserRow);
+    return rows.map((row) => {
+      const marked = [row.area, ...row.user_areas.map(({ area }) => area)]
+        .map(normalizeArea)
+        .filter(Boolean);
+      const areas = new Set([row.business_area.slug, ...marked.map(canonicalBusinessArea)]);
+      if (!row.is_master) {
+        for (const membership of row.memberships) areas.add(membership.business_area.slug);
+      }
+      const education = areas.has('educacion')
+        ? row.memberships.find(({ business_area }) => business_area.slug === 'educacion') ?? null
+        : null;
+      const categories = new Set(
+        explicitEducationCategories(education) ?? categoriesFromEducationSlugs(marked),
+      );
+      if (education) {
+        const excluded = new Set(education.line_exclusions.map(({ line_id }) => line_id));
+        for (const { line_id, line } of education.lines) {
+          if (line.business_area_id === education.business_area_id && !excluded.has(line_id)) {
+            categories.add(line.program?.slug ?? 'general');
+          }
+        }
+      }
+      areas.delete(row.business_area.slug);
+      return { ...mapUserRow(row), extra_areas: [...areas], categories: [...categories] };
+    });
   }
 
   async getById(id: number): Promise<AdminUserDetail> {

@@ -360,14 +360,33 @@ export function CampaignNewPage() {
     invalidateRecipients()
   }
 
-  function toggleSegment(
-    slug: string,
-    set: React.Dispatch<React.SetStateAction<Set<string>>>,
-  ) {
-    set((prev) => {
+  function toggleIncludeSegment(slug: string) {
+    setIncludeSegments((prev) => {
       const next = new Set(prev)
       if (next.has(slug)) next.delete(slug)
       else next.add(slug)
+      return next
+    })
+    setExcludeSegments((prev) => {
+      if (!prev.has(slug)) return prev
+      const next = new Set(prev)
+      next.delete(slug)
+      return next
+    })
+    invalidateRecipients()
+  }
+
+  function toggleExcludeSegment(slug: string) {
+    setExcludeSegments((prev) => {
+      const next = new Set(prev)
+      if (next.has(slug)) next.delete(slug)
+      else next.add(slug)
+      return next
+    })
+    setIncludeSegments((prev) => {
+      if (!prev.has(slug)) return prev
+      const next = new Set(prev)
+      next.delete(slug)
       return next
     })
     invalidateRecipients()
@@ -641,8 +660,8 @@ export function CampaignNewPage() {
         ) : (
           <>
             <p className="text-xs text-muted">
-              Incluye contactos que pertenezcan a <strong>cualquiera</strong> de
-              los segmentos marcados (unión)
+              Incluir: contactos en <strong>cualquiera</strong> de los segmentos
+              (unión). Excluir: se restan de la audiencia
               {categoryScope.enabled && lineCategory
                 ? ` · ${categoryLabel(lineCategory, categoryScope.options)}`
                 : ''}
@@ -652,26 +671,18 @@ export function CampaignNewPage() {
               variant="form"
               segments={visibleSegments}
               selectedSlugs={[...includeSegments]}
-              onToggle={(slug) => toggleSegment(slug, setIncludeSegments)}
+              onToggle={toggleIncludeSegment}
               onClearAll={() => {
                 setIncludeSegments(new Set())
                 invalidateRecipients()
               }}
+              excludedSlugs={[...excludeSegments]}
+              onToggleExclude={toggleExcludeSegment}
+              onClearExclude={() => {
+                setExcludeSegments(new Set())
+                invalidateRecipients()
+              }}
             />
-
-            <div className="space-y-2 border-t border-line pt-4">
-              <p className="text-sm font-medium">Excluir segmentos (opcional)</p>
-              <SegmentFilterSelect
-                variant="form"
-                segments={visibleSegments}
-                selectedSlugs={[...excludeSegments]}
-                onToggle={(slug) => toggleSegment(slug, setExcludeSegments)}
-                onClearAll={() => {
-                  setExcludeSegments(new Set())
-                  invalidateRecipients()
-                }}
-              />
-            </div>
 
             <label className="flex items-start gap-2 text-sm">
               <input

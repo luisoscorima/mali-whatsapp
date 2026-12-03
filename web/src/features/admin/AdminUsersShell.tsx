@@ -12,12 +12,20 @@ import { readEditorScroll, type EditorScrollPosition } from './adminUserEditorSc
 import { areaLabel, type AreaOption } from './areaLabels'
 
 const ONLINE_POLL_MS = 20_000
+const NO_ROLE = 'sin_rol'
+const EMPTY_FILTERS = { status: '', area: '', role: '', category: '' }
+const STATUS_OPTIONS = [
+  { slug: 'online', label: 'En línea' },
+  { slug: 'offline', label: 'Fuera de línea' },
+]
 
 type AdminUserListItem = {
   id: number
   email: string
   picture?: string | null
   area: string
+  extra_areas: string[]
+  categories: string[]
   role_slug: string | null
   is_master: boolean
 }
@@ -28,16 +36,51 @@ type AdminOnlineUsersResult = {
 
 type Editor = { mode: 'create' } | { mode: 'edit'; user: AdminUserListItem }
 
+function roleOf(user: AdminUserListItem) {
+  return user.is_master ? 'master' : user.role_slug ?? NO_ROLE
+}
+
+function areasOf(user: AdminUserListItem) {
+  return [user.area, ...user.extra_areas].map(canonicalArea)
+}
+
+function UserFilterSelect({ label, value, options, onChange }: {
+  label: string
+  value: string
+  options: readonly AreaOption[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted">
+      {label}
+      <select
+        className="min-h-11 min-w-0 w-full rounded-lg border border-line bg-input px-2 text-sm font-normal text-foreground focus-visible:outline-2 focus-visible:outline-accent"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Cualquiera</option>
+        {options.map((option) => (
+          <option key={option.slug} value={option.slug}>{option.label}</option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 export function AdminUsersShell() {
   const [users, setUsers] = useState<AdminUserListItem[] | null>(null)
   const [areaOptions, setAreaOptions] = useState<AreaOption[] | 'error' | null>(null)
+  const [categoryOptions, setCategoryOptions] = useState<AreaOption[]>([])
   const [loadFailed, setLoadFailed] = useState(false)
   const [online, setOnline] = useState<AdminOnlineUsersResult | null>(null)
+  const [onlineFailed, setOnlineFailed] = useState(false)
   const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
-  const requestId = useRef(0)
+  const usersRequestId = useRef(0)
+  const onlineRequestId = useRef(0)
   const search = useRef<HTMLInputElement>(null)
   const restoreFocus = useRef(false)
   const listPane = useRef<HTMLDivElement>(null)
@@ -46,25 +89,38 @@ export function AdminUsersShell() {
   const editorScroll = useRef<EditorScrollPosition | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
 
-  function load() {
-    const id = ++requestId.current
+  function loadUsers() {
+    const id = ++usersRequestId.current
     setLoadFailed(false)
     void apiClient.get<AdminUserListItem[]>('/api/admin/users')
       .then((result) => {
-        if (id !== requestId.current) return
+        if (id !== usersRequestId.current) return
         if (result.ok) setUsers(result.data)
         else setLoadFailed(true)
       })
       .catch(() => {
-        if (id === requestId.current) setLoadFailed(true)
+        if (id === usersRequestId.current) setLoadFailed(true)
       })
+  }
+
+  function loadOnline() {
+    const id = ++onlineRequestId.current
     void apiClient.get<AdminOnlineUsersResult>('/api/admin/online-users')
       .then((result) => {
-        if (id === requestId.current && result.ok) setOnline(result.data)
+        if (id !== onlineRequestId.current) return
+        setOnline(result.ok ? result.data : null)
+        setOnlineFailed(!result.ok)
       })
       .catch(() => {
-        if (id === requestId.current) setOnline(null)
+        if (id !== onlineRequestId.current) return
+        setOnline(null)
+        setOnlineFailed(true)
       })
+  }
+
+  function load() {
+    loadUsers()
+    loadOnline()
   }
 
   async function loadAreas() {
@@ -80,9 +136,21 @@ export function AdminUsersShell() {
   useEffect(() => {
     load()
     void loadAreas()
+    const controller = new AbortController()
+    void apiClient.get<Array<AreaOption & { active: boolean }>>(
+      '/api/admin/areas/educacion/categories',
+      { signal: controller.signal },
+    ).then((result) => {
+      if (result.ok && !controller.signal.aborted) {
+        setCategoryOptions(result.data.filter((category) => category.active))
+      }
+    }).catch(() => {
+      // Los slugs de las asignaciones siguen disponibles como opciones.
+    })
+    return () => controller.abort()
   }, [])
 
-  useIntervalWhenVisible(load, ONLINE_POLL_MS)
+  useIntervalWhenVisible(loadOnline, ONLINE_POLL_MS)
   useUnsavedChangesGuard(dirty)
 
   useLayoutEffect(() => {
@@ -98,20 +166,55 @@ export function AdminUsersShell() {
     [online?.users],
   )
 
+  const filterOptions = useMemo(() => {
+    const areas = new Map((Array.isArray(areaOptions) ? areaOptions : [])
+      .map(({ slug, label }) => [slug, label]))
+    const roles = new Map<string, string>(ROLE_OPTIONS.map(({ slug, label }) => [slug, label]))
+    roles.set(NO_ROLE, 'Sin rol asignado')
+    const categories = new Map(categoryOptions.map(({ slug, label }) => [slug, label]))
+
+    for (const user of users ?? []) {
+      for (const area of areasOf(user)) {
+        if (!areas.has(area)) areas.set(area, areaLabel(area))
+      }
+      const role = roleOf(user)
+      if (!roles.has(role)) roles.set(role, role)
+      for (const category of user.categories) {
+        if (!categories.has(category)) {
+          categories.set(category, category === 'general' ? 'General' : category.toUpperCase())
+        }
+      }
+    }
+
+    return { areas, roles, categories }
+  }, [areaOptions, categoryOptions, users])
+
   const filtered = useMemo(() => {
-    if (!users) return null
+    if (!users || (filters.status && !online)) return null
     const q = query.trim().toLowerCase()
-    if (!q) return users
     return users.filter((user) => {
-      const roleLabel =
-        ROLE_OPTIONS.find((r) => r.slug === user.role_slug)?.label ?? user.role_slug ?? ''
+      const userAreas = areasOf(user)
+      const role = roleOf(user)
+      if (filters.area && !userAreas.includes(filters.area)) return false
+      if (filters.role && role !== filters.role) return false
+      if (filters.category && !user.categories.includes(filters.category)) return false
+      if (filters.status && onlineEmails.has(user.email.toLowerCase()) !== (filters.status === 'online')) {
+        return false
+      }
       return (
+        !q ||
         user.email.toLowerCase().includes(q) ||
-        areaLabel(canonicalArea(user.area)).toLowerCase().includes(q) ||
-        roleLabel.toLowerCase().includes(q)
+        userAreas.some((area) => filterOptions.areas.get(area)?.toLowerCase().includes(q)) ||
+        filterOptions.roles.get(role)?.toLowerCase().includes(q)
       )
     })
-  }, [users, query])
+  }, [filterOptions, filters, online, onlineEmails, query, users])
+
+  const hasFilters = Boolean(query.trim() || Object.values(filters).some(Boolean))
+
+  function setFilter(field: keyof typeof EMPTY_FILTERS, value: string) {
+    setFilters((current) => ({ ...current, [field]: value }))
+  }
 
   function rememberEditorScroll() {
     if (editor?.mode !== 'edit') return
@@ -170,7 +273,7 @@ export function AdminUsersShell() {
           aria-label="Lista de usuarios"
           className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-wa-list-bg ${editor ? 'max-lg:hidden' : ''}`}
         >
-          <div className="shrink-0 border-b border-line p-3">
+          <div className="shrink-0 space-y-3 border-b border-line p-3">
             <label className="block">
               <span className="sr-only">Buscar usuarios</span>
               <input
@@ -182,6 +285,36 @@ export function AdminUsersShell() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
+            <div className="grid grid-cols-2 gap-2">
+              <UserFilterSelect label="Estado" value={filters.status} options={STATUS_OPTIONS} onChange={(value) => setFilter('status', value)} />
+              <UserFilterSelect
+                label="Área"
+                value={filters.area}
+                options={[...filterOptions.areas].map(([slug, label]) => ({ slug, label }))}
+                onChange={(value) => setFilter('area', value)}
+              />
+              <UserFilterSelect
+                label="Rol"
+                value={filters.role}
+                options={[...filterOptions.roles].map(([slug, label]) => ({ slug, label }))}
+                onChange={(value) => setFilter('role', value)}
+              />
+              <UserFilterSelect
+                label="Categoría"
+                value={filters.category}
+                options={[...filterOptions.categories].map(([slug, label]) => ({ slug, label }))}
+                onChange={(value) => setFilter('category', value)}
+              />
+            </div>
+            {hasFilters ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                <span role="status">{filtered && users ? `${filtered.length} de ${users.length} usuarios` : ''}</span>
+                <Button variant="ghost" size="sm" onClick={() => {
+                  setQuery('')
+                  setFilters(EMPTY_FILTERS)
+                }}>Limpiar filtros</Button>
+              </div>
+            ) : null}
           </div>
 
           <div
@@ -193,27 +326,25 @@ export function AdminUsersShell() {
           >
             {!filtered ? (
               <div className="p-4 text-sm text-muted" role="status">
-                {loadFailed ? (
+                {loadFailed || (users && onlineFailed) ? (
                   <>
-                    <p>No se pudo cargar la lista de usuarios.</p>
+                    <p>{loadFailed ? 'No se pudo cargar la lista de usuarios.' : 'No se pudo verificar quién está en línea.'}</p>
                     <Button variant="outline" className="mt-2" onClick={load}>
                       Reintentar
                     </Button>
                   </>
-                ) : 'Cargando usuarios…'}
+                ) : users ? 'Consultando el estado en línea…' : 'Cargando usuarios…'}
               </div>
             ) : filtered.length === 0 ? (
               <div className="p-4 text-sm text-muted" role="status">
-                {users?.length === 0 ? 'Aún no hay usuarios.' : 'Ningún usuario coincide con la búsqueda.'}
+                {users?.length === 0 ? 'Aún no hay usuarios.' : 'Ningún usuario coincide con los filtros.'}
               </div>
             ) : (
               <ul className="space-y-1 p-2">
                 {filtered.map((user) => {
                   const isOnline = onlineEmails.has(user.email.toLowerCase())
                   const isSelected = selectedUser?.id === user.id
-                  const roleLabel = user.role_slug
-                    ? ROLE_OPTIONS.find((role) => role.slug === user.role_slug)?.label ?? user.role_slug
-                    : null
+                  const roleLabel = user.role_slug ? filterOptions.roles.get(roleOf(user)) : null
 
                   return (
                     <li key={user.id}>
@@ -235,7 +366,7 @@ export function AdminUsersShell() {
                             <span className="truncate text-sm font-semibold" title={user.email}>{user.email}</span>
                           </span>
                           <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                            <span>{areaLabel(canonicalArea(user.area))}</span>
+                            <span>{filterOptions.areas.get(canonicalArea(user.area))}</span>
                             {roleLabel && !user.is_master ? (
                               <>
                                 <span aria-hidden="true">·</span>

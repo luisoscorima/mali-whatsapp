@@ -18,14 +18,14 @@ export type AdminUserListItem = {
   email: string;
   picture: string | null;
   area: string;
+  extra_areas: string[];
+  categories: string[];
   is_master: boolean;
   must_change_password: boolean;
   created_at: string;
 } & AdminUserPermissions;
 
 export type AdminUserDetail = AdminUserListItem & {
-  extra_areas: string[];
-  categories: string[];
   include_line_ids: number[];
   exclude_line_ids: number[];
   include_segment_ids: number[];

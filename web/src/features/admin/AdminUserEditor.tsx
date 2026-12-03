@@ -1,4 +1,4 @@
-import { type FormEvent, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type FormEvent, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { notify } from '@/shared/notify'
 import { apiClient } from '@/shared/api'
 import { ROLE_OPTIONS } from '@/shared/auth/permissions'
@@ -90,36 +90,128 @@ function AccessCheckboxList({
   )
 }
 
-function IdCheckboxList({
+function IncludeExcludeIdList({
   options,
-  selected,
-  onToggle,
+  included,
+  excluded,
+  onToggleInclude,
+  onToggleExclude,
 }: {
-  options: Array<{ id: number; label: string; hint?: string }>
-  selected: number[]
-  onToggle: (id: number) => void
+  options: Array<{ id: number; label: string; group?: string; hint?: string }>
+  included: number[]
+  excluded: number[]
+  onToggleInclude: (id: number) => void
+  onToggleExclude: (id: number) => void
 }) {
+  const listId = useId()
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const groups = useMemo(() => {
+    const ordered = [...options].sort((a, b) => {
+      const rank = (group?: string) => {
+        if (!group) return 2
+        if (group === 'General') return 0
+        return 1
+      }
+      return (
+        rank(a.group) - rank(b.group) ||
+        (a.group ?? '').localeCompare(b.group ?? '', 'es') ||
+        a.label.localeCompare(b.label, 'es')
+      )
+    })
+    const byGroup: Array<{ key: string; label: string; items: typeof ordered }> = []
+    for (const item of ordered) {
+      const label = item.group?.trim() || 'Sin categoría'
+      const current = byGroup[byGroup.length - 1]
+      if (!current || current.label !== label) {
+        byGroup.push({ key: label, label, items: [item] })
+      } else {
+        current.items.push(item)
+      }
+    }
+    return byGroup
+  }, [options])
+
   if (!options.length) {
     return <p className="text-sm text-muted">No hay opciones activas.</p>
   }
+
   return (
-    <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
-      {options.map((item) => (
-        <li key={item.id}>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-surface-strong">
-            <input
-              type="checkbox"
-              checked={selected.includes(item.id)}
-              onChange={() => onToggle(item.id)}
-            />
-            <span className="min-w-0">
-              <span className="block">{item.label}</span>
-              {item.hint ? <span className="block text-xs text-muted">{item.hint}</span> : null}
-            </span>
-          </label>
-        </li>
-      ))}
-    </ul>
+    <div className="overflow-hidden rounded-lg border border-line">
+      <div
+        className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-line bg-surface-strong px-3 py-1.5 text-xs font-medium text-muted"
+        aria-hidden="true"
+      >
+        <span />
+        <span className="min-w-11 text-center">Incluir</span>
+        <span className="min-w-11 text-center">Excluir</span>
+      </div>
+      {groups.map((group, groupIndex) => {
+        const includeCount = group.items.filter((item) => included.includes(item.id)).length
+        const excludeCount = group.items.filter((item) => excluded.includes(item.id)).length
+        const marked = includeCount + excludeCount
+        const manuallySet = Object.prototype.hasOwnProperty.call(collapsed, group.key)
+        const open = manuallySet ? !collapsed[group.key] : marked > 0
+        const panelId = `${listId}-g${groupIndex}`
+        const summary = [
+          includeCount > 0 ? `${includeCount} incl.` : null,
+          excludeCount > 0 ? `${excludeCount} excl.` : null,
+        ].filter(Boolean).join(' · ') || `${group.items.length}`
+
+        return (
+          <section key={group.key} className="border-b border-line last:border-b-0">
+            <h4>
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center justify-between gap-3 bg-surface-strong px-3 py-2 text-left text-sm font-semibold hover:bg-surface focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                aria-expanded={open}
+                aria-controls={panelId}
+                onClick={() => setCollapsed((current) => ({ ...current, [group.key]: open }))}
+              >
+                <span>{group.label}</span>
+                <span className="flex shrink-0 items-center gap-3 text-xs font-normal text-muted tabular-nums">
+                  <span>{summary}</span>
+                  <span
+                    className={`size-1.5 border-r border-b border-current transition-transform duration-150 motion-reduce:transition-none ${open ? 'rotate-45' : '-rotate-45'}`}
+                    aria-hidden="true"
+                  />
+                </span>
+              </button>
+            </h4>
+            {open ? (
+              <ul id={panelId} className="divide-y divide-line" aria-label={group.label}>
+                {group.items.map((item) => (
+                  <li
+                    key={item.id}
+                    className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2 text-sm hover:bg-surface-strong"
+                  >
+                    <span className="min-w-0">
+                      <span className="block">{item.label}</span>
+                      {item.hint ? <span className="block text-xs text-muted">{item.hint}</span> : null}
+                    </span>
+                    <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                      <span className="sr-only">Incluir {item.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={included.includes(item.id)}
+                        onChange={() => onToggleInclude(item.id)}
+                      />
+                    </label>
+                    <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                      <span className="sr-only">Excluir {item.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={excluded.includes(item.id)}
+                        onChange={() => onToggleExclude(item.id)}
+                      />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        )
+      })}
+    </div>
   )
 }
 
@@ -278,12 +370,13 @@ export function AdminUserEditor({
   const lineChoices = lineOptions.map((line) => ({
     id: line.id,
     label: `${line.label}${line.display_phone_number ? ` · ${line.display_phone_number}` : ''}`,
-    hint: line.program_label,
+    group: line.program_label,
   }))
   const segmentChoices = segmentOptions.map((segment) => ({
     id: segment.id,
     label: segment.label,
-    hint: `${segment.program_label} · ${segment.slug}`,
+    group: segment.program_label,
+    hint: segment.slug,
   }))
   const needsAccessScope =
     educationSelected &&
@@ -475,56 +568,38 @@ export function AdminUserEditor({
                 {educationSelected && accessReady ? (
                   <>
                     <fieldset className="space-y-2">
-                      <legend className="text-sm font-medium">Líneas incluidas</legend>
+                      <legend className="text-sm font-medium">Líneas</legend>
                       <p className="text-sm text-muted">
-                        Números extra. Incluir un número también da acceso a los contactos de su categoría.
+                        Incluir da acceso extra (y a la categoría del número). Excluir lo quita del alcance de las categorías concedidas.
                       </p>
-                      <IdCheckboxList
+                      <IncludeExcludeIdList
                         options={lineChoices}
-                        selected={includeLineIds}
-                        onToggle={(id) => {
+                        included={includeLineIds}
+                        excluded={excludeLineIds}
+                        onToggleInclude={(id) => {
                           setIncludeLineIds((current) => toggleId(current, id))
                           setExcludeLineIds((current) => current.filter((item) => item !== id))
                         }}
-                      />
-                    </fieldset>
-                    <fieldset className="space-y-2">
-                      <legend className="text-sm font-medium">Líneas excluidas</legend>
-                      <p className="text-sm text-muted">
-                        Se quitan del alcance de las categorías concedidas.
-                      </p>
-                      <IdCheckboxList
-                        options={lineChoices}
-                        selected={excludeLineIds}
-                        onToggle={(id) => {
+                        onToggleExclude={(id) => {
                           setExcludeLineIds((current) => toggleId(current, id))
                           setIncludeLineIds((current) => current.filter((item) => item !== id))
                         }}
                       />
                     </fieldset>
                     <fieldset className="space-y-2">
-                      <legend className="text-sm font-medium">Segmentos incluidos</legend>
+                      <legend className="text-sm font-medium">Segmentos</legend>
                       <p className="text-sm text-muted">
-                        Si marcas alguno, solo verá contactos con al menos uno de ellos.
+                        Incluir limita a contactos con al menos uno de ellos. Excluir oculta contactos con cualquiera de estos.
                       </p>
-                      <IdCheckboxList
+                      <IncludeExcludeIdList
                         options={segmentChoices}
-                        selected={includeSegmentIds}
-                        onToggle={(id) => {
+                        included={includeSegmentIds}
+                        excluded={excludeSegmentIds}
+                        onToggleInclude={(id) => {
                           setIncludeSegmentIds((current) => toggleId(current, id))
                           setExcludeSegmentIds((current) => current.filter((item) => item !== id))
                         }}
-                      />
-                    </fieldset>
-                    <fieldset className="space-y-2">
-                      <legend className="text-sm font-medium">Segmentos excluidos</legend>
-                      <p className="text-sm text-muted">
-                        Oculta contactos que tengan cualquiera de estos segmentos.
-                      </p>
-                      <IdCheckboxList
-                        options={segmentChoices}
-                        selected={excludeSegmentIds}
-                        onToggle={(id) => {
+                        onToggleExclude={(id) => {
                           setExcludeSegmentIds((current) => toggleId(current, id))
                           setIncludeSegmentIds((current) => current.filter((item) => item !== id))
                         }}

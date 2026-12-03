@@ -2772,10 +2772,17 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   function toggleSegmentParam(key: 'segment' | 'exclude_segment', slug: string) {
     const next = new URLSearchParams(searchParams)
     next.delete('page')
+    const otherKey = key === 'segment' ? 'exclude_segment' : 'segment'
     const current = inboxSegmentTokens(next.getAll(key))
+    const adding = !current.includes(slug)
     next.delete(key)
-    const kept = current.includes(slug) ? current.filter((item) => item !== slug) : [...current, slug]
+    const kept = adding ? [...current, slug] : current.filter((item) => item !== slug)
     kept.forEach((item) => next.append(key, item))
+    if (adding) {
+      const other = inboxSegmentTokens(next.getAll(otherKey)).filter((item) => item !== slug)
+      next.delete(otherKey)
+      other.forEach((item) => next.append(otherKey, item))
+    }
     setSearchParams(next)
   }
 
@@ -3898,21 +3905,15 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
               next.delete('page')
               setSearchParams(next)
             }}
-          />
-          <p className="text-sm text-muted">Excluir segmentos</p>
-          <SegmentFilterSelect
-            segments={segmentFilterOptions}
-            selectedSlugs={excludedSegments}
-            onToggle={toggleExcludedSegment}
-            showNoneOption={false}
-            emptyLabel="Ninguno"
-            ariaLabel="Excluir segmentos"
-            onClearAll={() => {
+            excludedSlugs={excludedSegments}
+            onToggleExclude={toggleExcludedSegment}
+            onClearExclude={() => {
               const next = new URLSearchParams(searchParams)
               next.delete('exclude_segment')
               next.delete('page')
               setSearchParams(next)
             }}
+            ariaLabel="Incluir o excluir segmentos"
           />
               </fieldset>
               <fieldset className="inbox-filter-group space-y-2"><legend>Tiempo · Último mensaje</legend>

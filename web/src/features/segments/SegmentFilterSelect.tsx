@@ -14,6 +14,10 @@ type SegmentFilterSelectProps = {
   selectedSlugs: string[]
   onToggle: (slug: string) => void
   onClearAll: () => void
+  /** Si se pasa, cada fila muestra Incluir / Excluir en la misma lista. */
+  excludedSlugs?: string[]
+  onToggleExclude?: (slug: string) => void
+  onClearExclude?: () => void
   showNoneOption?: boolean
   /** filter = lista/inbox; form = crear/editar contacto */
   variant?: 'filter' | 'form'
@@ -30,8 +34,14 @@ function triggerLabel(
   selectedSlugs: string[],
   variant: 'filter' | 'form',
   compact: boolean,
+  excludeCount: number,
 ): string {
   if (selectedSlugs.length === 0) {
+    if (excludeCount > 0) {
+      const excl = excludeCount === 1 ? '1 excl.' : `${excludeCount} excl.`
+      if (variant === 'form') return excl
+      return compact ? excl : `Segmentos: ${excl}`
+    }
     if (variant === 'form') return 'Elegir segmentos…'
     return compact ? 'Segmentos' : 'Segmentos: Todos'
   }
@@ -42,8 +52,9 @@ function triggerLabel(
     ...(noneActive ? ['Sin segmento'] : []),
   ]
   const prefix = variant === 'form' || compact ? '' : 'Segmentos: '
-  if (parts.length <= 2) return `${prefix}${parts.join(', ')}`
-  return `${prefix}${parts.length} seleccionados`
+  const base = parts.length <= 2 ? `${prefix}${parts.join(', ')}` : `${prefix}${parts.length} seleccionados`
+  if (excludeCount <= 0) return base
+  return `${base} · ${excludeCount} excl.`
 }
 
 export function SegmentFilterSelect({
@@ -51,6 +62,9 @@ export function SegmentFilterSelect({
   selectedSlugs,
   onToggle,
   onClearAll,
+  excludedSlugs,
+  onToggleExclude,
+  onClearExclude,
   showNoneOption = true,
   variant = 'filter',
   compact = false,
@@ -62,10 +76,12 @@ export function SegmentFilterSelect({
   const { theme } = useTheme()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const hasSelection = selectedSlugs.length > 0
+  const dual = Boolean(onToggleExclude)
+  const excludeCount = excludedSlugs?.length ?? 0
+  const hasSelection = selectedSlugs.length > 0 || excludeCount > 0
   const label = !hasSelection && emptyLabel
     ? emptyLabel
-    : triggerLabel(segments, selectedSlugs, variant, compact)
+    : triggerLabel(segments, selectedSlugs, variant, compact, excludeCount)
   const noneActive = selectedSlugs.includes(SEGMENT_NONE)
   const clearLabel = variant === 'form' ? 'Ninguno' : 'Todos'
   const effectiveShowNone = variant === 'form' ? false : showNoneOption
@@ -96,6 +112,12 @@ export function SegmentFilterSelect({
     (!query.trim() ||
       'sin segmento'.includes(query.trim().toLowerCase()) ||
       'none'.includes(query.trim().toLowerCase()))
+
+  function clearAll() {
+    onClearAll()
+    onClearExclude?.()
+    if (variant === 'filter') setOpen(false)
+  }
 
   return (
     <div className={className.trim() || undefined}>
@@ -131,7 +153,7 @@ export function SegmentFilterSelect({
             </span>
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 p-2">
+        <PopoverContent align="start" className={`${dual ? 'w-80' : 'w-72'} p-2`}>
           <input
             type="search"
             value={query}
@@ -148,41 +170,104 @@ export function SegmentFilterSelect({
                   ? 'bg-accent-soft font-semibold text-accent'
                   : 'hover:bg-surface'
               }`}
-              onClick={() => {
-                onClearAll()
-                if (variant === 'filter') setOpen(false)
-              }}
+              onClick={clearAll}
             >
               {clearLabel}
             </button>
           </div>
+          {dual ? (
+            <div className="mb-1 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-2 text-xs font-medium text-muted">
+              <span className="sr-only">Segmento</span>
+              <span className="min-w-11 text-center">Incluir</span>
+              <span className="min-w-11 text-center">Excluir</span>
+            </div>
+          ) : null}
           <ul className="max-h-56 overflow-y-auto text-sm" aria-label="Segmentos">
             {showNoneInList ? (
               <li>
-                <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface">
-                  <input
-                    type="checkbox"
-                    checked={noneActive}
-                    onChange={() => onToggle(SEGMENT_NONE)}
-                  />
-                  <span
-                    className="rounded px-1.5 py-0.5 text-xs"
-                    style={segmentFilterPillStyle('slate', theme, noneActive)}
-                  >
-                    Sin segmento
-                  </span>
-                </label>
-              </li>
-            ) : null}
-            {ordered.map((seg, index) => {
-              const checked = selectedSlugs.includes(seg.slug)
-              return (
-                <li key={seg.slug}>
-                  {seg.group && (index === 0 || ordered[index - 1].group !== seg.group) ? <div className="mt-3 mb-1 border-t border-line px-2 pt-2 text-xs font-bold text-muted">{seg.group}</div> : null}
+                {dual ? (
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface">
+                    <span
+                      className="min-w-0 rounded px-1.5 py-0.5 text-xs"
+                      style={segmentFilterPillStyle('slate', theme, noneActive)}
+                    >
+                      Sin segmento
+                    </span>
+                    <label className="flex min-h-9 min-w-11 cursor-pointer items-center justify-center">
+                      <span className="sr-only">Incluir sin segmento</span>
+                      <input
+                        type="checkbox"
+                        checked={noneActive}
+                        onChange={() => onToggle(SEGMENT_NONE)}
+                      />
+                    </label>
+                    <span className="min-w-11" aria-hidden />
+                  </div>
+                ) : (
                   <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface">
                     <input
                       type="checkbox"
-                      checked={checked}
+                      checked={noneActive}
+                      onChange={() => onToggle(SEGMENT_NONE)}
+                    />
+                    <span
+                      className="rounded px-1.5 py-0.5 text-xs"
+                      style={segmentFilterPillStyle('slate', theme, noneActive)}
+                    >
+                      Sin segmento
+                    </span>
+                  </label>
+                )}
+              </li>
+            ) : null}
+            {ordered.map((seg, index) => {
+              const included = selectedSlugs.includes(seg.slug)
+              const excluded = Boolean(excludedSlugs?.includes(seg.slug))
+              const groupHeader = seg.group && (index === 0 || ordered[index - 1].group !== seg.group)
+                ? <div className="mt-3 mb-1 border-t border-line px-2 pt-2 text-xs font-bold text-muted">{seg.group}</div>
+                : null
+              if (dual) {
+                return (
+                  <li key={seg.slug}>
+                    {groupHeader}
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface">
+                      <span
+                        className="min-w-0 rounded px-1.5 py-0.5 text-xs"
+                        style={segmentFilterPillStyle(
+                          seg.color_key ?? 'slate',
+                          theme,
+                          included || excluded,
+                        )}
+                      >
+                        {seg.label}
+                      </span>
+                      <label className="flex min-h-9 min-w-11 cursor-pointer items-center justify-center">
+                        <span className="sr-only">Incluir {seg.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={included}
+                          onChange={() => onToggle(seg.slug)}
+                        />
+                      </label>
+                      <label className="flex min-h-9 min-w-11 cursor-pointer items-center justify-center">
+                        <span className="sr-only">Excluir {seg.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={excluded}
+                          onChange={() => onToggleExclude?.(seg.slug)}
+                        />
+                      </label>
+                    </div>
+                  </li>
+                )
+              }
+              return (
+                <li key={seg.slug}>
+                  {groupHeader}
+                  <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface">
+                    <input
+                      type="checkbox"
+                      checked={included}
                       onChange={() => onToggle(seg.slug)}
                     />
                     <span
@@ -190,7 +275,7 @@ export function SegmentFilterSelect({
                       style={segmentFilterPillStyle(
                         seg.color_key ?? 'slate',
                         theme,
-                        checked,
+                        included,
                       )}
                     >
                       {seg.label}
