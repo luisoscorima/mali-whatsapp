@@ -17,8 +17,15 @@ import { FlowsService } from '../flows/flows.service';
 import { MetaLeadgenService } from '../leads/meta-leadgen.service';
 import { LeadsService } from '../leads/leads.service';
 import { MaliOneLinksCatalogService } from '../leads/mali-one-links-catalog.service';
+import { MaliOneChannelEventService } from '../leads/mali-one-channel-event.service';
+import { EducationLeadWorkflowService } from '../leads/education-lead-workflow.service';
 import { matchMaliOneWhatsappLink } from '../leads/mali-one-link-match.util';
 import { matchWebButtonWhatsapp } from '../leads/web-button-match.util';
+import { isEducationAttentionArea } from '../leads/education-lead-context.util';
+import {
+  extractInboundReplyToWaMessageId,
+  resolveEducationInboundAttribution,
+} from '../leads/education-inbound-attribution.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonResolverService } from '../people/person-resolver.service';
 import { isWhatsAppBsuid } from '../conversations/whatsapp-recipient.util';
@@ -74,6 +81,8 @@ export class WebhookService {
     private readonly leadsService: LeadsService,
     private readonly maliOneLinksCatalog: MaliOneLinksCatalogService,
     private readonly people: PersonResolverService,
+    private readonly oneChannelEvents: MaliOneChannelEventService,
+    private readonly educationLeads: EducationLeadWorkflowService,
   ) {}
 
   handleVerification(
@@ -1154,6 +1163,17 @@ export class WebhookService {
           }
         }
 
+        // Educación → ONE: solo reinicia intentos con evidencia de vínculo al ciclo.
+        void this.emitEducationInboundToOne({
+          area,
+          conversationId: conversation.id,
+          messageId: waId || String(chatMessage.id),
+          chatMessageId: chatMessage.id,
+          replyToWaMessageId: extractInboundReplyToWaMessageId(
+            record as Record<string, unknown>,
+          ),
+        });
+
         await this.tryStoreInboundMedia({
           chatMessageId: chatMessage.id,
           msg: record,
@@ -1209,6 +1229,80 @@ export class WebhookService {
     } else if (messages.length > 0) {
       this.logger.warn(
         `Webhook inbound: ningun mensaje insertado (area=${area}, count=${messages.length})`,
+      );
+    }
+  }
+
+  /**
+   * Envía a ONE el inbound Educación solo si hay evidencia inequívoca del ciclo
+   * (reply a seguimiento / opportunityId / waCycleId). Un solo ciclo abierto
+   * sin esa evidencia → ambiguo / Por responder (el asesor clasifica).
+   */
+  private async emitEducationInboundToOne(input: {
+    area: string;
+    conversationId: number;
+    messageId: string;
+    chatMessageId: number;
+    replyToWaMessageId?: string | null;
+  }): Promise<void> {
+    if (!isEducationAttentionArea(input.area)) return;
+    try {
+      const writeArea = educationWriteArea(input.area);
+      const cycle = await this.educationLeads.findOpenLeadForConversation(
+        input.conversationId,
+        writeArea,
+      );
+      const openCycles = cycle ? [cycle] : [];
+
+      let followupCycleId: number | null = null;
+      if (input.replyToWaMessageId) {
+        const followup = await this.prisma.commercial_channel_outbox.findFirst({
+          where: {
+            OR: [
+              { event_id: `wa.template.followup:${input.replyToWaMessageId}` },
+              { event_id: `wa.campaign.send:${input.replyToWaMessageId}` },
+            ],
+          },
+          select: { payload: true },
+        });
+        const payload = (followup?.payload ?? null) as {
+          waCycleId?: unknown;
+          opportunityId?: unknown;
+        } | null;
+        const fromPayload = Number(payload?.waCycleId ?? 0);
+        if (Number.isInteger(fromPayload) && fromPayload > 0) {
+          followupCycleId = fromPayload;
+        }
+      }
+
+      const decided = resolveEducationInboundAttribution({
+        replyToWaMessageId: input.replyToWaMessageId,
+        followupCycleId,
+        openCycleId: cycle?.id ?? null,
+      });
+
+      await this.oneChannelEvents.enqueue({
+        eventId: `wa.message.inbound:${input.messageId}`,
+        eventType:
+          decided.attribution === 'clear'
+            ? 'wa.message.inbound'
+            : 'wa.message.ambiguous',
+        payload: {
+          waCycleId: decided.waCycleId ?? undefined,
+          conversationId: input.conversationId,
+          messageId: input.messageId,
+          chatMessageId: input.chatMessageId,
+          replyToWaMessageId: input.replyToWaMessageId ?? undefined,
+          clearCycleLink: decided.clearCycleLink,
+          attribution: decided.attribution,
+          attributionReason: decided.reason,
+          opportunityCandidates: openCycles.map((c) => c.id),
+          preserveOwner: true,
+        },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `ONE inbound event: ${err instanceof Error ? err.message : err}`,
       );
     }
   }

@@ -858,15 +858,21 @@ export class EducationLeadWorkflowService {
           promiseAt = parsed;
         }
       }
-      if (nextStatus?.slug === 'promesa' && promiseAt === undefined && !cycle.promise_at) {
+      const isPromesaPago = nextStatus?.slug === 'promesa'
+        || nextStatus?.slug === 'promesa_de_pago';
+      if (isPromesaPago && promiseAt === undefined && !cycle.promise_at) {
         throw new BadRequestException('Promesa requiere fecha (promise_at)');
       }
-      if (nextStatus?.slug === 'promesa' && promiseAt === null) {
+      if (isPromesaPago && promiseAt === null) {
         throw new BadRequestException('Promesa requiere fecha (promise_at)');
       }
       const lostReason = changes.lost_reason === undefined
         ? undefined
         : (String(changes.lost_reason ?? '').trim() || null);
+      const isLostLike = nextStatus?.slug === 'perdido'
+        || nextStatus?.slug === 'no_interesado'
+        || nextStatus?.slug === 'sin_respuesta'
+        || nextStatus?.slug === 'inactividad';
       if (nextStatus?.slug === 'perdido' && !lostReason && !cycle.lost_reason) {
         throw new BadRequestException('Perdido requiere motivo (lost_reason)');
       }
@@ -884,7 +890,7 @@ export class EducationLeadWorkflowService {
           ...(closing ? {
             closed_at: now,
             close_reason:
-              nextStatus?.slug === 'perdido' || nextStatus?.slug === 'no_interesado'
+              isLostLike
                 ? 'lost'
                 : 'terminal_status',
           } : {}),

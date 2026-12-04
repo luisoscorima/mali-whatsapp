@@ -76,8 +76,8 @@ export function isSaleClosingStatusSlug(slug?: string | null): boolean {
 
 /**
  * ¿Este cambio de estado cierra el ciclo YA?
- * Venta exitosa / convertido NO: el cierre comercial es por pago (o “cerrar sin pago”).
- * Perdido / no interesado / vencido SÍ.
+ * Venta exitosa / convertido NO en WA (Option A: cierra al confirmar pago/Caja).
+ * no_interesado / sin_respuesta / inactividad / perdido / vencido SÍ.
  */
 export function statusClosesEducationCycle(slug?: string | null): boolean {
   if (isSaleClosingStatusSlug(slug)) return false;
@@ -85,6 +85,8 @@ export function statusClosesEducationCycle(slug?: string | null): boolean {
   return (
     status === 'perdido' ||
     status === 'no_interesado' ||
+    status === 'sin_respuesta' ||
+    status === 'inactividad' ||
     status === 'vencido'
   );
 }

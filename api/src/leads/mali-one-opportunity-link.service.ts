@@ -2,8 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 
 /**
- * Aditivo: tras captación WA, vincula ciclo a oportunidad comercial nativa en ONE
- * (p.ej. ingresada desde Chatwoot/Prospectia). Si ONE cae, el chat sigue.
+ * Aditivo: tras captación WA, vincula ciclo a oportunidad comercial nativa en ONE.
+ * Si ONE cae, el chat sigue. Prospectia escribe directo a ONE (no vía este puente).
  */
 @Injectable()
 export class MaliOneOpportunityLinkService {

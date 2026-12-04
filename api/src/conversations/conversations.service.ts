@@ -13,6 +13,7 @@ import {
   contactAreaPredicate,
   conversationAreaPredicate,
   educationProgramOf,
+  educationWriteArea,
   inboxConversationPredicate,
   isEducationAreaSlug,
   lineCategoryPredicate,
@@ -201,6 +202,7 @@ import {
 } from './inbox-timeline.util';
 import { fetchConversationSummary } from './conversation-analytics.util';
 import { EducationLeadWorkflowService } from '../leads/education-lead-workflow.service';
+import { MaliOneChannelEventService } from '../leads/mali-one-channel-event.service';
 import { PersonResolverService } from '../people/person-resolver.service';
 import { canonicalBusinessArea } from '../config/areas';
 import {
@@ -263,6 +265,7 @@ export class ConversationsService {
     private readonly educationLeads: EducationLeadWorkflowService,
     private readonly people: PersonResolverService,
     private readonly outboundQueue: OutboundQueueService,
+    private readonly oneChannelEvents: MaliOneChannelEventService,
   ) {}
 
   private conversationLookup(area: string, id: number) {
@@ -501,6 +504,45 @@ export class ConversationsService {
     );
   }
 
+  /**
+   * Notifica a ONE un envío de plantilla de seguimiento Educación.
+   * Conserva titular; ONE registra el intento en el ciclo correcto vía waCycleId.
+   */
+  private async emitEducationFollowupTemplate(input: {
+    conversationId: number;
+    area: string;
+    messageId: string;
+    actorEmail?: string | null;
+    templateName?: string;
+  }): Promise<void> {
+    if (!isEducationAreaSlug(input.area) && !isEducationAttentionArea(input.area)) {
+      return;
+    }
+    try {
+      const cycle = await this.educationLeads.findOpenLeadForConversation(
+        input.conversationId,
+        educationWriteArea(input.area) || input.area,
+      );
+      if (!cycle?.id) return;
+      await this.oneChannelEvents.enqueue({
+        eventId: `wa.template.followup:${input.messageId || `${input.conversationId}:${Date.now()}`}`,
+        eventType: 'wa.template.followup',
+        payload: {
+          waCycleId: cycle.id,
+          conversationId: input.conversationId,
+          messageId: input.messageId,
+          actorEmail: input.actorEmail ?? undefined,
+          templateName: input.templateName,
+          preserveOwner: true,
+        },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `ONE followup template event: ${err instanceof Error ? err.message : err}`,
+      );
+    }
+  }
+
   private async assignDirectTemplateSender(
     user: AuthUser,
     conversation: {
@@ -517,6 +559,9 @@ export class ConversationsService {
       sender ?? { email: user.email, first_name: null, last_name: null },
     );
     const assignedAt = new Date();
+    const isEducation = ['educacion', 'educacion_ca', 'educacion_ep'].includes(
+      user.area,
+    );
 
     const previousAssignment = await this.prisma.$transaction(async (tx) => {
       const current = await tx.conversations.findFirst({
@@ -531,34 +576,27 @@ export class ConversationsService {
       });
       if (!current) throw new NotFoundException('Conversación no encontrada');
 
-      await tx.conversations.update({
-        where: { id: conversation.id },
-        data: {
-          assigned_user_id: user.id,
-          assigned_at: assignedAt,
-          updated_at: assignedAt,
-        },
-      });
-
-      if (
-        current.contact_id &&
-        ['educacion', 'educacion_ca', 'educacion_ep'].includes(user.area)
-      ) {
-        const cycle = await tx.education_lead_cycles.findFirst({
-          where: { contact_id: current.contact_id, area: user.area },
-          orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-          select: { id: true },
+      // Educación: plantilla directa registra autor y NO cambia titular del ciclo.
+      // Otras áreas: conserva el comportamiento previo (asigna conversación al remitente).
+      if (!isEducation) {
+        await tx.conversations.update({
+          where: { id: conversation.id },
+          data: {
+            assigned_user_id: user.id,
+            assigned_at: assignedAt,
+            updated_at: assignedAt,
+          },
         });
-        if (cycle) {
-          await tx.education_lead_cycles.update({
-            where: { id: cycle.id },
-            data: {
-              assigned_user_id: user.id,
-              requires_review: false,
-              updated_at: assignedAt,
-            },
-          });
-        }
+      } else if (!current.assigned_user_id) {
+        // Solo cubre el chat si estaba libre; no toca education_lead_cycles.
+        await tx.conversations.update({
+          where: { id: conversation.id },
+          data: {
+            assigned_user_id: user.id,
+            assigned_at: assignedAt,
+            updated_at: assignedAt,
+          },
+        });
       }
 
       return {
@@ -566,20 +604,25 @@ export class ConversationsService {
         label: current.assigned_user
           ? formatAdvisorLabel(current.assigned_user)
           : null,
+        contactId: current.contact_id,
       };
     });
 
     await this.auditLog.write({
       event_type: AuditEvent.CONVERSATION_ASSIGN,
-      message: `Conversación ${conversation.id} asignada a ${senderLabel} al enviar plantilla individual`,
+      message: isEducation
+        ? `Plantilla individual en conversación ${conversation.id} (autor ${senderLabel}; titular del ciclo conservado)`
+        : `Conversación ${conversation.id} asignada a ${senderLabel} al enviar plantilla individual`,
       actor: auditActor(user),
       meta: {
         conversation_id: conversation.id,
         from_user_id: previousAssignment.userId,
         from_user_label: previousAssignment.label,
-        to_user_id: user.id,
-        to_user_label: senderLabel,
-        source: 'direct_template',
+        to_user_id: isEducation ? previousAssignment.userId : user.id,
+        to_user_label: isEducation ? previousAssignment.label : senderLabel,
+        author_user_id: user.id,
+        author_label: senderLabel,
+        source: isEducation ? 'direct_template_no_cycle_assign' : 'direct_template',
         campaign_id: campaignId,
         template_name: templateName,
       },
@@ -1685,6 +1728,14 @@ export class ConversationsService {
           }`,
         );
       }
+      // Educación: plantilla de seguimiento → intento de mensajería en ONE (titular intacto).
+      void this.emitEducationFollowupTemplate({
+        conversationId: job.conversationId,
+        area: job.actorArea,
+        messageId: waMessageId,
+        actorEmail: job.actorEmail,
+        templateName: job.templateName,
+      });
     };
 
     const resumeId =
@@ -3720,25 +3771,25 @@ export class ConversationsService {
     if (
       attentionV1 &&
       currentLeadCycle &&
-      !currentLeadCycle.requires_review &&
       !currentLeadCycle.assigned_user_id
     ) {
-      const reservation = await this.educationLeads.reserveClaim({
-        leadId: currentLeadCycle.id,
-        userId: user.id,
+      // CRM Educación: escribir NO asigna titular. Solo registra autor y enlaza chat.
+      await this.educationLeads.linkConversation(
+        currentLeadCycle.id,
         conversationId,
-        actorEmail: user.email,
+      );
+      reservedLeadId = currentLeadCycle.id;
+      await this.auditLog.write({
+        event_type: AuditEvent.CONVERSATION_ASSIGN,
+        message: `Envío en lead ${currentLeadCycle.id} sin autoasignar titular`,
+        actor: auditActor(user),
+        meta: {
+          conversation_id: conversationId,
+          cycle_id: currentLeadCycle.id,
+          author_user_id: user.id,
+          source: 'send_no_auto_assign',
+        },
       });
-      if (reservation.claimed) {
-        reservedLeadId = reservation.leadId;
-      } else {
-        // Carrera: otro asesor reclamó primero → enviar igual, sin robar el lead.
-        await this.educationLeads.linkConversation(
-          currentLeadCycle.id,
-          conversationId,
-        );
-        reservedLeadId = currentLeadCycle.id;
-      }
     } else if (
       attentionV1 &&
       currentLeadCycle &&

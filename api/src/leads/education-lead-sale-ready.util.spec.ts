@@ -25,7 +25,10 @@ describe('education-lead-sale-ready', () => {
     expect(statusClosesEducationCycle('convertido')).toBe(false);
     expect(statusClosesEducationCycle('perdido')).toBe(true);
     expect(statusClosesEducationCycle('no_interesado')).toBe(true);
+    expect(statusClosesEducationCycle('sin_respuesta')).toBe(true);
+    expect(statusClosesEducationCycle('inactividad')).toBe(true);
     expect(statusClosesEducationCycle('promesa')).toBe(false);
+    expect(statusClosesEducationCycle('promesa_de_pago')).toBe(false);
   });
 
   it('pasa con ficha completa y categoría', () => {

@@ -17,6 +17,7 @@ import {
 import { pickCursoFromAnswers } from './lead-curso.util';
 import { leadOriginSegmentAccessWhere } from './lead-origin.util';
 import { LeadsService } from './leads.service';
+import { MaliOneChannelEventService } from './mali-one-channel-event.service';
 
 const TT_API_BASE = 'https://business-api.tiktok.com/open_api/v1.3';
 
@@ -50,6 +51,7 @@ export class TikTokLeadgenService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly leads: LeadsService,
+    private readonly oneEvents: MaliOneChannelEventService,
   ) {}
 
   assertWebhookAuth(req: Request): void {
@@ -640,6 +642,27 @@ export class TikTokLeadgenService {
           ? new Date()
           : createdTime,
         updated_at: new Date(),
+      },
+    });
+
+    void this.oneEvents.enqueue({
+      eventId: `tiktok.leadgen:${leadId}`,
+      eventType: 'tiktok.leadgen',
+      occurredAt: Number.isNaN(createdTime.getTime()) ? new Date() : createdTime,
+      payload: {
+        externalId: leadId,
+        category: placed.program_key === 'ca' || placed.area?.includes('_ca')
+          ? 'ca'
+          : placed.program_key === 'ep' || placed.area?.includes('_ep')
+            ? 'ep'
+            : 'general',
+        name: mapped.name,
+        lastName: mapped.last_name,
+        phone: mapped.phone,
+        email: mapped.email,
+        interestCourse: mapped.curso,
+        sourceLabel: `tiktok · ${formName || formId}`,
+        waContactId: origin.contact_id,
       },
     });
 

@@ -28,6 +28,7 @@ import {
   metaFormLeadsExportFilename,
 } from './leads-export.util';
 import { LeadsService } from './leads.service';
+import { MaliOneChannelEventService } from './mali-one-channel-event.service';
 
 const GRAPH_BASE = 'https://graph.facebook.com/v23.0';
 
@@ -104,6 +105,7 @@ export class MetaLeadgenService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly leads: LeadsService,
+    private readonly oneEvents: MaliOneChannelEventService,
   ) {}
 
   private async getPageCredentials(area: string): Promise<{
@@ -646,6 +648,28 @@ export class MetaLeadgenService {
         lead_count: { increment: 1 },
         last_sync_at: new Date(),
         updated_at: new Date(),
+      },
+    });
+
+    // Puente ONE: captación idempotente por leadgen_id (reintentos no duplican ciclo).
+    void this.oneEvents.enqueue({
+      eventId: `meta.leadgen:${leadgenId}`,
+      eventType: 'meta.leadgen',
+      occurredAt: createdTime,
+      payload: {
+        externalId: leadgenId,
+        category: placed.program_key === 'ca' || placed.area?.includes('_ca')
+          ? 'ca'
+          : placed.program_key === 'ep' || placed.area?.includes('_ep')
+            ? 'ep'
+            : 'general',
+        name: mapped.name,
+        lastName: mapped.last_name,
+        phone: mapped.phone,
+        email: mapped.email,
+        interestCourse: mapped.curso,
+        sourceLabel: `meta · ${formLabel}`,
+        waContactId: origin.contact_id,
       },
     });
 

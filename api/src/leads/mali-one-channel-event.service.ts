@@ -108,6 +108,35 @@ export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy
     }
   }
 
+  /**
+   * Encola hecho comercial hacia ONE (outbox at-least-once).
+   * Usado por Meta/TikTok leadgen y acciones de mensajería.
+   */
+  async enqueue(input: {
+    eventId: string;
+    eventType: string;
+    occurredAt?: Date;
+    payload: Record<string, unknown>;
+  }): Promise<void> {
+    try {
+      await this.prisma.commercial_channel_outbox.upsert({
+        where: { event_id: input.eventId },
+        create: {
+          event_id: input.eventId,
+          event_type: input.eventType,
+          occurred_at: input.occurredAt ?? new Date(),
+          payload: input.payload as object,
+        },
+        update: {},
+      });
+      void this.drain();
+    } catch (err) {
+      this.logger.warn(
+        `enqueue outbox ${input.eventId}: ${err instanceof Error ? err.message : err}`,
+      );
+    }
+  }
+
   async tryEmit(input: {
     eventId: string;
     eventType: string;
