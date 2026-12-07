@@ -479,8 +479,8 @@ export function InboxContactSheet({
                         Asociar pago
                       </button>
                       {!openLead.closed_at &&
-                      (openLead.lead_status?.slug === 'venta_exitosa' ||
-                        openLead.lead_status?.slug === 'convertido') ? (
+                      (openLead.lead_status?.slug === 'promesa_de_compra' ||
+                        openLead.lead_status?.slug === 'pago_reportado') ? (
                         <>
                           <select
                             className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"

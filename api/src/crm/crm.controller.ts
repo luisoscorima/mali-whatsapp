@@ -36,6 +36,11 @@ import { BadRequestException } from '@nestjs/common';
 import { LEAD_CHANNELS, MANUAL_LEAD_SOURCE_KEYS } from '../leads/leads.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { fetchEducationSlaReport } from '../reports/education-sla-report.util';
+import {
+  EDUCATION_QUEUE_PAGE_SIZE,
+  educationQueueSnapshotQuery,
+  type EducationQueueCycleRow,
+} from './education-queue-snapshot';
 
 class PamWelcomeDeliveryDto {
   @IsArray()
@@ -221,7 +226,54 @@ export class CrmController {
     return { ok: true, data };
   }
 
+  @Get('education/queue-snapshot')
+  async educationQueueSnapshot(@Query('after') raw = '0') {
+    const after = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(after) || after > 2147483647) {
+      throw new BadRequestException('Cursor inválido');
+    }
+    const items = await this.prisma.$queryRaw<EducationQueueCycleRow[]>(
+      educationQueueSnapshotQuery(after, EDUCATION_QUEUE_PAGE_SIZE + 1),
+    );
+    const hasMore = items.length > EDUCATION_QUEUE_PAGE_SIZE;
+    if (hasMore) items.pop();
+    return { ok: true, data: { items, next: hasMore ? items.at(-1)?.id ?? null : null } };
+  }
+
   /** SLA primera respuesta (promedio / % / por asesor) para vitrina MALI ONE. */
+  @Get('education/cycles/:id/history')
+  async educationCycleHistory(@Param('id', ParseIntPipe) id: number) {
+    const stages = await this.prisma.$queryRaw<Array<{ id: string; date: Date; previous: string; next: string; actor: string; note: string | null }>>`
+      SELECT a.id::text, a.created_at AS date, COALESCE(f.slug, 'por_contactar') AS previous,
+        COALESCE(t.slug, 'por_contactar') AS next, COALESCE(a.actor_email, 'mali-whatsapp') AS actor, a.meta->>'note' AS note
+      FROM audit_logs a
+      LEFT JOIN lead_status_definitions f ON f.id::text = a.meta->>'from_lead_status_id'
+      LEFT JOIN lead_status_definitions t ON t.id::text = a.meta->>'to_lead_status_id'
+      WHERE a.event_type = 'education.lead.management' AND a.meta->>'cycle_id' = ${String(id)}
+        AND (a.meta->>'from_lead_status_id') IS DISTINCT FROM (a.meta->>'to_lead_status_id')
+      ORDER BY a.created_at DESC, a.id DESC`;
+    const chats = await this.prisma.$queryRaw<Array<{ id: number; date: Date; count: number }>>`
+      SELECT m.conversation_id AS id, MAX(m.created_at) AS date, COUNT(*)::int AS count
+      FROM chat_messages m WHERE EXISTS (
+        SELECT 1 FROM education_lead_conversation_links l WHERE l.cycle_id = ${id}
+        AND l.conversation_id = m.conversation_id AND m.created_at >= l.linked_at
+        AND (l.unlinked_at IS NULL OR m.created_at <= l.unlinked_at)
+      ) GROUP BY m.conversation_id ORDER BY date DESC`;
+    return {
+      ok: true,
+      data: {
+        stages: stages.map((row) => ({
+          ...row,
+          date: row.date.toISOString(),
+        })),
+        chats: chats.map((row) => ({
+          ...row,
+          date: row.date.toISOString(),
+        })),
+      },
+    };
+  }
+
   @Get('education/sla')
   async educationSla(@Query() query: EducationSlaQueryDto) {
     const data = await fetchEducationSlaReport(this.prisma, {

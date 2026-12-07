@@ -46,25 +46,28 @@ export const DEFAULT_LEAD_STATUSES: LeadStatusSeed[] = [
 
 export const EDUCATION_LEAD_AREAS = ['educacion', 'educacion_ca', 'educacion_ep'] as const;
 
-/** Camino de inscripción alineado a acuerdos CRM Educación / ONE. */
+/** Camino de inscripción: catálogo compartido con MALI ONE y Prospectia («Estados CRM»). */
 export const EDUCATION_LEAD_STATUSES: LeadStatusSeed[] = [
   { slug: 'por_contactar', label: 'Por contactar', sort_order: 0, is_default: true, is_terminal: false },
-  { slug: 'esperando_respuesta', label: 'Esperando respuesta', sort_order: 10, is_default: false, is_terminal: false },
-  { slug: 'en_conversacion', label: 'En conversación', sort_order: 20, is_default: false, is_terminal: false },
-  { slug: 'promesa_de_pago', label: 'Promesa de pago', sort_order: 30, is_default: false, is_terminal: false },
-  { slug: 'venta_exitosa', label: 'Venta exitosa', sort_order: 40, is_default: false, is_terminal: true },
-  { slug: 'no_interesado', label: 'No interesado', sort_order: 50, is_default: false, is_terminal: true },
-  { slug: 'sin_respuesta', label: 'Sin respuesta', sort_order: 60, is_default: false, is_terminal: true },
-  { slug: 'inactividad', label: 'Inactividad', sort_order: 70, is_default: false, is_terminal: true },
+  { slug: 'contactado', label: 'Contactado', sort_order: 10, is_default: false, is_terminal: false },
+  { slug: 'evaluando', label: 'Evaluando', sort_order: 20, is_default: false, is_terminal: false },
+  { slug: 'interesado', label: 'Interesado', sort_order: 30, is_default: false, is_terminal: false },
+  { slug: 'promesa_de_compra', label: 'Promesa de compra', sort_order: 40, is_default: false, is_terminal: false },
+  { slug: 'pago_reportado', label: 'Pago reportado', sort_order: 50, is_default: false, is_terminal: false },
+  { slug: 'venta_exitosa', label: 'Venta exitosa', sort_order: 60, is_default: false, is_terminal: true },
+  { slug: 'no_interesado', label: 'No interesado', sort_order: 70, is_default: false, is_terminal: true },
+  { slug: 'sin_respuesta', label: 'Sin respuesta', sort_order: 80, is_default: false, is_terminal: true },
+  { slug: 'inactividad', label: 'Inactividad', sort_order: 90, is_default: false, is_terminal: true },
 ];
 
-/** Slugs viejos de Educación: el contacto pasa al estado nuevo y el viejo queda inactivo. */
+/** Slugs viejos de Educación: el ciclo pasa al estado nuevo y el viejo queda inactivo. */
 export const EDUCATION_LEGACY_STATUS_SLUGS: Record<string, string> = {
   nuevo: 'por_contactar',
-  contactado: 'esperando_respuesta',
-  evaluando: 'en_conversacion',
-  calificado: 'en_conversacion',
-  promesa: 'promesa_de_pago',
+  esperando_respuesta: 'contactado',
+  en_conversacion: 'evaluando',
+  calificado: 'evaluando',
+  promesa_de_pago: 'promesa_de_compra',
+  promesa: 'promesa_de_compra',
   convertido: 'venta_exitosa',
   no_contesta: 'sin_respuesta',
   perdido: 'inactividad',

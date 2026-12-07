@@ -1652,8 +1652,9 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
 
   const detailCycleId = detail?.contact?.lead_cycle_id ?? null
   const detailSaleSlug = detail?.contact?.lead_status?.slug ?? ''
-  const detailIsSaleStatus =
-    detailSaleSlug === 'venta_exitosa' || detailSaleSlug === 'convertido'
+  // Desde Promesa de compra se asocia el pago; un cierre de venta sin pago vinculado también lo ofrece.
+  const detailIsSaleStatus = ['promesa_de_compra', 'pago_reportado', 'venta_exitosa', 'convertido']
+    .includes(detailSaleSlug)
   const detailNeedsAssociatePayment = Boolean(
     canonicalArea(user?.area ?? '') === 'educacion' &&
       user?.canManageLeads &&

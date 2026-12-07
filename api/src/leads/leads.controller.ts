@@ -636,6 +636,7 @@ export class LeadsController {
   ): Promise<ApiResponse<unknown>> {
     assertCanManageLeads(user);
     await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId, body.waContactId);
+    await this.educationWorkflow.assertReadyForPayment(body.waCycleId);
     const data = (await this.maliOnePayments.associate({
       waCycleId: body.waCycleId,
       waContactId: body.waContactId,
@@ -661,6 +662,12 @@ export class LeadsController {
         // El pago ya quedó en ONE; no revertimos.
         closed = null;
       }
+    } else {
+      // Caja aún no confirma: el ciclo abierto queda en Pago reportado.
+      closed = await this.educationWorkflow.markPaymentReported({
+        cycleId: body.waCycleId,
+        actorEmail: user.email,
+      }).catch(() => null);
     }
     return {
       ok: true,

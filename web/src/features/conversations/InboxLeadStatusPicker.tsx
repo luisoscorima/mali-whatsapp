@@ -20,7 +20,7 @@ type InboxLeadStatusPickerProps = {
   busy?: boolean
   /** Educación sin ciclo abierto: mostrar iniciar en lugar de estados. */
   needsStartAttention?: boolean
-  /** Venta exitosa (abierta o histórica cerrada) sin payment_link: asociar pago. */
+  /** Promesa de compra / Pago reportado, o venta cerrada sin payment_link: asociar pago. */
   needsAssociatePayment?: boolean
   /** Si el ciclo está cerrado, etiqueta del último estado (p. ej. Venta exitosa). */
   closedStatusLabel?: string | null
@@ -115,7 +115,7 @@ export function InboxLeadStatusPicker({
         >
           <p className="muted text-sm">
             {onCloseWithoutPayment
-              ? 'Venta registrada. Asocia el pago para cerrar el ciclo, o ciérralo sin pago si el cobro no aplica aquí.'
+              ? 'Asocia el pago: si Caja ya lo confirmó, el ciclo cierra como Venta exitosa; si no, queda en Pago reportado. Ciérralo sin pago si el cobro no aplica aquí.'
               : 'Venta cerrada sin pago vinculado. Asocia el cobro para registrar el vínculo.'}
           </p>
           <button

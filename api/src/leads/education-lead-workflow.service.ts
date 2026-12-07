@@ -49,7 +49,8 @@ import {
 import { ensureEducationSlaAlertsSince } from './education-sla-config.loader';
 import {
   isCloseWithoutPaymentReason,
-  isSaleClosingStatusSlug,
+  isPaymentReportedStatusSlug,
+  isSaleStatusSlug,
   missingFieldsForVentaExitosa,
   statusClosesEducationCycle,
   type CloseWithoutPaymentReason,
@@ -816,36 +817,15 @@ export class EducationLeadWorkflowService {
       const previousAssigneeId = cycle.assigned_user_id;
       const previousStatusId = cycle.lead_status_id;
       const now = new Date();
-      // Venta exitosa / convertido: estado terminal comercial, pero el ciclo sigue
-      // abierto hasta asociar pago (o “cerrar sin pago”).
-      const closing = nextStatus
-        ? statusClosesEducationCycle(nextStatus.slug) ||
-          (Boolean(nextStatus.is_terminal) &&
-            !isSaleClosingStatusSlug(nextStatus.slug))
-        : false;
-      if (isSaleClosingStatusSlug(nextStatus?.slug)) {
-        const fresh = await tx.contacts.findFirst({
-          where: { id: contactId },
-          select: {
-            name: true, last_name: true, phone: true, whatsapp_user_id: true,
-            email: true, dni: true,
-          },
-        });
-        const missing = missingFieldsForVentaExitosa(fresh ?? {}, {
-          program_id: cycle.program_id,
-          area: cycle.area,
-        });
-        if (missing.length) {
-          throw new HttpException(
-            {
-              code: 'missing_fields',
-              message: 'Completa los datos del contacto antes de marcar venta exitosa',
-              missing_fields: missing,
-            },
-            HttpStatus.BAD_REQUEST,
-          );
-        }
+      if (isSaleStatusSlug(nextStatus?.slug)) {
+        throw new BadRequestException('Venta exitosa se registra al asociar el pago o al cerrar sin pago');
       }
+      if (isPaymentReportedStatusSlug(nextStatus?.slug)) {
+        throw new BadRequestException('Asocia el código de pago para pasar a Pago reportado');
+      }
+      const closing = nextStatus
+        ? statusClosesEducationCycle(nextStatus.slug) || Boolean(nextStatus.is_terminal)
+        : false;
       let promiseAt: Date | null | undefined;
       if (changes.promise_at !== undefined) {
         if (changes.promise_at === null || changes.promise_at === '') {
@@ -858,8 +838,7 @@ export class EducationLeadWorkflowService {
           promiseAt = parsed;
         }
       }
-      const isPromesaPago = nextStatus?.slug === 'promesa'
-        || nextStatus?.slug === 'promesa_de_pago';
+      const isPromesaPago = nextStatus?.slug === 'promesa_de_compra';
       if (isPromesaPago && promiseAt === undefined && !cycle.promise_at) {
         throw new BadRequestException('Promesa requiere fecha (promise_at)');
       }
@@ -1560,6 +1539,68 @@ export class EducationLeadWorkflowService {
     });
   }
 
+  /** Asociar el pago de un ciclo abierto exige la ficha completa (facturación). */
+  async assertReadyForPayment(cycleId: number): Promise<void> {
+    const cycle = await this.prisma.education_lead_cycles.findUnique({
+      where: { id: cycleId },
+      select: {
+        closed_at: true, program_id: true, area: true,
+        contact: { select: { name: true, last_name: true, phone: true, whatsapp_user_id: true, email: true, dni: true } },
+      },
+    });
+    if (!cycle || cycle.closed_at) return;
+    const missing = missingFieldsForVentaExitosa(cycle.contact, cycle);
+    if (missing.length) {
+      throw new HttpException(
+        {
+          code: 'missing_fields',
+          message: 'Completa los datos del contacto antes de asociar el pago',
+          missing_fields: missing,
+        },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+  }
+
+  /** Comprobante asociado que Caja aún no confirma: el ciclo abierto pasa a Pago reportado. */
+  async markPaymentReported(input: { cycleId: number; actorEmail?: string }) {
+    return this.prisma.$transaction(async (tx) => {
+      const cycle = await tx.education_lead_cycles.findUnique({
+        where: { id: input.cycleId },
+        select: { id: true, closed_at: true, area: true, contact_id: true, lead_status_id: true },
+      });
+      if (!cycle || cycle.closed_at) return null;
+      const status = await tx.lead_status_definitions.findUnique({
+        where: { area_slug: { area: cycle.area, slug: 'pago_reportado' } },
+        select: { id: true },
+      });
+      if (!status || status.id === cycle.lead_status_id) return null;
+      const updated = await tx.education_lead_cycles.update({
+        where: { id: cycle.id },
+        data: { lead_status_id: status.id, updated_at: new Date() },
+      });
+      await tx.audit_logs.create({ data: {
+        event_type: 'education.lead.management',
+        message: `Pago reportado en el ciclo ${cycle.id}`,
+        actor_email: input.actorEmail ?? 'system@mali',
+        area: cycle.area,
+        meta: {
+          contact_id: cycle.contact_id, cycle_id: cycle.id, management_area: cycle.area,
+          from_lead_status_id: cycle.lead_status_id, to_lead_status_id: status.id,
+        },
+      } });
+      return updated;
+    });
+  }
+
+  private async saleStatusId(tx: Prisma.TransactionClient, area: string) {
+    const status = await tx.lead_status_definitions.findUnique({
+      where: { area_slug: { area, slug: 'venta_exitosa' } },
+      select: { id: true },
+    });
+    return status?.id ?? null;
+  }
+
   /**
    * Cierra el ciclo tras asociar el primer pago Treasury (Option A).
    * Idempotente si ya está cerrado.
@@ -1591,6 +1632,7 @@ export class EducationLeadWorkflowService {
         data: {
           closed_at: now,
           close_reason: 'paid',
+          lead_status_id: (await this.saleStatusId(tx, cycle.area)) ?? cycle.lead_status_id,
           updated_at: now,
         },
       });
@@ -1640,9 +1682,9 @@ export class EducationLeadWorkflowService {
     if (cycle.closed_at) {
       throw new BadRequestException('El ciclo ya está cerrado');
     }
-    if (!isSaleClosingStatusSlug(cycle.lead_status?.slug)) {
+    if (!isPaymentReportedStatusSlug(cycle.lead_status?.slug) && cycle.lead_status?.slug !== 'promesa_de_compra') {
       throw new BadRequestException(
-        'Solo se puede cerrar sin pago tras marcar venta exitosa',
+        'Solo se puede cerrar sin pago desde Promesa de compra o Pago reportado',
       );
     }
     const now = new Date();
@@ -1653,6 +1695,7 @@ export class EducationLeadWorkflowService {
         data: {
           closed_at: now,
           close_reason: 'sold',
+          lead_status_id: (await this.saleStatusId(tx, cycle.area)) ?? cycle.lead_status_id,
           updated_at: now,
         },
       });

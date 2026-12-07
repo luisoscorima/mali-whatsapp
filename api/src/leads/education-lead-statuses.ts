@@ -9,7 +9,7 @@ export function isEducationLeadArea(area: string): boolean {
   return (EDUCATION_LEAD_AREAS as readonly string[]).includes(area);
 }
 
-/** Deja el catálogo de Educación en las ocho etiquetas y mueve los estados viejos. */
+/** Deja el catálogo de Educación en las diez etapas y mueve los estados viejos. */
 export async function syncEducationLeadStatuses(
   prisma: PrismaService,
   area: string,

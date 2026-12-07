@@ -67,7 +67,8 @@ import {
 } from './leads-export.util';
 import { syncEducationLeadStatuses, isEducationLeadArea } from './education-lead-statuses';
 import {
-  isSaleClosingStatusSlug,
+  isPaymentReportedStatusSlug,
+  isSaleStatusSlug,
   missingFieldsForVentaExitosa,
   statusClosesEducationCycle,
 } from './education-lead-sale-ready.util';
@@ -1627,7 +1628,15 @@ export class LeadsService implements OnModuleInit {
       }
     }
 
-    if (isSaleClosingStatusSlug(status.slug)) {
+    const educationArea = isEducationAttentionArea(areaNorm);
+    if (isSaleStatusSlug(status.slug) && educationArea) {
+      throw new BadRequestException('Venta exitosa se registra al asociar el pago o al cerrar sin pago');
+    }
+    if (isPaymentReportedStatusSlug(status.slug) && educationArea) {
+      throw new BadRequestException('Asocia el código de pago para pasar a Pago reportado');
+    }
+    // Otras áreas conservan la validación de ficha en su «Convertido».
+    if (isSaleStatusSlug(status.slug) && !educationArea) {
       const missing = missingFieldsForVentaExitosa(contact, {
         program_id: resolvedCycle?.program_id ?? programId ?? null,
         area: resolvedCycle?.area ?? areaNorm,
@@ -1637,7 +1646,7 @@ export class LeadsService implements OnModuleInit {
           {
             code: 'missing_fields',
             message:
-              'Completa los datos del contacto antes de marcar venta exitosa',
+              'Completa los datos del contacto antes de marcar convertido',
             missing_fields: missing,
           },
           HttpStatus.BAD_REQUEST,
@@ -1653,10 +1662,10 @@ export class LeadsService implements OnModuleInit {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${contact.person_id}::integer, ${programId ?? opts?.leadId ?? 0}::integer)`;
       if (resolvedCycle) {
         const now = new Date();
-        // Venta exitosa NO cierra: el ciclo sigue abierto hasta pago o “cerrar sin pago”.
+        // Pago reportado NO cierra: el ciclo sigue abierto hasta pago o “cerrar sin pago”.
         const closing =
           statusClosesEducationCycle(status.slug) ||
-          (Boolean(status.is_terminal) && !isSaleClosingStatusSlug(status.slug));
+          (Boolean(status.is_terminal) && !isPaymentReportedStatusSlug(status.slug));
         await tx.education_lead_cycles.update({
           where: { id: resolvedCycle.id },
           data: {

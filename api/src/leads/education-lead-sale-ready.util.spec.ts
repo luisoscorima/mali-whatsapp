@@ -1,5 +1,6 @@
 import {
-  isSaleClosingStatusSlug,
+  isPaymentReportedStatusSlug,
+  isSaleStatusSlug,
   missingFieldsForVentaExitosa,
   statusClosesEducationCycle,
 } from './education-lead-sale-ready.util';
@@ -14,21 +15,22 @@ describe('education-lead-sale-ready', () => {
     whatsapp_user_id: null as string | null,
   };
 
-  it('detecta venta_exitosa y convertido', () => {
-    expect(isSaleClosingStatusSlug('venta_exitosa')).toBe(true);
-    expect(isSaleClosingStatusSlug('convertido')).toBe(true);
-    expect(isSaleClosingStatusSlug('promesa')).toBe(false);
+  it('distingue pago reportado de venta exitosa', () => {
+    expect(isPaymentReportedStatusSlug('pago_reportado')).toBe(true);
+    expect(isPaymentReportedStatusSlug('venta_exitosa')).toBe(false);
+    expect(isSaleStatusSlug('venta_exitosa')).toBe(true);
+    expect(isSaleStatusSlug('convertido')).toBe(true);
+    expect(isSaleStatusSlug('promesa_de_compra')).toBe(false);
   });
 
-  it('venta no cierra ciclo; perdido sí', () => {
-    expect(statusClosesEducationCycle('venta_exitosa')).toBe(false);
-    expect(statusClosesEducationCycle('convertido')).toBe(false);
+  it('pago reportado no cierra ciclo; perdido sí', () => {
+    expect(statusClosesEducationCycle('pago_reportado')).toBe(false);
     expect(statusClosesEducationCycle('perdido')).toBe(true);
     expect(statusClosesEducationCycle('no_interesado')).toBe(true);
     expect(statusClosesEducationCycle('sin_respuesta')).toBe(true);
     expect(statusClosesEducationCycle('inactividad')).toBe(true);
-    expect(statusClosesEducationCycle('promesa')).toBe(false);
-    expect(statusClosesEducationCycle('promesa_de_pago')).toBe(false);
+    expect(statusClosesEducationCycle('promesa_de_compra')).toBe(false);
+    expect(statusClosesEducationCycle('interesado')).toBe(false);
   });
 
   it('pasa con ficha completa y categoría', () => {

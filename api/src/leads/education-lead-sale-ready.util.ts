@@ -69,18 +69,27 @@ export function missingFieldsForVentaExitosa(
   return missing;
 }
 
-export function isSaleClosingStatusSlug(slug?: string | null): boolean {
+/**
+ * Pago reportado: el asesor concreta la venta (pide ficha completa) y el ciclo sigue
+ * abierto hasta asociar el pago o cerrar sin pago, que lo pasan a Venta exitosa.
+ */
+export function isPaymentReportedStatusSlug(slug?: string | null): boolean {
+  return slug?.trim().toLowerCase().replace(/[\s-]+/g, '_') === 'pago_reportado';
+}
+
+/** Venta exitosa la pone el cierre por pago (Caja), no el asesor. */
+export function isSaleStatusSlug(slug?: string | null): boolean {
   const status = slug?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '';
   return status === 'venta_exitosa' || status === 'convertido';
 }
 
 /**
  * ¿Este cambio de estado cierra el ciclo YA?
- * Venta exitosa / convertido NO en WA (Option A: cierra al confirmar pago/Caja).
+ * Pago reportado NO (Option A: cierra al confirmar pago/Caja).
  * no_interesado / sin_respuesta / inactividad / perdido / vencido SÍ.
  */
 export function statusClosesEducationCycle(slug?: string | null): boolean {
-  if (isSaleClosingStatusSlug(slug)) return false;
+  if (isPaymentReportedStatusSlug(slug)) return false;
   const status = slug?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? '';
   return (
     status === 'perdido' ||
