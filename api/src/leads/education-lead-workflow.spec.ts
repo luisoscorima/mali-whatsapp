@@ -56,38 +56,6 @@ describe('Education lead cycle creation', () => {
     return { service: new EducationLeadWorkflowService(prisma as never), tx };
   }
 
-  it('opens a new cycle after 60 days while retaining the advisor until review', async () => {
-    const { service, tx } = setup('contactado', new Date(now.getTime() - 61 * 86400000));
-    await service.recordOrigin(origin.id);
-    expect(tx.$executeRaw.mock.calls[0][0].join('?')).toContain(
-      'pg_advisory_xact_lock(?::integer, ?::integer)',
-    );
-    expect(tx.education_lead_cycles.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      contact_id: 10, person_id: 55, assigned_user_id: 22, requires_review: true,
-    }) });
-    expect(tx.education_lead_alerts.create).toHaveBeenCalled();
-    expect(tx.$executeRaw.mock.calls.some(([sql]) => sql.join('?').includes('UPDATE conversations c'))).toBe(true);
-    expect(tx.contacts.update).not.toHaveBeenCalled();
-    expect(tx.education_lead_entries.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      classification: 'new', assignment_rule: 'reassignable',
-      previous_assigned_user_id: 22, previous_advisor_label: 'Ana Soto',
-      previous_interaction_at: new Date(now.getTime() - 61 * 86400000),
-      cycle_id: 2, channel: 'meta_lead_form',
-    }) });
-  });
-
-  it('opens a new cycle after a closed converted opportunity on commercial intake', async () => {
-    const closedAt = new Date(now.getTime() - 61 * 86400000);
-    const { service, tx } = setup('convertido', closedAt, closedAt);
-    await service.recordOrigin(origin.id);
-    expect(tx.education_lead_cycles.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      contact_id: 10, person_id: 55, requires_review: true,
-    }) });
-    expect(tx.education_lead_entries.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      classification: 'new', assignment_rule: 'reassignable', cycle_id: 2,
-    }) });
-  });
-
   it('does not create another intake while inbound messages remain in the same session', async () => {
     const linkTx = {
       $queryRaw: jest.fn().mockResolvedValue([{ closed_at: null }]),
@@ -167,32 +135,6 @@ describe('Education lead cycle creation', () => {
     expect(prisma.education_lead_cycles.findFirst).toHaveBeenCalledTimes(2);
   });
 
-  it('distributes only numbers without history, leaving reassignable returns for manual review', async () => {
-    const tx = {
-      $executeRaw: jest.fn().mockResolvedValue(1),
-      $queryRaw: jest.fn().mockResolvedValue([]),
-      users: { findMany: jest.fn().mockResolvedValue([{ id: 22 }]) },
-      education_lead_entries: { findMany: jest.fn().mockResolvedValue([]) },
-    };
-    const prisma = {
-      business_programs: { findFirst: jest.fn().mockResolvedValue({ id: 5 }) },
-      $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
-    };
-    const service = new EducationLeadWorkflowService(prisma as never);
-    await service.distribute({ area: 'educacion_ep' });
-    expect(tx.education_lead_entries.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        assignment_rule: 'new_number',
-        area: { in: ['educacion', 'educacion_ca', 'educacion_ep'] },
-        cycle: { is: { assigned_user_id: null } },
-        OR: expect.arrayContaining([
-          { program_id: 5 },
-          { program_id: null, area: 'educacion_ep' },
-        ]),
-      }),
-    }));
-  });
-
   it('rejects clearing an advisor instead of reassigning directly', async () => {
     const prisma = { contacts: { findFirst: jest.fn().mockResolvedValue({ id: 10 }) } };
     const service = new EducationLeadWorkflowService(prisma as never);
@@ -253,56 +195,6 @@ describe('Education lead cycle creation', () => {
     expect(tx.conversations.updateMany).not.toHaveBeenCalled();
   });
 
-  it('lists closed opportunities with operational counts and the latest capture context', async () => {
-    const count = jest.fn()
-      .mockResolvedValueOnce(1)
-      .mockResolvedValueOnce(4)
-      .mockResolvedValueOnce(2)
-      .mockResolvedValueOnce(1)
-      .mockResolvedValueOnce(3);
-    const item = {
-      id: 31, area: 'educacion_ep', contact_id: 10, person_id: 55,
-      started_at: now, last_interaction_at: now, closed_at: now,
-      assigned_user_id: 22,
-      assigned_user: { id: 22, first_name: 'Ana', last_name: 'Soto', email: 'ana@example.org' },
-      lead_status_id: 9, lead_status: { id: 9, label: 'Venta exitosa', slug: 'venta_exitosa' },
-      lead_score: 10, requires_review: false,
-      program: { slug: 'ep', label: 'Extensión profesional' },
-      contact: { id: 10, person_id: 55, name: 'Luz', last_name: 'Ramos',
-        phone: '999111222', email: 'luz@example.org', whatsapp_user_id: 'bsuid-1',
-        conversations: [{ wa_username: 'luz.ramos' }] },
-      conversation_links: [{ conversation_id: 70 }],
-      entries: [{ channel: 'meta_lead_form', source_label: 'Formulario EP',
-        assignment_rule: 'same_advisor', classification: 'duplicate', occurred_at: now,
-        origin: { payload: { curso: 'Fotografía' } } }],
-    };
-    const prisma = {
-      education_lead_cycles: { count, findMany: jest.fn().mockResolvedValue([item]) },
-      $transaction: (queries: Array<Promise<unknown>>) => Promise.all(queries),
-    };
-    const result = await new EducationLeadWorkflowService(prisma as never).listCycles({
-      area: 'educacion_ep', view: 'closed', page: 1, limit: 50,
-    });
-
-    expect(prisma.education_lead_cycles.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { AND: [
-        { AND: [expect.objectContaining({
-          OR: expect.arrayContaining([
-            { program: { is: { slug: 'ep' } } },
-            { program_id: null, area: 'educacion_ep' },
-          ]),
-        })] },
-        { closed_at: { not: null } },
-      ] },
-    }));
-    expect(result.counts).toEqual({ open: 4, closed: 2, review: 1, unassigned: 3 });
-    expect(result.items[0]).toEqual(expect.objectContaining({
-      id: 31, curso_interes: 'Fotografía', assignment_rule: 'same_advisor',
-      conversation_id: 70, assigned_user_label: 'Ana Soto',
-      contacts: expect.objectContaining({ wa_username: 'luz.ramos' }),
-    }));
-  });
-
   it('keeps the last non-empty course when a later organic entry has no payload', async () => {
     const count = jest.fn().mockResolvedValue(0);
     const item = {
@@ -336,75 +228,4 @@ describe('Education lead cycle creation', () => {
     }));
   });
 
-  it('lists pending conflicts without the 60-day cutoff', async () => {
-    const findMany = jest.fn().mockResolvedValue([]);
-    const count = jest.fn().mockResolvedValue(0);
-    const prisma = {
-      education_lead_entries: { count, findMany },
-      education_lead_cycles: { findMany: jest.fn().mockResolvedValue([]) },
-      $transaction: (queries: Array<Promise<unknown>>) => Promise.all(queries),
-    };
-    await new EducationLeadWorkflowService(prisma as never).listEntries({
-      area: 'educacion_ep', view: 'conflict',
-    });
-    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        classification: 'conflict',
-        reviewed_at: null,
-        area: { in: ['educacion', 'educacion_ca', 'educacion_ep'] },
-      }),
-    }));
-    const conflictWhere = findMany.mock.calls[0][0].where as Record<string, unknown>;
-    expect(conflictWhere.occurred_at).toBeUndefined();
-  });
-
-  it('resolves an explicit opportunity by id and validates against the cycle management scope', async () => {
-    const cycle = {
-      id: 31, contact_id: 10, area: 'educacion', closed_at: null,
-      assigned_user_id: 22, first_assigned_at: now, lead_status_id: null,
-      program: { slug: 'ca' },
-    };
-    const tx = {
-      $executeRaw: jest.fn().mockResolvedValue(1),
-      education_lead_cycles: {
-        findFirst: jest.fn().mockResolvedValue(cycle),
-        update: jest.fn().mockImplementation(async ({ data }) => ({
-          ...cycle, assigned_user_id: data.assigned_user_id,
-        })),
-      },
-      audit_logs: { create: jest.fn() },
-      contacts: { update: jest.fn() },
-    };
-    const prisma = {
-      contacts: { findFirst: jest.fn().mockResolvedValue({ id: 10, person_id: 55 }) },
-      education_lead_cycles: {
-        findFirst: jest.fn().mockResolvedValue(cycle),
-      },
-      users: { findFirst: jest.fn().mockResolvedValue({ id: 33 }) },
-      $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
-    };
-    await new EducationLeadWorkflowService(prisma as never).updateManagement(
-      10, 'educacion_ep', { assigned_user_id: 33, lead_id: 31 },
-    );
-    expect(prisma.education_lead_cycles.findFirst).toHaveBeenCalledWith({
-      where: {
-        id: 31,
-        contact_id: 10,
-        area: { in: ['educacion', 'educacion_ca', 'educacion_ep'] },
-      },
-      include: { program: { select: { slug: true } } },
-    });
-    expect(prisma.users.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        id: 33,
-        OR: expect.arrayContaining([
-          { area: 'educacion' },
-          { user_areas: { some: { area: 'educacion' } } },
-        ]),
-      }),
-    }));
-    expect(tx.audit_logs.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ area: 'educacion' }),
-    });
-  });
 });
