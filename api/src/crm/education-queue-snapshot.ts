@@ -11,6 +11,10 @@ export interface EducationQueueCycleRow {
   advisor_name: string | null;
   name: string | null;
   last_name: string | null;
+  /** Para vincular en ONE el mismo lead que llegó por otro canal (teléfono, @username, correo). */
+  phone: string | null;
+  wa_username: string | null;
+  email: string | null;
   stage_slug: string;
   source_label: string | null;
   channel: string | null;
@@ -34,6 +38,11 @@ export function educationQueueSnapshotQuery(after: number, limit: number) {
       NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS advisor_name,
       t.name,
       t.last_name,
+      t.phone,
+      (SELECT v.wa_username FROM conversations v
+       WHERE v.contact_id = c.contact_id AND v.wa_username IS NOT NULL
+       ORDER BY v.updated_at DESC LIMIT 1) AS wa_username,
+      t.email,
       COALESCE(s.slug, 'por_contactar') AS stage_slug,
       entry.source_label,
       entry.channel,
