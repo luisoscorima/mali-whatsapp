@@ -1593,6 +1593,54 @@ export class EducationLeadWorkflowService {
     });
   }
 
+  /**
+   * Etapa decidida en MALI ONE (árbitro). Igual valor = sin cambio, así no hay eco.
+   * Un ciclo cerrado solo acepta otra etapa de cierre (p. ej. venta confirmada por Caja).
+   */
+  async applyStageFromOne(input: { cycleId: number; stageSlug: string; actorEmail?: string }) {
+    const found = await this.prisma.education_lead_cycles.findUnique({
+      where: { id: input.cycleId }, select: { contact_id: true },
+    });
+    if (!found) throw new NotFoundException('Ciclo no encontrado');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260924::integer, ${found.contact_id}::integer)`;
+      const cycle = await tx.education_lead_cycles.findUniqueOrThrow({
+        where: { id: input.cycleId },
+        select: { id: true, closed_at: true, area: true, contact_id: true, lead_status_id: true },
+      });
+      const status = await tx.lead_status_definitions.findUnique({
+        where: { area_slug: { area: cycle.area, slug: input.stageSlug } },
+        select: { id: true, slug: true, is_terminal: true, active: true },
+      });
+      if (!status?.active) throw new BadRequestException('Etapa no disponible para este ciclo');
+      if (status.id === cycle.lead_status_id) return { changed: false, reason: 'sin_cambio' };
+      const closing = statusClosesEducationCycle(status.slug) || status.is_terminal;
+      if (cycle.closed_at && !closing) return { changed: false, reason: 'ciclo_cerrado' };
+      const now = new Date();
+      const closesNow = closing && !cycle.closed_at;
+      await tx.education_lead_cycles.update({
+        where: { id: cycle.id },
+        data: {
+          lead_status_id: status.id,
+          updated_at: now,
+          ...(closesNow ? { closed_at: now, close_reason: isSaleStatusSlug(status.slug) ? 'sold' : 'lost' } : {}),
+        },
+      });
+      if (closesNow) await endLeadConversationLinks(tx, cycle.id, now);
+      await tx.audit_logs.create({ data: {
+        event_type: 'education.lead.management',
+        message: `Etapa desde MALI ONE en el ciclo ${cycle.id}`,
+        actor_email: input.actorEmail || 'MALI ONE',
+        area: cycle.area,
+        meta: {
+          contact_id: cycle.contact_id, cycle_id: cycle.id, management_area: cycle.area,
+          from_lead_status_id: cycle.lead_status_id, to_lead_status_id: status.id, source: 'mali_one',
+        },
+      } });
+      return { changed: true };
+    });
+  }
+
   private async saleStatusId(tx: Prisma.TransactionClient, area: string) {
     const status = await tx.lead_status_definitions.findUnique({
       where: { area_slug: { area, slug: 'venta_exitosa' } },

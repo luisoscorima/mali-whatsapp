@@ -24,6 +24,7 @@ import { CrmEducationCyclesQueryDto } from './dto/crm-education-cycles-query.dto
 import { CrmEnsureAttributeDefinitionsDto } from './dto/crm-ensure-attribute-definitions.dto';
 import { CrmIngestOriginDto } from './dto/crm-ingest-origin.dto';
 import { CrmPatchContactDto } from './dto/crm-patch-contact.dto';
+import { CrmEducationStageDto } from './dto/crm-education-stage.dto';
 import { CrmSyncContactDto } from './dto/crm-sync-contact.dto';
 import { CrmSendTemplateDto } from './dto/crm-send-template.dto';
 import { LeadsService } from '../leads/leads.service';
@@ -251,6 +252,8 @@ export class CrmController {
       LEFT JOIN lead_status_definitions t ON t.id::text = a.meta->>'to_lead_status_id'
       WHERE a.event_type = 'education.lead.management' AND a.meta->>'cycle_id' = ${String(id)}
         AND (a.meta->>'from_lead_status_id') IS DISTINCT FROM (a.meta->>'to_lead_status_id')
+        -- Los cambios que vienen de MALI ONE ya están en su propio historial.
+        AND (a.meta->>'source') IS DISTINCT FROM 'mali_one'
       ORDER BY a.created_at DESC, a.id DESC`;
     const chats = await this.prisma.$queryRaw<Array<{ id: number; date: Date; count: number }>>`
       SELECT m.conversation_id AS id, MAX(m.created_at) AS date, COUNT(*)::int AS count
@@ -333,6 +336,17 @@ export class CrmController {
     @Body() body: EducationManagementDto,
   ) {
     return { ok: true, data: await this.educationWorkflow.updateManagement(id, area, body) };
+  }
+
+  /** Etapa decidida en MALI ONE (cola de sincronización ONE → WA). */
+  @Patch('education/cycles/:id/stage')
+  async educationCycleStage(@Param('id', ParseIntPipe) id: number, @Body() body: CrmEducationStageDto) {
+    return {
+      ok: true,
+      data: await this.educationWorkflow.applyStageFromOne({
+        cycleId: id, stageSlug: body.stage_slug, actorEmail: body.actor_email,
+      }),
+    };
   }
 
   /** Alta manual ONE (RQ0015): histórico / llamada / orgánico. 409 si ya existe. */
