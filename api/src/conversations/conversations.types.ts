@@ -293,4 +293,11 @@ export type InboxConversationUpdates = {
   reply_blocked_reason: '24h' | 'bot_mode' | null;
   user_service_window_open: boolean;
   user_service_window_ends_at: string | null;
+  /** Solo Educación: ciclo vigente del chat (null si no hay). */
+  lead?: {
+    lead_cycle_id: number;
+    lead_cycle_open: boolean;
+    lead_score: number | null;
+    lead_status: InboxContact['lead_status'];
+  } | null;
 };

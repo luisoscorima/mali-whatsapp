@@ -1,5 +1,7 @@
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react'
+import { useAppUser } from '@/app/appOutletContext'
 import { categoryLabel, useCategoryScope } from '@/shared/area/useCategoryScope'
+import { notify } from '@/shared/notify'
 import { SegmentFilterSelect } from '../segments/SegmentFilterSelect'
 import {
   getApplicableAttributeDefinitions,
@@ -85,6 +87,13 @@ export function ContactForm({
   onLeadStatusChange,
 }: ContactFormProps) {
   const categoryScope = useCategoryScope()
+  const user = useAppUser()
+  // Con segmentos incluidos (ACL), un contacto sin segmento permitido dejaría
+  // de ser visible para el usuario: ahí el segmento sigue siendo obligatorio.
+  const segmentRequired =
+    !user?.isMaster && Boolean(user?.businessAccess?.segmentInclude?.length)
+  const defaultSegment =
+    segmentRequired && segments.length === 1 ? segments[0] : null
   const [name, setName] = useState(initial.name)
   const [lastName, setLastName] = useState(initial.last_name)
   const [phonePrefix, setPhonePrefix] = useState(
@@ -133,7 +142,8 @@ export function ContactForm({
     [segments, showSegmentCategory, categoryScope.options],
   )
 
-  const disabled = segments.length === 0
+  // Sin segmentos en la categoría solo se bloquea a quien los necesita.
+  const disabled = segmentRequired && segments.length === 0
   const phoneLocked = mode === 'edit' && Boolean(initial.phone)
 
   function toggleSegment(slug: string) {
@@ -152,9 +162,13 @@ export function ContactForm({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (selectedSegments.length < 1) {
-      setSegmentsError('Indica al menos un segmento')
-      return
+    let segmentsToSave = selectedSegments
+    if (segmentsToSave.length < 1 && segmentRequired) {
+      if (!defaultSegment) {
+        setSegmentsError('Indica al menos un segmento')
+        return
+      }
+      segmentsToSave = [defaultSegment.slug]
     }
     setSegmentsError('')
     const prefixDigits = digitsOnly(phonePrefix)
@@ -167,6 +181,13 @@ export function ContactForm({
       return
     }
     setPhoneError('')
+    if (selectedSegments.length < 1) {
+      notify.info(
+        defaultSegment
+          ? `Sin segmento elegido: se asigna «${defaultSegment.label}» por defecto.`
+          : 'Se guarda el contacto sin segmento.',
+      )
+    }
     onSubmit({
       name,
       last_name: lastName,
@@ -176,7 +197,7 @@ export function ContactForm({
       whatsapp_user_id: initial.whatsapp_user_id,
       email: normalizeEmailForSubmit(email),
       dni,
-      segments: selectedSegments,
+      segments: segmentsToSave,
       attributes,
     })
   }
@@ -292,7 +313,11 @@ export function ContactForm({
       <fieldset className="space-y-2 text-sm" disabled={disabled}>
         <legend className="font-medium">Segmentos</legend>
         {segments.length === 0 ? (
-          <p className="text-muted">Define segmentos en Segmentos.</p>
+          <p className="text-muted">
+            {segmentRequired
+              ? 'No tienes segmentos permitidos en esta categoría; pide que te asignen uno.'
+              : 'Esta categoría no tiene segmentos.'}
+          </p>
         ) : (
           <SegmentFilterSelect
             variant="form"
@@ -305,7 +330,16 @@ export function ContactForm({
             disabled={disabled}
           />
         )}
-        <p className="text-xs text-muted">Obligatorio: elige uno o varios.</p>
+        <p className="text-xs text-muted">
+          {!segmentRequired
+            ? 'Opcional: elige uno o varios.'
+            : defaultSegment
+              ? `Si no eliges, se asigna «${defaultSegment.label}» por defecto.`
+              : 'Obligatorio: elige uno o varios.'}
+        </p>
+        {!segmentRequired && segments.length > 0 && selectedSegments.length === 0 ? (
+          <p className="text-xs text-amber-700 dark:text-amber-300">Se guardará sin segmento.</p>
+        ) : null}
         {segmentsError ? (
           <p className="text-xs text-bad">{segmentsError}</p>
         ) : null}

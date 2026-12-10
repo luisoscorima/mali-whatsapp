@@ -1011,6 +1011,13 @@ type InboxConversationUpdates = {
   reply_blocked_reason: '24h' | 'bot_mode' | null
   user_service_window_open: boolean
   user_service_window_ends_at: string | null
+  /** Solo Educación: ciclo vigente (la etapa puede cambiar desde ONE o Prospectia). */
+  lead?: {
+    lead_cycle_id: number
+    lead_cycle_open: boolean
+    lead_score: number | null
+    lead_status: { id: number; slug: string; label: string } | null
+  } | null
 }
 
 function normalizeInboxChatParam(
@@ -2314,6 +2321,16 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
             reply_blocked_reason: result.data.reply_blocked_reason,
             user_service_window_open: result.data.user_service_window_open,
             user_service_window_ends_at: result.data.user_service_window_ends_at,
+            contact:
+              prev.contact && result.data.lead !== undefined
+                ? {
+                    ...prev.contact,
+                    lead_cycle_id: result.data.lead?.lead_cycle_id ?? null,
+                    lead_cycle_open: result.data.lead?.lead_cycle_open ?? false,
+                    lead_score: result.data.lead?.lead_score ?? null,
+                    lead_status: result.data.lead?.lead_status ?? null,
+                  }
+                : prev.contact,
           }
         })
 

@@ -324,6 +324,41 @@ export class ConversationsService {
     return out;
   }
 
+  /** Ciclo de Educación que la ficha del chat muestra: el abierto de la línea o, si no hay, el último. */
+  private async loadEducationLeadCycle(personId: number, canonical: string, conversationId: number) {
+    const conversation = await this.prisma.conversations.findFirst({
+      where: { id: conversationId },
+      select: { whatsapp_line: { select: { program_id: true } } },
+    });
+    const programId = conversation?.whatsapp_line?.program_id ?? null;
+    const cycleSelect = {
+      id: true,
+      closed_at: true,
+      lead_score: true,
+      lead_status: { select: { id: true, slug: true, label: true } },
+    } as const;
+    const cycle =
+      (await this.prisma.education_lead_cycles.findFirst({
+        where: exactOpenCycleWhere({ personId, area: canonical, programId }),
+        orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
+        select: cycleSelect,
+      })) ??
+      (await this.prisma.education_lead_cycles.findFirst({
+        where: exactCategoryCycleWhere({ personId, area: canonical, programId }),
+        orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
+        select: cycleSelect,
+      }));
+    if (!cycle) return null;
+    return {
+      lead_cycle_id: cycle.id,
+      lead_cycle_open: cycle.closed_at == null,
+      lead_score: cycle.lead_score,
+      lead_status: cycle.lead_status
+        ? { id: cycle.lead_status.id, slug: cycle.lead_status.slug, label: cycle.lead_status.label }
+        : null,
+    };
+  }
+
   private async loadInboxContactForArea(input: {
     contactId: number;
     area: string;
@@ -386,48 +421,12 @@ export class ConversationsService {
     let leadCycleId: number | null = null;
     let leadCycleOpen = false;
     if (include && isEducationAttentionArea(canonical)) {
-      const conversation = await this.prisma.conversations.findFirst({
-        where: { id: input.conversationId },
-        select: { whatsapp_line: { select: { program_id: true } } },
-      });
-      const programId = conversation?.whatsapp_line?.program_id ?? null;
-      const cycleSelect = {
-        id: true,
-        closed_at: true,
-        lead_score: true,
-        lead_status: { select: { id: true, slug: true, label: true } },
-      } as const;
-      const openCycle = await this.prisma.education_lead_cycles.findFirst({
-        where: exactOpenCycleWhere({
-          personId: Number(row.person_id),
-          area: canonical,
-          programId,
-        }),
-        orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-        select: cycleSelect,
-      });
-      const cycle =
-        openCycle ??
-        (await this.prisma.education_lead_cycles.findFirst({
-          where: exactCategoryCycleWhere({
-            personId: Number(row.person_id),
-            area: canonical,
-            programId,
-          }),
-          orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-          select: cycleSelect,
-        }));
+      const cycle = await this.loadEducationLeadCycle(Number(row.person_id), canonical, input.conversationId);
       if (cycle) {
-        leadCycleId = cycle.id;
-        leadCycleOpen = cycle.closed_at == null;
+        leadCycleId = cycle.lead_cycle_id;
+        leadCycleOpen = cycle.lead_cycle_open;
         leadScore = cycle.lead_score;
-        leadStatus = cycle.lead_status
-          ? {
-              id: cycle.lead_status.id,
-              slug: cycle.lead_status.slug,
-              label: cycle.lead_status.label,
-            }
-          : null;
+        leadStatus = cycle.lead_status;
       }
     } else if (include) {
       leadScore = row.lead_score;
@@ -4509,6 +4508,18 @@ export class ConversationsService {
       ? formatAdvisorLabel(conversation.assigned_user)
       : null;
 
+    // Educación: la etapa vive en el ciclo y puede cambiar desde ONE o Prospectia; viaja con cada actualización.
+    const canonical = canonicalBusinessArea(area);
+    const owner = conversation.contact_id && isEducationAttentionArea(canonical)
+      ? await this.prisma.contacts.findUnique({
+          where: { id: conversation.contact_id },
+          select: { person_id: true, area: true },
+        })
+      : null;
+    const lead = owner?.person_id != null && canonicalBusinessArea(owner.area) === canonical
+      ? await this.loadEducationLeadCycle(Number(owner.person_id), canonical, conversationId)
+      : undefined;
+
     const [messages, events] = await Promise.all([
       this.enrichMessagesSenderFromAudit(
         area,
@@ -4548,6 +4559,7 @@ export class ConversationsService {
       user_service_window_open: windowOpen,
       user_service_window_ends_at:
         userServiceWindowEndsAt(conversation.last_user_message_at)?.toISOString() ?? null,
+      ...(lead !== undefined ? { lead } : {}),
     };
   }
 

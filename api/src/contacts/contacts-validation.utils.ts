@@ -163,6 +163,7 @@ export function validateContactInput(
 export function validateContactIdentityInput(
   body: ContactInputBody,
   segmentSet: Set<string>,
+  opts: { minSegments?: number } = {},
 ):
   | { ok: true; value: Omit<ValidatedContactCore, 'phone'> & { phone: string | null; whatsapp_user_id: string | null } }
   | { ok: false; message: string } {
@@ -177,7 +178,7 @@ export function validateContactIdentityInput(
   const checked = validateContactInput(
     hasPhone ? body : { ...body, phone: '51999999999' },
     segmentSet,
-    { minSegments: 1 },
+    { minSegments: opts.minSegments ?? 1 },
   );
   if (!checked.ok) return checked;
   return {

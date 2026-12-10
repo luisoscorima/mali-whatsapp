@@ -21,6 +21,7 @@ import { currentBusinessAccess, lineAccess } from '../business-model/business-ac
 import {
   contactHasGrantedSegmentSql,
   filterSegmentsByAccess,
+  hasSegmentIncludeAcl,
   segmentDefinitionAccessSql,
 } from '../business-model/segment-access.util';
 import { payloadWithStandardCurso } from '../leads/lead-curso.util';
@@ -1277,19 +1278,37 @@ export class ContactsService {
     if (!visible) throw new NotFoundException('Contacto no encontrado');
   }
 
+  /**
+   * Los segmentos son opcionales, salvo con ACL de segmentos incluidos: un
+   * contacto sin un segmento permitido dejaría de ser visible para quien lo
+   * guarda. En ese caso, si la categoría tiene un único segmento permitido, se
+   * asigna por defecto; con varios, el usuario debe elegir.
+   */
+  private segmentRulesForSave<T extends UpsertContactDto>(
+    dto: T,
+    segmentSet: Set<string>,
+  ): { dto: T; minSegments: number } {
+    if (!hasSegmentIncludeAcl()) return { dto, minSegments: 0 };
+    if (!dto.segments?.length && segmentSet.size === 1) {
+      return { dto: { ...dto, segments: [...segmentSet] }, minSegments: 1 };
+    }
+    return { dto, minSegments: 1 };
+  }
+
   private contactLinkLineWhere(): Prisma.conversationsWhereInput {
     const access = lineAccess();
     return access ? { whatsapp_line_id: { in: access.lineIds } } : {};
   }
 
-  async create(user: AuthUser, dto: UpsertContactDto): Promise<ContactDetail> {
+  async create(user: AuthUser, input: UpsertContactDto): Promise<ContactDetail> {
     const area = educationWriteArea(user.area);
-    const segmentProgramId = await this.programIdFromCategory(area, dto.category);
+    const segmentProgramId = await this.programIdFromCategory(area, input.category);
     const segmentSet = await this.getSegmentSlugSet(
       area,
       segmentAccessContactWhere() ? segmentProgramId : undefined,
     );
-    const validation = validateContactIdentityInput(dto, segmentSet);
+    const { dto, minSegments } = this.segmentRulesForSave(input, segmentSet);
+    const validation = validateContactIdentityInput(dto, segmentSet, { minSegments });
     if (!validation.ok) {
       throw new BadRequestException(validation.message);
     }
@@ -1446,7 +1465,7 @@ export class ContactsService {
   async update(
     user: AuthUser,
     id: number,
-    dto: UpsertContactDto,
+    input: UpsertContactDto,
   ): Promise<ContactDetail> {
     const area = user.area;
     const current = await this.prisma.contacts.findFirst({
@@ -1457,16 +1476,17 @@ export class ContactsService {
     }
     if (
       current.whatsapp_user_id &&
-      dto.whatsapp_user_id != null &&
-      dto.whatsapp_user_id !== current.whatsapp_user_id
+      input.whatsapp_user_id != null &&
+      input.whatsapp_user_id !== current.whatsapp_user_id
     ) {
       throw new BadRequestException('La identidad de WhatsApp no se edita manualmente');
     }
-    const segmentProgramId = await this.programIdFromCategory(area, dto.category);
+    const segmentProgramId = await this.programIdFromCategory(area, input.category);
     const segmentSet = await this.getSegmentSlugSet(
       area,
       segmentAccessContactWhere() ? segmentProgramId : undefined,
     );
+    const { dto, minSegments } = this.segmentRulesForSave(input, segmentSet);
     const validation = validateContactIdentityInput(
       {
         ...dto,
@@ -1474,6 +1494,7 @@ export class ContactsService {
         whatsapp_user_id: dto.whatsapp_user_id ?? current.whatsapp_user_id ?? undefined,
       },
       segmentSet,
+      { minSegments },
     );
     if (!validation.ok) {
       throw new BadRequestException(validation.message);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiClient } from '@/shared/api'
+import { onInboxInvalidated, onInboxPush } from '@/shared/realtime/inboxRealtime'
 import { notify } from '@/shared/notify'
 import { formatSaleMissingFields } from '@/features/leads/saleReadyFields'
 import { ContactForm } from '../contacts/ContactForm'
@@ -319,6 +320,37 @@ export function InboxContactSheet({
     }
     setLocalMissingFields(saleMissingFields)
   }, [open, saleMissingFields])
+
+  // Estado y asesor del ciclo en vivo (cambios desde WA, ONE o Prospectia), sin tocar el formulario.
+  useEffect(() => {
+    if (!open || mode !== 'edit' || !contactId) return
+    let timer: number | undefined
+    let cancelled = false
+    const refresh = () => {
+      timer ??= window.setTimeout(async () => {
+        timer = undefined
+        const qs = new URLSearchParams({ contact_id: String(contactId) })
+        if (conversationId) qs.set('conversation_id', String(conversationId))
+        const result = await apiClient.get<{
+          id: number
+          assigned_user_label: string | null
+          lead_status: { id: number; slug?: string; label: string } | null
+          closed_at: string | null
+        } | null>(`/api/leads/attention/current?${qs}`)
+        if (!cancelled && result.ok) setOpenLead(result.data ?? null)
+      }, 300)
+    }
+    const offPush = onInboxPush((push) => {
+      if (push.conversation_id === conversationId) refresh()
+    })
+    const offInvalidated = onInboxInvalidated(refresh)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      offPush()
+      offInvalidated()
+    }
+  }, [open, mode, contactId, conversationId])
 
   async function onLeadStatusChange(statusId: number) {
     if (!contactId || !contact) return
