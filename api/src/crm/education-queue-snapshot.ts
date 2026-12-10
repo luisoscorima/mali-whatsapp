@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { cycleConversationSql } from '../leads/education-lead-lifecycle.util';
 
 export const EDUCATION_QUEUE_PAGE_SIZE = 2500;
 
@@ -30,9 +31,13 @@ export interface EducationQueueCycleRow {
 export function educationQueueSnapshotQuery(after: number, limit: number) {
   return Prisma.sql`
     SELECT c.id, c.contact_id,
-      (SELECT link.conversation_id FROM education_lead_conversation_links link
-       WHERE link.cycle_id = c.id AND link.unlinked_at IS NULL
-       ORDER BY link.linked_at DESC, link.id DESC LIMIT 1) AS conversation_id,
+      COALESCE(
+        (SELECT link.conversation_id FROM education_lead_conversation_links link
+         WHERE link.cycle_id = c.id AND link.unlinked_at IS NULL
+         ORDER BY link.linked_at DESC, link.id DESC LIMIT 1),
+        (SELECT v.id FROM conversations v WHERE ${cycleConversationSql('c', 'v')}
+         ORDER BY v.last_message_at DESC, v.id DESC LIMIT 1)
+      ) AS conversation_id,
       COALESCE(p.slug, CASE c.area WHEN 'educacion_ca' THEN 'ca' WHEN 'educacion_ep' THEN 'ep' ELSE 'general' END) AS category,
       u.email AS advisor_email,
       NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS advisor_name,

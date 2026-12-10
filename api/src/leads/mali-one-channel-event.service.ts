@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Client } from 'pg';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -13,7 +14,10 @@ export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy
 
   private timer?: ReturnType<typeof setInterval>;
   private draining = false;
+  /** Llegó un aviso mientras se enviaba: se vuelve a vaciar al terminar. */
+  private again = false;
   private stopped = false;
+  private listener?: Client;
 
   constructor(
     private readonly config: AppConfigService,
@@ -21,20 +25,52 @@ export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy
   ) {}
 
   onModuleInit(): void {
+    // Envío inmediato por aviso de Postgres; la vuelta cada 30 s es solo el respaldo si el aviso se pierde.
     this.timer = setInterval(() => { void this.drain(); }, 30_000);
     this.timer.unref();
+    void this.listen();
     void this.drain();
   }
 
   onModuleDestroy(): void {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
+    void this.listener?.end().catch(() => undefined);
+  }
+
+  /** LISTEN commercial_channel_outbox: el trigger avisa al confirmar cada evento nuevo. */
+  private async listen(): Promise<void> {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString || this.stopped || !this.configured()) return;
+    const client = new Client({ connectionString });
+    let retried = false;
+    const retry = () => {
+      if (retried || this.stopped) return;
+      retried = true;
+      client.removeAllListeners();
+      void client.end().catch(() => undefined);
+      setTimeout(() => { void this.listen(); }, 5_000).unref();
+    };
+    client.on('notification', () => { void this.drain(); });
+    client.on('error', retry);
+    client.on('end', retry);
+    try {
+      await client.connect();
+      await client.query('LISTEN commercial_channel_outbox');
+      this.listener = client;
+    } catch (err) {
+      this.logger.warn(`Aviso del outbox no conectó: ${err instanceof Error ? err.message : err}`);
+      retry();
+    }
   }
 
   /** At-least-once delivery. ONE deduplicates event_id; no history is deleted. */
   async drain(): Promise<void> {
-    if (this.draining || this.stopped || !this.configured()) return;
+    if (this.stopped || !this.configured()) return;
+    if (this.draining) { this.again = true; return; }
     this.draining = true;
+    this.again = false;
+    let failed = false;
     try {
       const rows = await this.prisma.commercial_channel_outbox.findMany({
         where: { delivered_at: null },
@@ -58,12 +94,16 @@ export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy
           },
         });
         // Back off an unavailable ONE until the next poll.
-        if (!result?.ok) break;
+        if (!result?.ok) { failed = true; break; }
       }
+      // Tanda llena: puede haber más esperando.
+      if (rows.length === 25) this.again = true;
     } catch (err) {
       this.logger.warn(`Shadow outbox: ${err instanceof Error ? err.message : err}`);
     } finally {
       this.draining = false;
+      // Si ONE no respondió, se espera a la siguiente vuelta en vez de reintentar en bucle.
+      if (this.again && !failed && !this.stopped) void this.drain();
     }
   }
 

@@ -24,7 +24,7 @@ import { CrmEducationCyclesQueryDto } from './dto/crm-education-cycles-query.dto
 import { CrmEnsureAttributeDefinitionsDto } from './dto/crm-ensure-attribute-definitions.dto';
 import { CrmIngestOriginDto } from './dto/crm-ingest-origin.dto';
 import { CrmPatchContactDto } from './dto/crm-patch-contact.dto';
-import { CrmEducationStageDto } from './dto/crm-education-stage.dto';
+import { CrmEducationAssigneeDto, CrmEducationCycleIdsDto, CrmEducationStageDto } from './dto/crm-education-stage.dto';
 import { CrmSyncContactDto } from './dto/crm-sync-contact.dto';
 import { CrmSendTemplateDto } from './dto/crm-send-template.dto';
 import { LeadsService } from '../leads/leads.service';
@@ -36,6 +36,7 @@ import type { LeadChannel } from '../leads/leads.types';
 import { BadRequestException } from '@nestjs/common';
 import { LEAD_CHANNELS, MANUAL_LEAD_SOURCE_KEYS } from '../leads/leads.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { cycleConversationSql } from '../leads/education-lead-lifecycle.util';
 import { fetchEducationSlaReport } from '../reports/education-sla-report.util';
 import {
   EDUCATION_QUEUE_PAGE_SIZE,
@@ -241,27 +242,40 @@ export class CrmController {
     return { ok: true, data: { items, next: hasMore ? items.at(-1)?.id ?? null : null } };
   }
 
-  /** SLA primera respuesta (promedio / % / por asesor) para vitrina MALI ONE. */
+  /** Historial de la persona del ciclo (todos sus ciclos y chats de la misma área de negocio) para MALI ONE. */
   @Get('education/cycles/:id/history')
   async educationCycleHistory(@Param('id', ParseIntPipe) id: number) {
     const stages = await this.prisma.$queryRaw<Array<{ id: string; date: Date; previous: string; next: string; actor: string; note: string | null }>>`
       SELECT a.id::text, a.created_at AS date, COALESCE(f.slug, 'por_contactar') AS previous,
         COALESCE(t.slug, 'por_contactar') AS next, COALESCE(a.actor_email, 'mali-whatsapp') AS actor, a.meta->>'note' AS note
       FROM audit_logs a
-      LEFT JOIN lead_status_definitions f ON f.id::text = a.meta->>'from_lead_status_id'
-      LEFT JOIN lead_status_definitions t ON t.id::text = a.meta->>'to_lead_status_id'
-      WHERE a.event_type = 'education.lead.management' AND a.meta->>'cycle_id' = ${String(id)}
-        AND (a.meta->>'from_lead_status_id') IS DISTINCT FROM (a.meta->>'to_lead_status_id')
+      -- El cambio desde el chat (contact.lead_status) guarda from_status_id/to_status_id.
+      LEFT JOIN lead_status_definitions f ON f.id::text = COALESCE(a.meta->>'from_lead_status_id', a.meta->>'from_status_id')
+      LEFT JOIN lead_status_definitions t ON t.id::text = COALESCE(a.meta->>'to_lead_status_id', a.meta->>'to_status_id')
+      WHERE a.event_type IN ('education.lead.management', 'contact.lead_status')
+        AND a.meta->>'cycle_id' IN (SELECT o.id::text FROM education_lead_cycles c
+          JOIN education_lead_cycles o ON o.person_id = c.person_id WHERE c.id = ${id})
+        AND COALESCE(a.meta->>'from_lead_status_id', a.meta->>'from_status_id')
+          IS DISTINCT FROM COALESCE(a.meta->>'to_lead_status_id', a.meta->>'to_status_id')
         -- Los cambios que vienen de MALI ONE ya están en su propio historial.
         AND (a.meta->>'source') IS DISTINCT FROM 'mali_one'
       ORDER BY a.created_at DESC, a.id DESC`;
+    // Todos los chats de la persona en el área, con todos sus mensajes (también los de fuera del ciclo).
     const chats = await this.prisma.$queryRaw<Array<{ id: number; date: Date; count: number }>>`
-      SELECT m.conversation_id AS id, MAX(m.created_at) AS date, COUNT(*)::int AS count
-      FROM chat_messages m WHERE EXISTS (
-        SELECT 1 FROM education_lead_conversation_links l WHERE l.cycle_id = ${id}
-        AND l.conversation_id = m.conversation_id AND m.created_at >= l.linked_at
-        AND (l.unlinked_at IS NULL OR m.created_at <= l.unlinked_at)
-      ) GROUP BY m.conversation_id ORDER BY date DESC`;
+      WITH convs AS (
+        SELECT l.conversation_id AS id FROM education_lead_cycles c
+        JOIN education_lead_cycles o ON o.person_id = c.person_id
+        JOIN education_lead_conversation_links l ON l.cycle_id = o.id WHERE c.id = ${id}
+        UNION
+        SELECT v.id FROM education_lead_cycles c
+        JOIN contacts ct ON ct.person_id = c.person_id
+        JOIN conversations v ON v.contact_id = ct.id AND v.business_area_id = c.business_area_id
+        WHERE c.id = ${id}
+      )
+      SELECT v.id, COALESCE(MAX(m.created_at), v.last_message_at) AS date, COUNT(m.id)::int AS count
+      FROM convs JOIN conversations v ON v.id = convs.id
+      LEFT JOIN chat_messages m ON m.conversation_id = v.id
+      GROUP BY v.id, v.last_message_at ORDER BY date DESC`;
     return {
       ok: true,
       data: {
@@ -347,6 +361,35 @@ export class CrmController {
         cycleId: id, stageSlug: body.stage_slug, actorEmail: body.actor_email,
       }),
     };
+  }
+
+  /** Asesor decidido en MALI ONE (cola de sincronización ONE → WA). */
+  @Patch('education/cycles/:id/assignee')
+  async educationCycleAssignee(@Param('id', ParseIntPipe) id: number, @Body() body: CrmEducationAssigneeDto) {
+    return {
+      ok: true,
+      data: await this.educationWorkflow.applyAssigneeFromOne({
+        cycleId: id, advisorEmail: body.advisor_email, actorEmail: body.actor_email,
+      }),
+    };
+  }
+
+  /**
+   * Último mensaje escrito por un asesor en los chats de cada ciclo (conciliación de asesores en ONE).
+   * Sale de conversation.reply, el mismo registro que WA usa para saber quién respondió.
+   */
+  @Post('education/cycles/last-replies')
+  async educationCycleLastReplies(@Body() body: CrmEducationCycleIdsDto) {
+    const rows = await this.prisma.$queryRaw<Array<{ cycle_id: number; email: string; at: Date }>>`
+      SELECT DISTINCT ON (c.id) c.id AS cycle_id, lower(a.actor_email) AS email, a.created_at AS at
+      FROM education_lead_cycles c
+      JOIN conversations v ON ${cycleConversationSql('c', 'v')}
+      JOIN audit_logs a ON a.event_type = 'conversation.reply'
+        AND a.meta->>'conversation_id' = v.id::text AND a.actor_email LIKE '%@%'
+        AND a.created_at >= c.started_at
+      WHERE c.id = ANY(${body.ids}::int[])
+      ORDER BY c.id, a.created_at DESC`;
+    return { ok: true, data: rows.map(row => ({ ...row, at: row.at.toISOString() })) };
   }
 
   /** Alta manual ONE (RQ0015): histórico / llamada / orgánico. 409 si ya existe. */

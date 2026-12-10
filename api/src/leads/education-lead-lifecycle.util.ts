@@ -1,5 +1,18 @@
 import { Prisma } from '@prisma/client';
 
+/**
+ * Conversations of a cycle: same person, business area and line/program (same rule as projectLeadAssignee).
+ * Most cycles have no row in education_lead_conversation_links, so the link table alone misses their chat.
+ */
+export function cycleConversationSql(cycle: 'c' | 'lead', conv: 'v'): Prisma.Sql {
+  return Prisma.raw(`${conv}.business_area_id = ${cycle}.business_area_id
+    AND EXISTS (SELECT 1 FROM contacts ct WHERE ct.id = ${conv}.contact_id AND ct.person_id = ${cycle}.person_id)
+    AND ((${cycle}.program_id IS NULL AND ${conv}.whatsapp_line_id IS NULL)
+      OR EXISTS (SELECT 1 FROM whatsapp_lines line WHERE line.id = ${conv}.whatsapp_line_id
+        AND line.business_area_id = ${cycle}.business_area_id
+        AND line.program_id IS NOT DISTINCT FROM ${cycle}.program_id))`);
+}
+
 /** Project commercial ownership only to this person's chats in the lead category. */
 export async function projectLeadAssignee(
   tx: Prisma.TransactionClient,

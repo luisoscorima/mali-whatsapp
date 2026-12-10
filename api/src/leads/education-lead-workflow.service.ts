@@ -697,7 +697,8 @@ export class EducationLeadWorkflowService {
       }),
     ]);
     return { advisors: users.map((user) => ({
-      id: user.id, label: formatAdvisorLabel(user),
+      // ONE empareja por correo (historial de etapas, asesor de Anura).
+      id: user.id, label: formatAdvisorLabel(user), email: user.email.toLowerCase(),
       areas: user.is_master ? EDUCATION_AREAS : educationAreasOf(user),
     })), statuses };
   }
@@ -1635,6 +1636,51 @@ export class EducationLeadWorkflowService {
         meta: {
           contact_id: cycle.contact_id, cycle_id: cycle.id, management_area: cycle.area,
           from_lead_status_id: cycle.lead_status_id, to_lead_status_id: status.id, source: 'mali_one',
+        },
+      } });
+      return { changed: true };
+    });
+  }
+
+  /**
+   * Asesor decidido en MALI ONE (se empareja por correo). Igual valor = sin cambio, así no hay eco.
+   * Asigna también los chats del ciclo, como una reasignación hecha en WA.
+   */
+  async applyAssigneeFromOne(input: { cycleId: number; advisorEmail: string; actorEmail?: string }) {
+    const found = await this.prisma.education_lead_cycles.findUnique({
+      where: { id: input.cycleId }, select: { contact_id: true, area: true },
+    });
+    if (!found) throw new NotFoundException('Ciclo no encontrado');
+    const advisor = await this.prisma.users.findFirst({
+      where: { AND: [{ email: { equals: input.advisorEmail.trim(), mode: 'insensitive' } }, userWorksArea(found.area)] },
+      select: { id: true },
+    });
+    if (!advisor) return { changed: false, reason: 'asesor_no_existe_en_wa' };
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260924::integer, ${found.contact_id}::integer)`;
+      const cycle = await tx.education_lead_cycles.findUniqueOrThrow({
+        where: { id: input.cycleId },
+        select: { id: true, closed_at: true, area: true, contact_id: true, assigned_user_id: true, first_assigned_at: true },
+      });
+      if (cycle.assigned_user_id === advisor.id) return { changed: false, reason: 'sin_cambio' };
+      if (cycle.closed_at) return { changed: false, reason: 'ciclo_cerrado' };
+      const now = new Date();
+      await tx.education_lead_cycles.update({
+        where: { id: cycle.id },
+        data: {
+          assigned_user_id: advisor.id, requires_review: false,
+          first_assigned_at: cycle.first_assigned_at ?? now, updated_at: now,
+        },
+      });
+      await projectLeadAssignee(tx, cycle.id, advisor.id, now);
+      await tx.audit_logs.create({ data: {
+        event_type: 'education.lead.management',
+        message: `Asesor desde MALI ONE en el ciclo ${cycle.id}`,
+        actor_email: input.actorEmail || 'MALI ONE',
+        area: cycle.area,
+        meta: {
+          contact_id: cycle.contact_id, cycle_id: cycle.id, management_area: cycle.area,
+          from_assigned_user_id: cycle.assigned_user_id, to_assigned_user_id: advisor.id, source: 'mali_one',
         },
       } });
       return { changed: true };
