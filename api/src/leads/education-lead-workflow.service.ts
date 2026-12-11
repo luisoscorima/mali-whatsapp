@@ -13,6 +13,7 @@ import type { AuthUser } from '../auth/auth.types';
 import {
   classifyEducationIntake,
   EDUCATION_LEAD_WINDOW_MS,
+  educationWindowMs,
   isTerminalEducationStatusSlug,
 } from './education-lead-classification.util';
 import {
@@ -347,6 +348,7 @@ export class EducationLeadWorkflowService {
         orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
         include: {
           lead_status: true,
+          program: { select: { slug: true } },
           assigned_user: { select: { first_name: true, last_name: true, email: true } },
         },
       });
@@ -355,6 +357,7 @@ export class EducationLeadWorkflowService {
         previousInteractionAt: previous?.last_interaction_at,
         previousStatusSlug: previous?.lead_status?.slug,
         previousClosedAt: previous?.closed_at,
+        windowMs: educationWindowMs(previous?.program?.slug),
       });
 
       let cycleId = previous?.id ?? null;
@@ -765,6 +768,12 @@ export class EducationLeadWorkflowService {
         select: { id: true, is_terminal: true, slug: true },
       });
       if (!nextStatus) throw new BadRequestException('Estado no disponible para este número');
+      // Pago reportado exige datos del participante y operación asociada; Venta exitosa la fija Caja.
+      if (['pago_reportado', 'venta_exitosa', 'convertido'].includes(nextStatus.slug)) {
+        throw new BadRequestException(nextStatus.slug === 'pago_reportado'
+          ? 'Usa «Reportar pago»: pide los datos del participante y la operación'
+          : 'Venta exitosa la confirma Caja después de Pago reportado');
+      }
     }
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260924::integer, ${contactId}::integer)`;

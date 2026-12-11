@@ -14,6 +14,7 @@ import {
   onInboxRealtimeStatus,
 } from '@/shared/realtime/inboxRealtime'
 import { notify } from '@/shared/notify'
+import { leadStageDot } from '@/shared/leadStageTone'
 import {
   PERMISSION,
   userCanCreateContacts,
@@ -494,7 +495,7 @@ function ProfileBlock({
   const statusBlock = (
     <>
       <span className="inbox-chat-header-context-icon" aria-hidden>
-        ●
+        <span className={`inline-block size-2.5 rounded-full ${leadStageDot(detail.contact?.lead_status?.slug)}`} />
       </span>
       <span className="inbox-chat-header-context-copy">
         <span className="inbox-chat-header-context-label">Estado del lead</span>

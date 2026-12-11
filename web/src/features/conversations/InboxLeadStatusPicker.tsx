@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
 import { notify } from '@/shared/notify'
+import { isManualLeadStage, leadStageDot } from '@/shared/leadStageTone'
 
 export type LeadStatusOption = {
   id: number
@@ -105,7 +106,9 @@ export function InboxLeadStatusPicker({
     return <p className="text-sm text-muted p-2">Cargando estados…</p>
   }
 
-  const visible = options.filter((s) => s.active || s.id === currentStatusId)
+  const visible = options.filter(
+    (s) => s.id === currentStatusId || (s.active && isManualLeadStage(s.slug)),
+  )
 
   return (
     <div className="inbox-oneclick-picker">
@@ -193,6 +196,7 @@ export function InboxLeadStatusPicker({
                 className={`inbox-oneclick-picker__option${currentStatusId === status.id ? ' is-active' : ''}`}
                 onClick={() => void onSelect(status.id)}
               >
+                <span className={`mr-2 inline-block size-2 rounded-full ${leadStageDot(status.slug)}`} aria-hidden />
                 {status.label}
               </button>
             ))

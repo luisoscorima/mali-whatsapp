@@ -26,6 +26,12 @@ export interface EducationQueueCycleRow {
   close_reason: string | null;
   promise_at: Date | null;
   requires_review: boolean;
+  /** Último mensaje o gestión de cualquiera de los dos lados. */
+  last_interaction_at: Date;
+  /** Asignación vigente del asesor (3 días en Por contactar → Para reasignar). */
+  assigned_at: Date | null;
+  /** Algún chat del ciclo tiene mensajes sin leer. */
+  unread: boolean;
 }
 
 export function educationQueueSnapshotQuery(after: number, limit: number) {
@@ -61,7 +67,10 @@ export function educationQueueSnapshotQuery(after: number, limit: number) {
       c.closed_at,
       c.close_reason,
       c.promise_at,
-      c.requires_review
+      c.requires_review,
+      c.last_interaction_at,
+      c.assigned_at,
+      EXISTS (SELECT 1 FROM conversations v WHERE ${cycleConversationSql('c', 'v')} AND v.inbox_unread) AS unread
     FROM education_lead_cycles c
     JOIN contacts t ON t.id = c.contact_id
     LEFT JOIN users u ON u.id = c.assigned_user_id

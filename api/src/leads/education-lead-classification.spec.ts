@@ -1,4 +1,4 @@
-import { classifyEducationIntake, EDUCATION_LEAD_WINDOW_MS } from './education-lead-classification.util';
+import { classifyEducationIntake, EDUCATION_LEAD_WINDOW_MS, educationWindowMs } from './education-lead-classification.util';
 
 describe('education lead 60-day classification', () => {
   const occurredAt = new Date('2026-09-23T12:00:00.000Z');
@@ -79,5 +79,17 @@ describe('education lead 60-day classification', () => {
       assignmentRule: 'reassignable',
       conflictReason: null,
     });
+  });
+
+  it('el plazo depende del programa: EP 60 días, CA y otros 30', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const after = (days: number, slug: string) => classifyEducationIntake({
+      occurredAt, previousInteractionAt: new Date(occurredAt.getTime() - days * day), windowMs: educationWindowMs(slug),
+    }).classification;
+    expect(after(31, 'ca')).toBe('new');
+    expect(after(29, 'ca')).toBe('duplicate');
+    expect(after(31, 'norte')).toBe('new');
+    expect(after(31, 'ep')).toBe('duplicate');
+    expect(after(61, 'ep')).toBe('new');
   });
 });

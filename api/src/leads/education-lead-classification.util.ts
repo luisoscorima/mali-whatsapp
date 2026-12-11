@@ -1,6 +1,12 @@
 import { statusClosesEducationCycle } from './education-lead-sale-ready.util';
 
 export const EDUCATION_LEAD_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Sin interacción de ningún lado: EP 60 días; CA y demás programas 30 (igual que education_window_days en BD). */
+export function educationWindowMs(programSlug?: string | null): number {
+  return (programSlug === 'ep' ? 60 : 30) * DAY_MS;
+}
 
 const TERMINAL_SLUGS = new Set([
   'convertido',
@@ -26,6 +32,7 @@ export function classifyEducationIntake(input: {
   previousInteractionAt?: Date | null;
   previousStatusSlug?: string | null;
   previousClosedAt?: Date | null;
+  windowMs?: number;
 }): {
   classification: 'new' | 'duplicate' | 'conflict';
   assignmentRule: 'new_number' | 'same_advisor' | 'reassignable' | 'conflict';
@@ -47,7 +54,7 @@ export function classifyEducationIntake(input: {
     return { classification: 'new', assignmentRule: 'reassignable', conflictReason: null };
   }
 
-  if (gap > EDUCATION_LEAD_WINDOW_MS) {
+  if (gap > (input.windowMs ?? EDUCATION_LEAD_WINDOW_MS)) {
     return { classification: 'new', assignmentRule: 'reassignable', conflictReason: null };
   }
 

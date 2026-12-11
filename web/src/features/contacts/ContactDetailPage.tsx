@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isManualLeadStage } from '@/shared/leadStageTone'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { WaBackLink } from '@/shared/ui/shell/WaBackLink'
 import { apiClient } from '../../shared/api'
@@ -246,7 +247,7 @@ export function ContactDetailPage() {
   const phoneParts = splitPhoneForForm(contact.phone ?? '')
   const listHref = `/contacts${location.search}`
   const statusOptions = leadStatuses
-    .filter((s) => s.active || s.id === contact.lead_status_id)
+    .filter((s) => s.id === contact.lead_status_id || (s.active && isManualLeadStage(s.slug)))
     .map((s) => ({ id: s.id, label: s.label }))
 
   return (

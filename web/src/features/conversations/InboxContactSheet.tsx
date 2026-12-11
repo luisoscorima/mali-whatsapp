@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { isManualLeadStage } from '@/shared/leadStageTone'
 import { Link } from 'react-router-dom'
 import { apiClient } from '@/shared/api'
 import { onInboxInvalidated, onInboxPush } from '@/shared/realtime/inboxRealtime'
@@ -441,7 +442,7 @@ export function InboxContactSheet({
   const statusOptions =
     mode === 'edit' && openLead
       ? leadStatuses
-          .filter((s) => s.active || s.id === openLead.lead_status?.id)
+          .filter((s) => s.id === openLead.lead_status?.id || (s.active && isManualLeadStage(s.slug)))
           .map((s) => ({ id: s.id, label: s.label }))
       : []
 
