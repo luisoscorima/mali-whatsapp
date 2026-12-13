@@ -38,6 +38,8 @@ import {
   segmentAccessContactWhere,
 } from '../config/business-scope';
 import { MaliOneOpportunityLinkService } from './mali-one-opportunity-link.service';
+import { MaliOneChannelEventService } from './mali-one-channel-event.service';
+import { educationArrivalEvent } from './education-arrival-event.util';
 import { endLeadConversationLinks, projectLeadAssignee, withLeadCreateSavepoint } from './education-lead-lifecycle.util';
 import { cursoFromOriginPayload } from './lead-curso.util';
 import { formatAdvisorLabel } from '../users/advisor-label.util';
@@ -99,6 +101,7 @@ export class EducationLeadWorkflowService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly oneOpportunityLink?: MaliOneOpportunityLinkService,
+    private readonly oneEvents?: MaliOneChannelEventService,
   ) {}
 
   private areas(area?: string): string[] {
@@ -506,9 +509,74 @@ export class EducationLeadWorkflowService {
           });
         }
       }
-      return classification === 'new' && !previous ? cycleId : null;
+      await this.enqueueArrival(tx, area, input.eventKey, input.conversationId ?? null);
     });
-    await this.linkOneOpportunity(input.area, input.eventKey);
+    await this.linkOneOpportunity(area, input.eventKey);
+  }
+
+  /**
+   * Fase 4: reenvía a ONE las llegadas ya registradas, por tandas en orden de id (mismo evento que la fase 3).
+   * Sin apply solo cuenta. Un reenvío no duplica: el outbox y ONE deduplican por event_id.
+   */
+  async backfillArrivalsToOne(opts: { after?: number; limit?: number; apply?: boolean }) {
+    const after = Math.max(0, Math.trunc(opts.after ?? 0));
+    const limit = Math.min(2000, Math.max(1, Math.trunc(opts.limit ?? 500)));
+    const where = { id: { gt: after }, cycle_id: { not: null } };
+    const [remaining, outboxPending] = await Promise.all([
+      this.prisma.education_lead_entries.count({ where }),
+      this.prisma.commercial_channel_outbox.count({ where: { delivered_at: null } }),
+    ]);
+    if (!opts.apply || !this.oneEvents) return { remaining, outbox_pending: outboxPending, enqueued: 0, next_after: after };
+    const rows = await this.prisma.education_lead_entries.findMany({
+      where, orderBy: { id: 'asc' }, take: limit, select: { id: true, area: true, event_key: true },
+    });
+    for (const row of rows) {
+      await this.prisma.$transaction((tx) => this.enqueueArrival(tx, row.area, row.event_key, null));
+    }
+    void this.oneEvents.drain();
+    return {
+      remaining: remaining - rows.length, outbox_pending: outboxPending + rows.length,
+      enqueued: rows.length, next_after: rows.at(-1)?.id ?? after,
+    };
+  }
+
+  /** Fase 3: cada llegada (nueva o duplicada) se avisa a ONE, que crea o une el ciclo. Reintentos no duplican. */
+  private async enqueueArrival(tx: Prisma.TransactionClient, area: string, eventKey: string, conversationId: number | null): Promise<void> {
+    if (!this.oneEvents) return;
+    const entry = await tx.education_lead_entries.findUniqueOrThrow({
+      where: { area_event_key: { area, event_key: eventKey } },
+      include: {
+        contact: { select: { name: true, last_name: true, phone: true, email: true, dni: true, whatsapp_user_id: true } },
+        origin: { select: { payload: true, conversation_id: true } },
+        program: { select: { slug: true } },
+        cycle: {
+          select: {
+            program: { select: { slug: true } },
+            lead_status: { select: { slug: true } },
+            assigned_user: { select: { email: true } },
+            last_interaction_at: true, closed_at: true, close_reason: true,
+          },
+        },
+      },
+    });
+    const chatId = conversationId ?? entry.origin?.conversation_id ?? null;
+    const [conversation, firstMessage] = chatId
+      ? await Promise.all([
+          tx.conversations.findUnique({ where: { id: chatId }, select: { wa_username: true } }),
+          tx.chat_messages.findFirst({
+            where: { conversation_id: chatId, direction: 'inbound' },
+            orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+            select: { body_text: true },
+          }),
+        ])
+      : [null, null];
+    await this.oneEvents.enqueue(educationArrivalEvent({
+      entry,
+      category: entry.cycle?.program?.slug ?? entry.program?.slug ?? educationProgramOf(area) ?? 'general',
+      conversationId: chatId,
+      waUsername: conversation?.wa_username ?? null,
+      firstMessageText: firstMessage?.body_text ?? null,
+    }), tx);
   }
 
   /** Aditivo: si ONE ya tiene oportunidad abierta para el contacto, vincula el ciclo WA. */

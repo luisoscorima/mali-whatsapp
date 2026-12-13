@@ -655,6 +655,7 @@ export class MetaLeadgenService {
     void this.oneEvents.enqueue({
       eventId: `meta.leadgen:${leadgenId}`,
       eventType: 'meta.leadgen',
+      originId: origin.origin_id,
       occurredAt: createdTime,
       payload: {
         externalId: leadgenId,

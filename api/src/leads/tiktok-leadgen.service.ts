@@ -648,6 +648,7 @@ export class TikTokLeadgenService {
     void this.oneEvents.enqueue({
       eventId: `tiktok.leadgen:${leadId}`,
       eventType: 'tiktok.leadgen',
+      originId: origin.origin_id,
       occurredAt: Number.isNaN(createdTime.getTime()) ? new Date() : createdTime,
       payload: {
         externalId: leadId,

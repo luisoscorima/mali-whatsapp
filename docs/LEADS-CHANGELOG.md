@@ -2,6 +2,22 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-13 — Reenvío de llegadas históricas a MALI ONE (fase 4)
+
+- `POST /api/crm/education/one-arrivals/backfill?after=&limit=&apply=1` (token de servicio CRM): reenvía las llegadas ya
+  registradas por tandas, con el mismo evento `education.lead.arrival`. Sin `apply=1` solo cuenta.
+- El evento lleva el estado del ciclo: `wa_last_interaction_at`, `wa_closed_at`, `wa_close_reason`. ONE decide con eso si
+  el ciclo histórico entra abierto o cerrado. mali-whatsapp no cambia sus ciclos.
+- `meta.leadgen` y `tiktok.leadgen` se omiten cuando la llegada del mismo formulario ya está en la cola.
+
+## 2026-12-12 — Cada llegada se avisa a MALI ONE (fase 3)
+
+- `recordEntry` encola `education.lead.arrival` en `commercial_channel_outbox` por cada llegada, nueva o duplicada.
+  Id estable `wa-entry-{area}-{event_key}`: un reintento no duplica en ONE.
+- Lleva canal y etiqueta tal cual, contacto, primer mensaje, formulario/anuncio/`utm_campaign`, y etapa y asesor del
+  ciclo de mali-whatsapp. Arma el evento `education-arrival-event.util.ts`.
+- ONE crea o une el ciclo y su captación. mali-whatsapp sigue asignando y reconociendo enlaces hasta la fase 5.
+
 ## 2026-11-18 — Option A: cierre por pago + indicador
 
 - `venta_exitosa` / `convertido` ya no cierran el ciclo al marcarse; cierre con pago positivo (`paid`), “cerrar sin pago” (`sold`) o perdido/no interesado.

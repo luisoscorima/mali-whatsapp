@@ -1,5 +1,7 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Client } from 'pg';
+import type { Prisma } from '@prisma/client';
+import { arrivalEventId } from './education-arrival-event.util';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -157,9 +159,16 @@ export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy
     eventType: string;
     occurredAt?: Date;
     payload: Record<string, unknown>;
-  }): Promise<void> {
+    /** Formulario que puede tener ya su llegada de Educación en la cola. */
+    originId?: number;
+  }, tx?: Prisma.TransactionClient): Promise<void> {
     try {
-      await this.prisma.commercial_channel_outbox.upsert({
+      const outbox = (tx ?? this.prisma).commercial_channel_outbox;
+      if (input.originId && await outbox.findUnique({
+        where: { event_id: arrivalEventId('educacion', `origin:${input.originId}`) },
+        select: { id: true },
+      })) return;
+      await outbox.upsert({
         where: { event_id: input.eventId },
         create: {
           event_id: input.eventId,
@@ -169,8 +178,10 @@ export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy
         },
         update: {},
       });
-      void this.drain();
+      // El trigger avisa después del commit. Nunca hacer HTTP dentro de la transacción.
+      if (!tx) void this.drain();
     } catch (err) {
+      if (tx) throw err;
       this.logger.warn(
         `enqueue outbox ${input.eventId}: ${err instanceof Error ? err.message : err}`,
       );

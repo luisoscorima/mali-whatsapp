@@ -134,6 +134,18 @@ export class CrmController {
     private readonly prisma: PrismaService,
   ) {}
 
+  /** Fase 4: reenvía a MALI ONE las llegadas históricas por tandas. Sin apply=1 solo cuenta. */
+  @Post('education/one-arrivals/backfill')
+  @HttpCode(200)
+  async backfillOneArrivals(
+    @Query('after') after?: string, @Query('limit') limit?: string, @Query('apply') apply?: string,
+  ) {
+    const data = await this.educationWorkflow.backfillArrivalsToOne({
+      after: Number(after) || 0, limit: Number(limit) || undefined, apply: apply === '1' || apply === 'true',
+    });
+    return { ok: true, data };
+  }
+
   /** Upsert contact from MALI ONE product (PamRegistration). */
   @Post('sync')
   async sync(@Body() body: CrmSyncContactDto) {
