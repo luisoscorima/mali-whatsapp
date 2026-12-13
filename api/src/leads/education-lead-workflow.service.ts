@@ -49,12 +49,10 @@ import {
 } from './education-lead-sla.util';
 import { ensureEducationSlaAlertsSince } from './education-sla-config.loader';
 import {
-  isCloseWithoutPaymentReason,
   isPaymentReportedStatusSlug,
   isSaleStatusSlug,
   missingFieldsForVentaExitosa,
   statusClosesEducationCycle,
-  type CloseWithoutPaymentReason,
 } from './education-lead-sale-ready.util';
 
 function isUniqueViolation(error: unknown): boolean {
@@ -524,7 +522,7 @@ export class EducationLeadWorkflowService {
       select: {
         cycle_id: true,
         contact_id: true,
-        contact: { select: { phone: true, email: true } },
+        contact: { select: { phone: true, email: true, whatsapp_user_id: true, dni: true } },
         cycle: { select: { program: { select: { slug: true } } } },
       },
     });
@@ -535,6 +533,8 @@ export class EducationLeadWorkflowService {
       waContactId: entry.contact_id,
       phone: entry.contact.phone,
       email: entry.contact.email,
+      whatsappUserId: entry.contact.whatsapp_user_id,
+      dni: entry.contact.dni,
       markInbound: true,
     });
   }
@@ -1549,8 +1549,8 @@ export class EducationLeadWorkflowService {
     });
   }
 
-  /** Asociar el pago de un ciclo abierto exige la ficha completa (facturación). */
-  async assertReadyForPayment(cycleId: number): Promise<void> {
+  /** Reportar el pago de un ciclo abierto exige la ficha completa; devuelve el contacto para completar ONE. */
+  async assertReadyForPayment(cycleId: number) {
     const cycle = await this.prisma.education_lead_cycles.findUnique({
       where: { id: cycleId },
       select: {
@@ -1558,7 +1558,8 @@ export class EducationLeadWorkflowService {
         contact: { select: { name: true, last_name: true, phone: true, whatsapp_user_id: true, email: true, dni: true } },
       },
     });
-    if (!cycle || cycle.closed_at) return;
+    if (!cycle) return null;
+    if (cycle.closed_at) return cycle.contact;
     const missing = missingFieldsForVentaExitosa(cycle.contact, cycle);
     if (missing.length) {
       throw new HttpException(
@@ -1570,6 +1571,7 @@ export class EducationLeadWorkflowService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    return cycle.contact;
   }
 
   /** Comprobante asociado que Caja aún no confirma: el ciclo abierto pasa a Pago reportado. */
@@ -1693,132 +1695,6 @@ export class EducationLeadWorkflowService {
         },
       } });
       return { changed: true };
-    });
-  }
-
-  private async saleStatusId(tx: Prisma.TransactionClient, area: string) {
-    const status = await tx.lead_status_definitions.findUnique({
-      where: { area_slug: { area, slug: 'venta_exitosa' } },
-      select: { id: true },
-    });
-    return status?.id ?? null;
-  }
-
-  /**
-   * Cierra el ciclo tras asociar el primer pago Treasury (Option A).
-   * Idempotente si ya está cerrado.
-   */
-  async closeCycleAfterPayment(input: {
-    cycleId: number;
-    actorEmail?: string;
-    user?: AuthUser;
-    transactionCode?: string;
-  }) {
-    const cycle = await this.prisma.education_lead_cycles.findFirst({
-      where: { id: input.cycleId, ...cycleSegmentAccessWhere() },
-      include: {
-        lead_status: { select: { slug: true } },
-        program: { select: { slug: true } },
-      },
-    });
-    if (!cycle) throw new NotFoundException('Ciclo no encontrado');
-    if (input.user) {
-      this.assertCanAccessLeadContext(input.user, cycle);
-    }
-    if (cycle.closed_at) {
-      return cycle;
-    }
-    const now = new Date();
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.education_lead_cycles.update({
-        where: { id: cycle.id },
-        data: {
-          closed_at: now,
-          close_reason: 'paid',
-          lead_status_id: (await this.saleStatusId(tx, cycle.area)) ?? cycle.lead_status_id,
-          updated_at: now,
-        },
-      });
-      await endLeadConversationLinks(tx, cycle.id, now);
-      await tx.audit_logs.create({
-        data: {
-          event_type: 'education.lead.closed_paid',
-          message: `Ciclo ${cycle.id} cerrado por pago asociado`,
-          actor_email: input.actorEmail ?? 'system@mali',
-          area: cycle.area,
-          meta: {
-            cycle_id: cycle.id,
-            contact_id: cycle.contact_id,
-            transaction_code: input.transactionCode ?? null,
-            status_slug: cycle.lead_status?.slug ?? null,
-          },
-        },
-      });
-      return updated;
-    });
-  }
-
-  /**
-   * Cierra venta sin asociar pago Treasury (crédito, fuera de caja, etc.).
-   */
-  async closeWithoutPayment(input: {
-    cycleId: number;
-    reason: CloseWithoutPaymentReason;
-    note?: string | null;
-    actorEmail?: string;
-    user?: AuthUser;
-  }) {
-    if (!isCloseWithoutPaymentReason(input.reason)) {
-      throw new BadRequestException('Motivo de cierre inválido');
-    }
-    const cycle = await this.prisma.education_lead_cycles.findFirst({
-      where: { id: input.cycleId, ...cycleSegmentAccessWhere() },
-      include: {
-        lead_status: { select: { id: true, slug: true } },
-        program: { select: { slug: true } },
-      },
-    });
-    if (!cycle) throw new NotFoundException('Ciclo no encontrado');
-    if (input.user) {
-      this.assertCanAccessLeadContext(input.user, cycle);
-    }
-    if (cycle.closed_at) {
-      throw new BadRequestException('El ciclo ya está cerrado');
-    }
-    if (!isPaymentReportedStatusSlug(cycle.lead_status?.slug) && cycle.lead_status?.slug !== 'promesa_de_compra') {
-      throw new BadRequestException(
-        'Solo se puede cerrar sin pago desde Promesa de compra o Pago reportado',
-      );
-    }
-    const now = new Date();
-    const note = String(input.note ?? '').trim() || null;
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.education_lead_cycles.update({
-        where: { id: cycle.id },
-        data: {
-          closed_at: now,
-          close_reason: 'sold',
-          lead_status_id: (await this.saleStatusId(tx, cycle.area)) ?? cycle.lead_status_id,
-          updated_at: now,
-        },
-      });
-      await endLeadConversationLinks(tx, cycle.id, now);
-      await tx.audit_logs.create({
-        data: {
-          event_type: 'education.lead.closed_without_payment',
-          message: `Ciclo ${cycle.id} cerrado sin pago (${input.reason})`,
-          actor_email: input.actorEmail ?? 'system@mali',
-          area: cycle.area,
-          meta: {
-            cycle_id: cycle.id,
-            contact_id: cycle.contact_id,
-            reason: input.reason,
-            note,
-            status_slug: cycle.lead_status?.slug ?? null,
-          },
-        },
-      });
-      return updated;
     });
   }
 

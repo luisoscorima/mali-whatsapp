@@ -25,10 +25,7 @@ type InboxLeadStatusSheetProps = {
   closedStatusLabel?: string | null
   onStartAttention?: () => void | Promise<boolean>
   onAssociatePayment?: () => void
-  onCloseWithoutPayment?: (input: {
-    reason: string
-    note?: string
-  }) => void | Promise<boolean>
+  cycleOpen?: boolean
   onSelect: (statusId: number) => void | Promise<boolean>
   onBack?: () => void
 }
@@ -47,7 +44,7 @@ export function InboxLeadStatusSheet({
   closedStatusLabel = null,
   onStartAttention,
   onAssociatePayment,
-  onCloseWithoutPayment,
+  cycleOpen = false,
   onSelect,
   onBack,
 }: InboxLeadStatusSheetProps) {
@@ -104,16 +101,7 @@ export function InboxLeadStatusSheet({
                   }
                 : undefined
             }
-            onCloseWithoutPayment={
-              onCloseWithoutPayment
-                ? (input) =>
-                    void Promise.resolve(onCloseWithoutPayment(input)).then(
-                      (ok) => {
-                        if (ok !== false) onOpenChange(false)
-                      },
-                    )
-                : undefined
-            }
+            cycleOpen={cycleOpen}
             onSelect={(id) => {
               void Promise.resolve(onSelect(id)).then((ok) => {
                 if (ok !== false) onOpenChange(false)

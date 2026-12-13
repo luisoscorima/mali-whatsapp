@@ -17,24 +17,22 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ProvisionedGuard } from '../auth/guards/provisioned.guard';
 import type { ApiResponse, AuthUser } from '../auth/auth.types';
 import { assertCanManageLeads } from '../auth/permission.util';
-import { IsBoolean, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { parseCategorySlugs } from '../config/category-scope';
 import { LeadsService } from './leads.service';
 import { EducationLeadWorkflowService } from './education-lead-workflow.service';
 import { MaliOnePaymentService } from './mali-one-payment.service';
 import { MetaLeadgenService } from './meta-leadgen.service';
 import { TikTokLeadgenService } from './tiktok-leadgen.service';
-import { isCloseWithoutPaymentReason } from './education-lead-sale-ready.util';
+import { PAYMENT_METHODS_WITHOUT_TREASURY } from './education-lead-sale-ready.util';
 
 class AssociatePaymentDto {
   @IsInt() @Min(1) waCycleId!: number;
   @IsOptional() @IsInt() @Min(1) waContactId?: number;
-  @IsString() @MaxLength(120) transactionCode!: string;
-}
-
-class CloseWithoutPaymentDto {
-  @IsInt() @Min(1) cycle_id!: number;
-  @IsString() @MaxLength(32) reason!: string;
+  @IsOptional() @IsString() @MaxLength(120) transactionCode?: string;
+  @IsNumber() @Min(0.01) amountAgreed!: number;
+  /** Sin operación en Treasury: medio de pago (la transferencia exige su N° de operación). */
+  @IsOptional() @IsIn([...PAYMENT_METHODS_WITHOUT_TREASURY]) withoutTreasuryMethod?: (typeof PAYMENT_METHODS_WITHOUT_TREASURY)[number];
   @IsOptional() @IsString() @MaxLength(500) note?: string;
 }
 
@@ -628,7 +626,7 @@ export class LeadsController {
     return { ok: true, data };
   }
 
-  /** Asociar código a ciclo/oportunidad vía MALI ONE. */
+  /** Reportar el pago del ciclo vía MALI ONE. Queda en Pago reportado; la Venta exitosa la cierra Caja. */
   @Post('payments/associate')
   async associatePayment(
     @CurrentUser() user: AuthUser,
@@ -636,69 +634,25 @@ export class LeadsController {
   ): Promise<ApiResponse<unknown>> {
     assertCanManageLeads(user);
     await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId, body.waContactId);
-    await this.educationWorkflow.assertReadyForPayment(body.waCycleId);
-    const data = (await this.maliOnePayments.associate({
+    const contact = await this.educationWorkflow.assertReadyForPayment(body.waCycleId);
+    const payment = await this.maliOnePayments.associate({
       waCycleId: body.waCycleId,
       waContactId: body.waContactId,
-      transactionCode: body.transactionCode,
-      actorEmail: user.email,
-    })) as {
-      closesCycle?: boolean;
-      settlementKind?: string;
-      candidate?: { status?: string };
-    };
-    // Cierra si ONE marca closesCycle (positivo o Autorizada). Por pagar: asocia + obs, ciclo abierto.
-    const closesCycle = data?.closesCycle === true;
-    let closed: unknown = null;
-    if (closesCycle) {
-      try {
-        closed = await this.educationWorkflow.closeCycleAfterPayment({
-          cycleId: body.waCycleId,
-          actorEmail: user.email,
-          user,
-          transactionCode: body.transactionCode,
-        });
-      } catch {
-        // El pago ya quedó en ONE; no revertimos.
-        closed = null;
-      }
-    } else {
-      // Caja aún no confirma: el ciclo abierto queda en Pago reportado.
-      closed = await this.educationWorkflow.markPaymentReported({
-        cycleId: body.waCycleId,
-        actorEmail: user.email,
-      }).catch(() => null);
-    }
-    return {
-      ok: true,
-      data: {
-        payment: data,
-        cycle: closed,
-        closesCycle,
-        settlementKind: data?.settlementKind ?? null,
-      },
-    };
-  }
-
-  /** Cerrar venta exitosa sin asociar pago Treasury. */
-  @Post('attention/close-without-payment')
-  async closeWithoutPayment(
-    @CurrentUser() user: AuthUser,
-    @Body() body: CloseWithoutPaymentDto,
-  ): Promise<ApiResponse<unknown>> {
-    assertCanManageLeads(user);
-    if (!isCloseWithoutPaymentReason(body.reason)) {
-      throw new BadRequestException(
-        'Motivo inválido (credito | fuera_treasury | otro)',
-      );
-    }
-    const data = await this.educationWorkflow.closeWithoutPayment({
-      cycleId: body.cycle_id,
-      reason: body.reason,
+      transactionCode: body.transactionCode?.trim() || undefined,
+      amountAgreed: body.amountAgreed,
+      withoutTreasuryMethod: body.withoutTreasuryMethod,
       note: body.note,
       actorEmail: user.email,
-      user,
+      contact: contact
+        ? { name: contact.name, lastName: contact.last_name, email: contact.email, documentId: contact.dni }
+        : undefined,
     });
-    return { ok: true, data };
+    // ONE también empuja la etapa; esto solo evita esperar a la cola.
+    const cycle = await this.educationWorkflow.markPaymentReported({
+      cycleId: body.waCycleId,
+      actorEmail: user.email,
+    }).catch(() => null);
+    return { ok: true, data: { payment, cycle } };
   }
+
 }

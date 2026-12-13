@@ -113,8 +113,13 @@ export class MaliOnePaymentService {
   async associate(input: {
     waCycleId: number;
     waContactId?: number;
-    transactionCode: string;
+    transactionCode?: string;
+    amountAgreed: number;
+    withoutTreasuryMethod?: string;
+    note?: string;
     actorEmail?: string;
+    /** Completa en ONE los datos que falten del contacto. */
+    contact?: { name?: string | null; lastName?: string | null; email?: string | null; documentId?: string | null };
   }): Promise<unknown> {
     const { base, token } = this.assertConfigured();
     const url = `${base}/api/crm-educacion/internal/payments/associate`;
@@ -131,9 +136,10 @@ export class MaliOnePaymentService {
       });
       if (!res.ok) {
         const text = await res.text().catch(() => '');
-        throw new BadRequestException(
-          text || `ONE associate HTTP ${res.status}`,
-        );
+        // ONE responde { message, code?, missing_fields? }: se reenvía tal cual para que el asesor lo lea.
+        let body: unknown = text || `ONE associate HTTP ${res.status}`;
+        try { body = JSON.parse(text); } catch { /* texto plano */ }
+        throw new BadRequestException(body as string | Record<string, unknown>);
       }
       return res.json();
     } catch (err) {
@@ -142,7 +148,7 @@ export class MaliOnePaymentService {
       }
       this.logger.warn(`ONE payment associate falló: ${err instanceof Error ? err.message : err}`);
       throw new ServiceUnavailableException(
-        'No se pudo asociar el código (MALI ONE / Treasury no disponible)',
+        'No se pudo reportar el pago (MALI ONE no disponible)',
       );
     }
   }

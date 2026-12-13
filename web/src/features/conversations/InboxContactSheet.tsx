@@ -116,8 +116,6 @@ export function InboxContactSheet({
     lead_status: { id: number; slug?: string; label: string } | null
     closed_at: string | null
   } | null>(null)
-  const [closeUnpaidBusy, setCloseUnpaidBusy] = useState(false)
-  const [closeUnpaidReason, setCloseUnpaidReason] = useState('credito')
   const [paymentLinkLabel, setPaymentLinkLabel] = useState<string | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -509,57 +507,13 @@ export function InboxContactSheet({
                         onClick={() => setPaymentOpen(true)}
                         className="rounded-lg border border-line bg-surface-strong px-3 py-1.5 text-sm"
                       >
-                        Asociar pago
+                        Reportar pago
                       </button>
-                      {!openLead.closed_at &&
-                      (openLead.lead_status?.slug === 'promesa_de_compra' ||
-                        openLead.lead_status?.slug === 'pago_reportado') ? (
-                        <>
-                          <select
-                            className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
-                            value={closeUnpaidReason}
-                            disabled={closeUnpaidBusy}
-                            onChange={(e) => setCloseUnpaidReason(e.target.value)}
-                            aria-label="Motivo cierre sin pago"
-                          >
-                            <option value="credito">Crédito</option>
-                            <option value="fuera_treasury">Pago por otro medio</option>
-                            <option value="otro">Otro</option>
-                          </select>
-                          <button
-                            type="button"
-                            disabled={closeUnpaidBusy}
-                            className="rounded-lg border border-line px-3 py-1.5 text-sm disabled:opacity-60"
-                            onClick={() => {
-                              void (async () => {
-                                setCloseUnpaidBusy(true)
-                                const res = await apiClient.post(
-                                  '/api/leads/attention/close-without-payment',
-                                  {
-                                    cycle_id: openLead.id,
-                                    reason: closeUnpaidReason,
-                                  },
-                                )
-                                setCloseUnpaidBusy(false)
-                                if (!res.ok) {
-                                  notify.error(res.error)
-                                  return
-                                }
-                                notify.success('Ciclo cerrado sin pago')
-                                setOpenLead(null)
-                                onSaved()
-                              })()
-                            }}
-                          >
-                            {closeUnpaidBusy ? 'Cerrando…' : 'Cerrar sin pago'}
-                          </button>
-                        </>
-                      ) : null}
                       {openLead.closed_at ? (
                         <p className="muted w-full text-sm">
                           Ciclo cerrado
                           {paymentLinkLabel ? ` · ${paymentLinkLabel}` : ''}.
-                          Puedes asociar o actualizar el pago.
+                          Puedes reportar o actualizar el pago.
                         </p>
                       ) : null}
                     </div>

@@ -23,6 +23,9 @@ export class MaliOneOpportunityLinkService {
     waContactId?: number;
     phone?: string | null;
     email?: string | null;
+    /** BSUID: contactos con @usuario pueden no tener teléfono. */
+    whatsappUserId?: string | null;
+    dni?: string | null;
     markInbound?: boolean;
     category?: string;
   }): Promise<{ linked: boolean } | null> {
@@ -31,7 +34,9 @@ export class MaliOneOpportunityLinkService {
     if (!cfg) return null;
     const phone = String(input.phone ?? '').trim();
     const email = String(input.email ?? '').trim().toLowerCase();
-    if (!phone && !email) return null;
+    const waUserId = String(input.whatsappUserId ?? '').trim();
+    const documentId = String(input.dni ?? '').trim();
+    if (!phone && !email && !waUserId && !documentId && !input.waContactId) return null;
     const url = `${cfg.base}/api/crm-educacion/internal/opportunities/link-cycle`;
     const body = {
       category: input.category,
@@ -39,6 +44,8 @@ export class MaliOneOpportunityLinkService {
       waContactId: input.waContactId,
       phone: phone || undefined,
       email: email || undefined,
+      waUserId: waUserId || undefined,
+      documentId: documentId || undefined,
       markInbound: input.markInbound !== false,
     };
     const attempt = async (): Promise<{ linked: boolean } | null> => {

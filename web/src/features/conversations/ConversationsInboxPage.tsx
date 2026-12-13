@@ -383,7 +383,6 @@ function ProfileBlock({
   onLeadStatus,
   onStartAttention,
   onAssociatePayment,
-  onCloseWithoutPayment,
   paymentLinkLabel = null,
   needsAssociatePayment = false,
   needsStartAttention = false,
@@ -410,10 +409,6 @@ function ProfileBlock({
   onLeadStatus: (statusId: number) => boolean | Promise<boolean>
   onStartAttention: () => boolean | Promise<boolean>
   onAssociatePayment?: () => void
-  onCloseWithoutPayment?: (input: {
-    reason: string
-    note?: string
-  }) => boolean | Promise<boolean>
   paymentLinkLabel?: string | null
   needsAssociatePayment?: boolean
   needsStartAttention?: boolean
@@ -697,16 +692,7 @@ function ProfileBlock({
                     }
                   : undefined
               }
-              onCloseWithoutPayment={
-                cycleOpen && onCloseWithoutPayment
-                  ? (input) =>
-                      void Promise.resolve(onCloseWithoutPayment(input)).then(
-                        (ok) => {
-                          if (ok) setStatusOpen(false)
-                        },
-                      )
-                  : undefined
-              }
+              cycleOpen={cycleOpen}
               onSelect={(id) => {
                 void Promise.resolve(onLeadStatus(id)).then((ok) => {
                   if (ok) setStatusOpen(false)
@@ -3041,40 +3027,6 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     setPaymentOpen(true)
   }
 
-  async function onCloseWithoutPayment(input: {
-    reason: string
-    note?: string
-  }): Promise<boolean> {
-    const cycleId =
-      detail?.contact?.lead_cycle_id ??
-      (leadStatusContext && detail?.conversation.contact_id === leadStatusContext.contactId
-        ? detail?.contact?.lead_cycle_id
-        : null)
-    if (!cycleId) {
-      notify.error('Sin ciclo abierto para cerrar')
-      return false
-    }
-    setLeadStatusBusy(true)
-    const result = await apiClient.post(
-      '/api/leads/attention/close-without-payment',
-      {
-        cycle_id: cycleId,
-        reason: input.reason,
-        note: input.note,
-      },
-    )
-    setLeadStatusBusy(false)
-    if (!result.ok) {
-      notify.error(result.error)
-      return false
-    }
-    notify.success('Ciclo cerrado sin pago')
-    setLeadStatusContext(null)
-    if (selectedId) void loadDetail(selectedId)
-    void loadList()
-    return true
-  }
-
   async function onLeadStatus(
     statusId: number,
     opts?: {
@@ -4625,11 +4577,6 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                   onLeadStatus={onLeadStatus}
                   onStartAttention={onStartAttention}
                   onAssociatePayment={openAssociatePaymentFromDetail}
-                  onCloseWithoutPayment={
-                    detail.contact?.lead_cycle_open === true
-                      ? onCloseWithoutPayment
-                      : undefined
-                  }
                   paymentLinkLabel={detailPaymentLinkLabel}
                   needsAssociatePayment={detailNeedsAssociatePayment}
                   needsStartAttention={detailNeedsStartAttention}
@@ -4998,11 +4945,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
             })
           }
           onAssociatePayment={openAssociatePaymentFromDetail}
-          onCloseWithoutPayment={
-            detail?.contact?.lead_cycle_open === true
-              ? onCloseWithoutPayment
-              : undefined
-          }
+          cycleOpen={detail?.contact?.lead_cycle_open === true}
           onSelect={onLeadStatus}
           onBack={
             leadStatusContext.returnToActions

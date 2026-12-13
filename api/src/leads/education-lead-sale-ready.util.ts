@@ -100,20 +100,10 @@ export function statusClosesEducationCycle(slug?: string | null): boolean {
   );
 }
 
-export const CLOSE_WITHOUT_PAYMENT_REASONS = [
+/** Medio de pago cuando la operación no está en Treasury (Caja lo valida en ONE). */
+export const PAYMENT_METHODS_WITHOUT_TREASURY = [
+  'transferencia',
+  'efectivo',
   'credito',
-  'fuera_treasury',
   'otro',
 ] as const;
-
-export type CloseWithoutPaymentReason =
-  (typeof CLOSE_WITHOUT_PAYMENT_REASONS)[number];
-
-export function isCloseWithoutPaymentReason(
-  value: unknown,
-): value is CloseWithoutPaymentReason {
-  return (
-    typeof value === 'string' &&
-    (CLOSE_WITHOUT_PAYMENT_REASONS as readonly string[]).includes(value)
-  );
-}

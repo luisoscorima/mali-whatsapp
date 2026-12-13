@@ -15,6 +15,9 @@ export interface EducationQueueCycleRow {
   /** Para vincular en ONE el mismo lead que llegó por otro canal (teléfono, @username, correo). */
   phone: string | null;
   wa_username: string | null;
+  /** BSUID de WhatsApp y DNI: más señales para reconocer a la persona en ONE. */
+  whatsapp_user_id: string | null;
+  dni: string | null;
   email: string | null;
   stage_slug: string;
   source_label: string | null;
@@ -53,6 +56,8 @@ export function educationQueueSnapshotQuery(after: number, limit: number) {
       (SELECT v.wa_username FROM conversations v
        WHERE v.contact_id = c.contact_id AND v.wa_username IS NOT NULL
        ORDER BY v.updated_at DESC LIMIT 1) AS wa_username,
+      t.whatsapp_user_id,
+      NULLIF(TRIM(t.dni), '') AS dni,
       t.email,
       COALESCE(s.slug, 'por_contactar') AS stage_slug,
       entry.source_label,

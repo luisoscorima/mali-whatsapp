@@ -43,7 +43,6 @@ function settlementKindOf(hit: PaymentHit): SettlementKind {
   if (['liquidada', 'pagado', 'paid', 'approved', 'success', 'successful', 'completed'].includes(key)) {
     return 'positive'
   }
-  // Alineado a ONE: Autorizada cierra ciclo + obs; Por pagar no cierra.
   if (['autorizada', 'authorized', 'processing'].includes(key)) {
     return 'authorized'
   }
@@ -83,6 +82,14 @@ const PROVIDERS = [
   { id: 'niubiz', label: 'Niubiz' },
   { id: 'paycash', label: 'PagoEfectivo' },
   { id: 'mercadopago', label: 'Mercado Pago' },
+] as const
+
+/** Medio de pago sin operación en Treasury (Caja valida en ONE). La transferencia exige su N° de operación. */
+const PAYMENT_METHODS = [
+  { id: 'transferencia', label: 'Transferencia' },
+  { id: 'efectivo', label: 'Efectivo' },
+  { id: 'credito', label: 'Crédito' },
+  { id: 'otro', label: 'Otro' },
 ] as const
 
 function providerLabel(id: string) {
@@ -132,7 +139,7 @@ function TreasuryStatusChip({ status }: { status: string }) {
   )
 }
 
-/** Modal asesor: buscar cobro y asociarlo al ciclo actual. */
+/** Modal asesor: reportar el pago del ciclo. Queda en Pago reportado; la Venta exitosa la cierra Caja en ONE. */
 export function InboxAssociatePaymentDialog({
   open,
   onOpenChange,
@@ -145,11 +152,18 @@ export function InboxAssociatePaymentDialog({
   const [code, setCode] = useState('')
   const [hits, setHits] = useState<PaymentHit[]>([])
   const [selectedCode, setSelectedCode] = useState<string | null>(null)
+  const [amount, setAmount] = useState('')
+  const [withoutMethod, setWithoutMethod] = useState('')
+  const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const needsCode = !withoutMethod || withoutMethod === 'transferencia'
 
   useEffect(() => {
     if (!open) {
       setCode('')
+      setAmount('')
+      setWithoutMethod('')
+      setNote('')
       setHits([])
       setSelectedCode(null)
       setProvider('all')
@@ -178,7 +192,9 @@ export function InboxAssociatePaymentDialog({
       }
       const list = Array.isArray(res.data?.hits) ? res.data.hits : []
       setHits(list)
-      if (!list.length) notify.error('Sin coincidencias')
+      if (!list.length) {
+        notify.error('Sin coincidencias. Si no aparece, marca «No encuentro la operación».')
+      }
     } catch (err) {
       notify.error(err instanceof Error ? err.message : 'Error al buscar')
       setHits([])
@@ -189,8 +205,17 @@ export function InboxAssociatePaymentDialog({
 
   async function associate() {
     const transactionCode = selectedCode || code.trim()
-    if (!transactionCode) {
-      notify.error('Elige una coincidencia o escribe el código')
+    const amountAgreed = Number(amount)
+    if (!(amountAgreed > 0)) {
+      notify.error('Indica el importe acordado')
+      return
+    }
+    if (needsCode && transactionCode.length < 4) {
+      notify.error(
+        withoutMethod
+          ? 'Indica el N° de operación de la transferencia'
+          : 'Elige una coincidencia o escribe el código',
+      )
       return
     }
     setBusy(true)
@@ -198,28 +223,21 @@ export function InboxAssociatePaymentDialog({
       const res = await apiClient.post('/api/leads/payments/associate', {
         waCycleId: cycleId,
         waContactId: contactId,
-        transactionCode,
+        amountAgreed,
+        transactionCode: transactionCode || undefined,
+        ...(withoutMethod
+          ? { withoutTreasuryMethod: withoutMethod, note: note.trim() || undefined }
+          : {}),
       })
       if (!res.ok) {
-        notify.error(res.error || 'No se pudo asociar el pago')
+        notify.error(res.error || 'No se pudo reportar el pago')
         return
       }
-      const closesCycle = Boolean(
-        (res.data as { closesCycle?: boolean } | undefined)?.closesCycle,
-      )
-      const kind = (res.data as { settlementKind?: SettlementKind } | undefined)
-        ?.settlementKind
-      notify.success(
-        closesCycle
-          ? kind === 'authorized'
-            ? 'Pago autorizado asociado. Ciclo cerrado (queda observación en caja).'
-            : 'Pago asociado. Ciclo cerrado.'
-          : 'Pago asociado (pendiente de confirmación). El ciclo sigue abierto.',
-      )
+      notify.success('Pago reportado. Caja lo validará para cerrar la venta.')
       onOpenChange(false)
       onAssociated?.()
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : 'No se pudo asociar')
+      notify.error(err instanceof Error ? err.message : 'No se pudo reportar el pago')
     } finally {
       setBusy(false)
     }
@@ -227,19 +245,91 @@ export function InboxAssociatePaymentDialog({
 
   const selectedHit = hits.find((h) => h.transactionCode === selectedCode)
   const selectedKind = selectedHit ? settlementKindOf(selectedHit) : null
-  const selectedBlocked = selectedKind === 'negative'
+  const selectedBlocked = !withoutMethod && selectedKind === 'negative'
+  const canSubmit =
+    Number(amount) > 0 &&
+    (!needsCode || Boolean(selectedCode) || code.trim().length >= 4)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[min(96vw,480px)]">
         <DialogHeader>
-          <DialogTitle>Asociar pago</DialogTitle>
+          <DialogTitle>Reportar pago</DialogTitle>
           <DialogDescription>
-            Busca el código de pago sin salir del chat
-            {contactLabel ? ` · ${contactLabel}` : ''}. Ciclo #{cycleId}.
+            Reporta el pago sin salir del chat
+            {contactLabel ? ` · ${contactLabel}` : ''}. Ciclo #{cycleId}. Caja
+            lo valida en MALI ONE.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
+          <label className="block space-y-1 text-sm">
+            <span className="font-medium">Importe acordado (S/)</span>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              required
+              className="w-full rounded-lg border border-line bg-bg px-3 py-2"
+              value={amount}
+              disabled={busy}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={Boolean(withoutMethod)}
+              disabled={busy}
+              onChange={(e) => {
+                setSelectedCode(null)
+                setWithoutMethod(e.target.checked ? 'transferencia' : '')
+              }}
+            />
+            No encuentro la operación en Treasury
+          </label>
+          {withoutMethod ? (
+            <>
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">Medio de pago</span>
+                <select
+                  className="w-full rounded-lg border border-line bg-bg px-3 py-2"
+                  value={withoutMethod}
+                  disabled={busy}
+                  onChange={(e) => setWithoutMethod(e.target.value)}
+                >
+                  {PAYMENT_METHODS.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">
+                  N° de operación{needsCode ? '' : ' (opcional)'}
+                </span>
+                <input
+                  className="w-full rounded-lg border border-line bg-bg px-3 py-2"
+                  value={code}
+                  disabled={busy}
+                  required={needsCode}
+                  maxLength={120}
+                  onChange={(e) => setCode(e.target.value)}
+                />
+              </label>
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">Nota para Caja</span>
+                <input
+                  className="w-full rounded-lg border border-line bg-bg px-3 py-2"
+                  value={note}
+                  disabled={busy}
+                  maxLength={500}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+            </>
+          ) : (
+          <>
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Fuente</span>
             <select
@@ -313,13 +403,7 @@ export function InboxAssociatePaymentDialog({
                         {formatMoney(hit.amount, hit.currency)}
                         {hit.customerName ? ` · ${hit.customerName}` : ''}
                         {hit.customerEmail ? ` · ${hit.customerEmail}` : ''}
-                        {blocked
-                          ? ' · No asociable (denegado/anulado)'
-                          : kind === 'authorized'
-                            ? ' · Se asociará y cerrará el ciclo (obs. en caja)'
-                            : kind === 'in_progress' || kind === 'unknown'
-                              ? ' · Se asociará sin cerrar el ciclo'
-                              : ''}
+                        {blocked ? ' · No asociable (denegado/anulado)' : ''}
                       </span>
                     </button>
                   </li>
@@ -327,32 +411,18 @@ export function InboxAssociatePaymentDialog({
               })}
             </ul>
           ) : null}
-          {selectedKind === 'authorized' ? (
-            <p className="muted text-sm">
-              Cobro autorizado: se asociará, cerrará el ciclo y dejará
-              observación en caja.
-            </p>
-          ) : null}
-          {selectedKind === 'in_progress' || selectedKind === 'unknown' ? (
-            <p className="muted text-sm">
-              Este cobro aún no está confirmado: se asociará con observación y el
-              ciclo permanecerá abierto hasta confirmación.
-            </p>
-          ) : null}
+          </>
+          )}
         </DialogBody>
         <DialogFooter>
           <DialogClose disabled={busy}>Cancelar</DialogClose>
           <button
             type="button"
-            disabled={
-              busy ||
-              selectedBlocked ||
-              (!selectedCode && code.trim().length < 4)
-            }
+            disabled={busy || selectedBlocked || !canSubmit}
             className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-60"
             onClick={() => void associate()}
           >
-            {busy ? 'Asociando…' : 'Asociar a esta oportunidad'}
+            {busy ? 'Reportando…' : 'Reportar pago'}
           </button>
         </DialogFooter>
       </DialogContent>

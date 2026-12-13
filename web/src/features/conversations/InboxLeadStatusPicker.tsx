@@ -10,27 +10,19 @@ export type LeadStatusOption = {
   active: boolean
 }
 
-const CLOSE_WITHOUT_PAYMENT_REASONS = [
-  { id: 'credito', label: 'Crédito / financiamiento' },
-  { id: 'fuera_treasury', label: 'Pago por otro medio' },
-  { id: 'otro', label: 'Otro' },
-] as const
-
 type InboxLeadStatusPickerProps = {
   currentStatusId: number | null
   busy?: boolean
   /** Educación sin ciclo abierto: mostrar iniciar en lugar de estados. */
   needsStartAttention?: boolean
-  /** Promesa de compra / Pago reportado, o venta cerrada sin payment_link: asociar pago. */
+  /** Promesa de compra / Pago reportado, o venta cerrada sin payment_link: reportar pago. */
   needsAssociatePayment?: boolean
   /** Si el ciclo está cerrado, etiqueta del último estado (p. ej. Venta exitosa). */
   closedStatusLabel?: string | null
   onStartAttention?: () => void | boolean | Promise<void | boolean>
   onAssociatePayment?: () => void
-  onCloseWithoutPayment?: (input: {
-    reason: string
-    note?: string
-  }) => void | boolean | Promise<void | boolean>
+  /** Ciclo abierto: además de reportar el pago se puede cambiar el estado. */
+  cycleOpen?: boolean
   onSelect: (statusId: number) => void | boolean | Promise<void | boolean>
 }
 
@@ -42,18 +34,14 @@ export function InboxLeadStatusPicker({
   closedStatusLabel = null,
   onStartAttention,
   onAssociatePayment,
-  onCloseWithoutPayment,
+  cycleOpen = false,
   onSelect,
 }: InboxLeadStatusPickerProps) {
-  const associateOnly =
-    needsAssociatePayment && !onCloseWithoutPayment
+  const associateOnly = needsAssociatePayment && !cycleOpen
   const [options, setOptions] = useState<LeadStatusOption[]>([])
   const [loading, setLoading] = useState(
     !needsStartAttention && !associateOnly,
   )
-  const [closeReason, setCloseReason] = useState<string>('credito')
-  const [closeNote, setCloseNote] = useState('')
-  const [closingUnpaid, setClosingUnpaid] = useState(false)
 
   useEffect(() => {
     if (needsStartAttention || associateOnly) {
@@ -114,12 +102,12 @@ export function InboxLeadStatusPicker({
     <div className="inbox-oneclick-picker">
       {needsAssociatePayment ? (
         <div
-          className={`space-y-2 p-3${onCloseWithoutPayment ? ' border-b border-line' : ''}`}
+          className={`space-y-2 p-3${cycleOpen ? ' border-b border-line' : ''}`}
         >
           <p className="muted text-sm">
-            {onCloseWithoutPayment
-              ? 'Asocia el pago: si Caja ya lo confirmó, el ciclo cierra como Venta exitosa; si no, queda en Pago reportado. Ciérralo sin pago si el cobro no aplica aquí.'
-              : 'Venta cerrada sin pago vinculado. Asocia el cobro para registrar el vínculo.'}
+            {cycleOpen
+              ? 'Reporta el pago: el ciclo queda en Pago reportado y Caja lo valida en MALI ONE para cerrar la venta.'
+              : 'Venta cerrada sin pago vinculado. Reporta el cobro para registrar el vínculo.'}
           </p>
           <button
             type="button"
@@ -127,53 +115,8 @@ export function InboxLeadStatusPicker({
             className="w-full rounded-lg border border-line bg-surface-strong px-3 py-2 text-sm font-medium disabled:opacity-60"
             onClick={() => onAssociatePayment?.()}
           >
-            Asociar pago
+            Reportar pago
           </button>
-          {onCloseWithoutPayment ? (
-            <div className="space-y-2">
-              <label className="block text-xs text-muted">
-                Cerrar sin pago
-                <select
-                  className="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
-                  value={closeReason}
-                  disabled={busy || closingUnpaid}
-                  onChange={(e) => setCloseReason(e.target.value)}
-                >
-                  {CLOSE_WITHOUT_PAYMENT_REASONS.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {closeReason === 'otro' ? (
-                <input
-                  type="text"
-                  className="w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
-                  placeholder="Nota (opcional)"
-                  value={closeNote}
-                  disabled={busy || closingUnpaid}
-                  onChange={(e) => setCloseNote(e.target.value)}
-                />
-              ) : null}
-              <button
-                type="button"
-                disabled={busy || closingUnpaid}
-                className="w-full rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-60"
-                onClick={() => {
-                  setClosingUnpaid(true)
-                  void Promise.resolve(
-                    onCloseWithoutPayment({
-                      reason: closeReason,
-                      note: closeNote.trim() || undefined,
-                    }),
-                  ).finally(() => setClosingUnpaid(false))
-                }}
-              >
-                {closingUnpaid ? 'Cerrando…' : 'Cerrar sin pago'}
-              </button>
-            </div>
-          ) : null}
         </div>
       ) : null}
       {/* Históricos ya cerrados: solo asociar; no cambiar estado del ciclo cerrado. */}
