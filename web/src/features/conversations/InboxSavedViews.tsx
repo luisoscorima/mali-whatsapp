@@ -1,3 +1,4 @@
+import { Save, Star, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Button } from '@/shared/ui/shadcn/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/shadcn/popover'
@@ -35,10 +36,7 @@ export function InboxSaveViewButton({ views, saveViews, getQuery }: {
     }}>
       <PopoverTrigger asChild>
         <Button size="icon-sm" variant="outline" title="Guardar vista" aria-label="Guardar vista">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z" />
-            <path d="M7 3v6h9V3M7 21v-8h10v8" />
-          </svg>
+          <Save size={16} />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Guardar vista" className="max-w-[calc(100vw-24px)]">
@@ -79,6 +77,17 @@ export function InboxSavedViewShortcuts({ views, onApply, saveViews }: {
         {views.map((view) => (
           <li key={view.name} className="flex shrink-0 items-center">
             <Button
+              size="icon-sm" variant="ghost"
+              aria-label={`Favorita: ${view.name}`} aria-pressed={!!view.favorite}
+              title={view.favorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
+              onClick={() => {
+                const ok = saveViews(views.map(v => v === view ? { ...v, favorite: !v.favorite } : v))
+                setError(ok ? '' : 'No se pudo actualizar la vista en este navegador.')
+              }}
+            >
+              <Star size={15} fill={view.favorite ? 'currentColor' : 'none'} className={view.favorite ? 'text-accent' : ''} />
+            </Button>
+            <Button
               type="button" size="sm" variant="secondary" className="max-w-44"
               title={view.name} onClick={() => onApply(view.query)}
             >
@@ -89,7 +98,7 @@ export function InboxSavedViewShortcuts({ views, onApply, saveViews }: {
               aria-label={`Eliminar vista ${view.name}`}
               onClick={() => remove(view.name)}
             >
-              ×
+              <X size={14} />
             </Button>
           </li>
         ))}

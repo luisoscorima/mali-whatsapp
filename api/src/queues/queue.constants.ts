@@ -27,6 +27,5 @@ export const MaintenanceJobName = {
 } as const;
 
 export const AUDIT_PURGE_MS = 24 * 60 * 60 * 1000;
-export const EDUCATION_LEAD_EXPIRE_MS = 60 * 60 * 1000;
 /** Poll SLA first-reply breaches (business minutes). */
 export const EDUCATION_SLA_FIRST_REPLY_MS = 60 * 1000;

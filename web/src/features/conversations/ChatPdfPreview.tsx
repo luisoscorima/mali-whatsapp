@@ -1,3 +1,4 @@
+import { RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/shadcn/tooltip'
@@ -103,10 +104,7 @@ export function ChatPdfPreview({ downloadUrl }: ChatPdfPreviewProps) {
                   aria-label="Reintentar"
                   onClick={() => setAttempt((current) => current + 1)}
                 >
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="M21 12a9 9 0 1 1-2.6-6.3" />
-                    <path d="M21 3v6h-6" />
-                  </svg>
+                  <RefreshCw size={16} />
                 </button>
               </TooltipTrigger>
               <TooltipContent>Reintentar</TooltipContent>

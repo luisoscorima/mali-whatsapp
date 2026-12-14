@@ -165,6 +165,23 @@ export class EducationLeadWorkflowService {
     }
   }
 
+  /** Nombres de mali-whatsapp para lo que ONE devuelve por correo y slug (panel junto al chat). */
+  async labelsForOne(advisorEmail: string | null, stageSlug: string) {
+    const [advisor, stage] = await Promise.all([
+      advisorEmail ? this.prisma.users.findFirst({
+        where: { email: { equals: advisorEmail, mode: 'insensitive' } },
+        select: { email: true, first_name: true, last_name: true },
+      }) : null,
+      this.prisma.lead_status_definitions.findFirst({
+        where: { area: 'educacion', slug: stageSlug }, select: { label: true },
+      }),
+    ]);
+    return {
+      advisor_label: advisor ? formatAdvisorLabel(advisor) : advisorEmail,
+      stage_label: stage?.label ?? stageSlug,
+    };
+  }
+
   async assertCanAccessCycle(user: AuthUser, id: number, contactId?: number): Promise<void> {
     const cycle = await this.prisma.education_lead_cycles.findUnique({
       where: { id, ...cycleSegmentAccessWhere() },
@@ -753,7 +770,7 @@ export class EducationLeadWorkflowService {
             { user_areas: { some: { area: { in: EDUCATION_AREAS } } } },
             userWorksArea('educacion')],
         },
-        select: { id: true, email: true, first_name: true, last_name: true, area: true, is_master: true,
+        select: { id: true, email: true, first_name: true, last_name: true, area: true, is_master: true, role_slug: true,
           user_areas: { select: { area: true } },
           memberships: { where: { active: true }, include: {
             business_area: { select: { slug: true } },
@@ -770,6 +787,11 @@ export class EducationLeadWorkflowService {
     return { advisors: users.map((user) => ({
       // ONE empareja por correo (historial de etapas, asesor de Anura).
       id: user.id, label: formatAdvisorLabel(user), email: user.email.toLowerCase(),
+      // ONE reparte con esto («Asignar automáticamente», fase 5), con la misma regla que userWorksArea al aceptar el asesor.
+      role: user.role_slug,
+      all_programs: user.memberships.some((m) => m.business_area.slug === 'educacion' && m.access_mode === 'all'),
+      programs: [...new Set(user.memberships.filter((m) => m.business_area.slug === 'educacion')
+        .flatMap((m) => m.programs.filter((grant) => grant.program.active).map((grant) => grant.program.slug)))],
       areas: user.is_master ? EDUCATION_AREAS : educationAreasOf(user),
     })), statuses };
   }
@@ -2224,42 +2246,6 @@ export class EducationLeadWorkflowService {
    * (set by post-activation writers). Historical opens with NULL deadline
    * are excluded; close them via the reviewable historical batch script.
    */
-  async expireDueCycles(limit = 200) {
-    if (!(await this.isAttentionV1Enabled())) return { expired: 0 };
-    const now = new Date();
-    const due = await this.prisma.education_lead_cycles.findMany({
-      where: {
-        closed_at: null,
-        inactivity_deadline_at: { not: null, lte: now },
-      },
-      orderBy: { inactivity_deadline_at: 'asc' },
-      take: limit,
-      select: { id: true, inactivity_deadline_at: true },
-    });
-    let expired = 0;
-    for (const row of due) {
-      const updated = await this.prisma.$transaction(async (tx) => {
-      const result = await tx.education_lead_cycles.updateMany({
-        where: {
-          id: row.id,
-          closed_at: null,
-          // Re-check so a concurrent renewal does not get closed.
-          inactivity_deadline_at: { not: null, lte: now },
-        },
-        data: {
-          closed_at: now,
-          close_reason: 'expired',
-          updated_at: now,
-        },
-      });
-      if (result.count) await endLeadConversationLinks(tx, row.id, now);
-      return result;
-      });
-      expired += updated.count;
-    }
-    return { expired };
-  }
-
   /** Route lead-owned attribute writes from contact save onto the open cycle. */
   async writeLeadAttributesFromContactSave(
     contactId: number,

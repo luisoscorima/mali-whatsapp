@@ -1,3 +1,4 @@
+import { Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
 import { notify } from '@/shared/notify'
@@ -90,7 +91,9 @@ export function InboxScheduledMessagesDialog({
         <DialogContent className="w-[min(96vw,480px)]">
           <DialogHeader className="flex items-center justify-between gap-3">
             <DialogTitle>Mensajes programados</DialogTitle>
-            <DialogClose className="border-0 px-2">✕</DialogClose>
+            <DialogClose className="grid size-9 place-items-center border-0 p-0 pointer-coarse:size-11" aria-label="Cerrar">
+              <X size={18} />
+            </DialogClose>
           </DialogHeader>
           <DialogBody className="space-y-3">
             {loading ? (
@@ -126,19 +129,7 @@ export function InboxScheduledMessagesDialog({
                         {cancellingId === msg.id ? (
                           '…'
                         ) : (
-                          <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.75"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden
-                          >
-                            <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" />
-                          </svg>
+                          <Trash2 size={18} />
                         )}
                       </Button>
                     </div>

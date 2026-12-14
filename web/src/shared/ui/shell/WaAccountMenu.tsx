@@ -1,4 +1,8 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { ChartNoAxesCombined, Settings, ShieldCheck, Type } from 'lucide-react'
+import { ChatReadingContext } from '@/shared/theme/chatReading'
+import { Button } from '@/shared/ui/shadcn/button'
+import { PERMISSION, userHasPermission } from '@/shared/auth/permissions'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiClient, type AuthUser } from '@/shared/api'
 import { areaLabel } from '@/features/admin/areaLabels'
@@ -14,6 +18,7 @@ type WaAccountMenuProps = {
 
 export function WaAccountMenu({ user, onUserUpdate }: WaAccountMenuProps) {
   const navigate = useNavigate()
+  const openReading = useContext(ChatReadingContext)
   const [open, setOpen] = useState(false)
   const railInitial = user.email ? user.email.charAt(0).toUpperCase() : '?'
   // Tras unificar CA/EP en categorías, un solo allowedArea "educacion" ya no
@@ -52,7 +57,7 @@ export function WaAccountMenu({ user, onUserUpdate }: WaAccountMenuProps) {
       <PopoverContent
         side="right"
         align="end"
-        className="wa-rail__account-popover w-64 p-0"
+        className="wa-rail__account-popover max-h-[min(85dvh,var(--radix-popover-content-available-height))] w-64 overflow-y-auto p-0"
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
         <div className="border-b border-line px-4 py-3">
@@ -66,6 +71,16 @@ export function WaAccountMenu({ user, onUserUpdate }: WaAccountMenuProps) {
         </div>
 
         <PalettePicker />
+        {userHasPermission(user, PERMISSION.CONVERSATIONS_MANAGE) && (
+          <div className="border-b border-line p-2">
+            <Button variant="ghost" className="h-10 w-full justify-start px-2" onClick={() => {
+              setOpen(false)
+              requestAnimationFrame(openReading)
+            }}>
+              <Type size={16} /> Lectura del chat
+            </Button>
+          </div>
+        )}
 
         {showAreaSwitch ? (
           <WaAreaSwitchPanel
@@ -83,28 +98,28 @@ export function WaAccountMenu({ user, onUserUpdate }: WaAccountMenuProps) {
           user.canEditBusinessHours ? (
             <Link
               to="/settings"
-              className="rounded-md px-2 py-1.5 text-sm hover:bg-accent-soft"
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent-soft"
               onClick={() => setOpen(false)}
             >
-              Ajustes
+              <Settings size={16} /> Ajustes
             </Link>
           ) : null}
           {user.isMaster || user.canViewAuditLogs || user.canViewReports ? (
             <Link
               to="/reports"
-              className="rounded-md px-2 py-1.5 text-sm hover:bg-accent-soft"
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent-soft"
               onClick={() => setOpen(false)}
             >
-              Reportes
+              <ChartNoAxesCombined size={16} /> Reportes
             </Link>
           ) : null}
           {user.isMaster ? (
             <Link
               to="/admin"
-              className="rounded-md px-2 py-1.5 text-sm hover:bg-accent-soft"
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent-soft"
               onClick={() => setOpen(false)}
             >
-              Administración
+              <ShieldCheck size={16} /> Administración
             </Link>
           ) : null}
         </div>

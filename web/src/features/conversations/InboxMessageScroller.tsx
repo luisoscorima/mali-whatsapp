@@ -1,3 +1,4 @@
+import { ArrowDown } from 'lucide-react'
 import {
   forwardRef,
   useCallback,
@@ -50,14 +51,18 @@ export const InboxMessageScroller = forwardRef<
   ref,
 ) {
   const viewportRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const viewportSize = useRef({ width: 0, height: 0, scrollHeight: 0 })
   const [showJump, setShowJump] = useState(false)
   const anchorRef = useRef<{ height: number; top: number } | null>(null)
+  const pinnedRef = useRef(true)
   const previousTopRef = useRef(0)
   const userScrollRef = useRef(false)
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     const el = viewportRef.current
     if (!el) return
+    pinnedRef.current = true
     el.scrollTo({ top: el.scrollHeight, behavior })
     setShowJump(false)
   }, [])
@@ -67,11 +72,32 @@ export const InboxMessageScroller = forwardRef<
       const el = viewportRef.current?.querySelector(`#chat-msg-${messageId}`)
       if (el instanceof HTMLElement) {
         el.scrollIntoView({ behavior, block: 'center' })
+        pinnedRef.current = nearBottom(viewportRef.current!, 4)
         setShowJump(!nearBottom(viewportRef.current!))
       }
     },
     [],
   )
+
+  // El teclado, la ficha y las citas cambian el tamaño útil sin cambiar de hilo.
+  // Seguir el final únicamente si el usuario estaba allí antes del cambio.
+  useLayoutEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      viewportSize.current = { width: el.clientWidth, height: el.clientHeight, scrollHeight: el.scrollHeight }
+      if (!el.clientHeight || anchorRef.current) return
+      if (pinnedRef.current) {
+        userScrollRef.current = false
+        el.scrollTop = el.scrollHeight
+      }
+      previousTopRef.current = el.scrollTop
+      setShowJump(!nearBottom(el))
+    })
+    observer.observe(el)
+    if (contentRef.current) observer.observe(contentRef.current)
+    return () => observer.disconnect()
+  }, [])
 
   useImperativeHandle(
     ref,
@@ -121,6 +147,10 @@ export const InboxMessageScroller = forwardRef<
     if (!el) return
 
     function onScroll() {
+      // WebKit puede emitir scroll por el reajuste del teclado antes del ResizeObserver.
+      const { width, height, scrollHeight } = viewportSize.current
+      if (width !== el!.clientWidth || height !== el!.clientHeight || scrollHeight !== el!.scrollHeight) return
+      pinnedRef.current = nearBottom(el!, 4)
       setShowJump(!nearBottom(el!))
       const top = el!.scrollTop
       const previousTop = previousTopRef.current
@@ -172,7 +202,7 @@ export const InboxMessageScroller = forwardRef<
         }}
         tabIndex={0}
       >
-        {children}
+        <div ref={contentRef} className="chat-thread-stack">{children}</div>
       </div>
       {showJump || onJumpToLatest ? (
         <Button
@@ -184,7 +214,7 @@ export const InboxMessageScroller = forwardRef<
             onJumpToLatest ? onJumpToLatest() : scrollToBottom('smooth')
           }
         >
-          Ir al final ↓
+          Ir al final <ArrowDown size={16} />
         </Button>
       ) : null}
     </div>

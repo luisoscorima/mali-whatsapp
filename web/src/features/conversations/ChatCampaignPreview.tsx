@@ -1,3 +1,4 @@
+import { FileText, Video } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { summarizePreviewUrl } from '../templates/templatePreviewUtils'
 import type { CampaignMessagePreviewData } from '../campaigns/CampaignMessagePreview'
@@ -16,11 +17,11 @@ export function ChatCampaignPreview({ preview, campaignId }: ChatCampaignPreview
         </div>
       ) : preview.headerMediaType === 'video' ? (
         <div className="chat-campaign-preview__media chat-campaign-preview__media--placeholder">
-          <span aria-hidden="true">🎬</span> Video de cabecera
+          <Video size={16} /> Video de cabecera
         </div>
       ) : preview.headerMediaType === 'document' ? (
         <div className="chat-campaign-preview__media chat-campaign-preview__media--placeholder">
-          <span aria-hidden="true">📎</span> Documento de cabecera
+          <FileText size={16} /> Documento de cabecera
         </div>
       ) : null}
 

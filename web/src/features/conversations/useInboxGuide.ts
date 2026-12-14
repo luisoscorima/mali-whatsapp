@@ -59,17 +59,17 @@ const guideSteps: Record<GuideSection, GuideStep[]> = {
     {
       target: 'inbox-views',
       title: 'Organiza tu bandeja',
-      description: 'Mis chats son las que te asignaron y Sin asignar las que aún no tienen asesor. Sin leer y Sin responder enfocan esa lista. Archivo cambia de lugar.',
+      description: 'Elige Mis chats, Sin asignar o Sin responder. Ajusta la densidad desde el icono de filas junto al título.',
     },
     {
       target: 'inbox-search',
       title: 'Encuentra una conversación',
-      description: 'Busca por nombre o teléfono. Al escribir puedes incluir el texto de los mensajes y buscar en todo el historial.',
+      description: 'Busca por nombre o teléfono. Puedes incluir mensajes y todo el historial. Abre los comandos con Ctrl + K o con el botón junto al buscador.',
     },
     {
       target: 'inbox-filters',
       title: 'Afina la lista',
-      description: 'Línea, segmentos, fechas y ventana se suman a la vista de arriba. Cuando apliques filtros, usa el disquete junto al buscador para guardar la vista.',
+      description: 'Línea, segmentos, fechas y ventana se suman a la vista de arriba. Cuando apliques filtros, guarda la vista con el disquete y marca la estrella para fijarla al inicio.',
     },
     {
       target: 'inbox-conversations',

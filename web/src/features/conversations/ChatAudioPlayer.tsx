@@ -1,3 +1,4 @@
+import { Download, Pause, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/shadcn/tooltip'
 
@@ -100,11 +101,7 @@ export function ChatAudioPlayer({
                 aria-label="Descargar"
                 onClick={onDownload}
               >
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                  <path d="M12 4v12" />
-                  <path d="m7 12 5 5 5-5" />
-                  <path d="M5 20h14" />
-                </svg>
+                <Download size={16} />
               </a>
             </TooltipTrigger>
             <TooltipContent>Descargar</TooltipContent>
@@ -154,14 +151,9 @@ export function ChatAudioPlayer({
             onClick={toggle}
           >
             {playing ? (
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="5" width="4" height="14" rx="1" />
-                <rect x="14" y="5" width="4" height="14" rx="1" />
-              </svg>
+              <Pause size={16} fill="currentColor" />
             ) : (
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-                <path d="M8 5.5v13l11-6.5-11-6.5Z" />
-              </svg>
+              <Play size={16} fill="currentColor" />
             )}
           </button>
         </TooltipTrigger>
@@ -197,11 +189,7 @@ export function ChatAudioPlayer({
               aria-label="Descargar"
               onClick={onDownload}
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                <path d="M12 4v12" />
-                <path d="m7 12 5 5 5-5" />
-                <path d="M5 20h14" />
-              </svg>
+              <Download size={16} />
             </a>
           </TooltipTrigger>
           <TooltipContent>Descargar</TooltipContent>

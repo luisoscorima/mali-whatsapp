@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { MALI_LOGO_URL } from '@/shared/brand'
 import { notify } from '@/shared/notify'
-import { useTheme } from '@/shared/theme/useTheme'
+import { ThemeToggle } from '@/shared/theme/ThemeToggle'
 import { apiClient } from '../../shared/api'
 import { GoogleLogoIcon } from './GoogleLogoIcon'
 import { WaveBackground } from './WaveBackground'
@@ -11,7 +11,6 @@ export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
-  const { toggleTheme } = useTheme()
   const [checking, setChecking] = useState(true)
   const [googleEnabled, setGoogleEnabled] = useState(false)
   const [redirecting, setRedirecting] = useState(false)
@@ -77,15 +76,7 @@ export function LoginPage() {
 
       <WaveBackground />
 
-      <button
-        type="button"
-        className="theme-toggle login-theme-toggle"
-        onClick={toggleTheme}
-        title="Modo claro / oscuro"
-        aria-label="Cambiar tema"
-      >
-        ◐
-      </button>
+      <ThemeToggle className="login-theme-toggle" />
 
       <div className="login-page">
         <div className="login-stack">

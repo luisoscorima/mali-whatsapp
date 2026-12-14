@@ -105,13 +105,10 @@ export class MaintenanceQueueProcessor extends WorkerHost {
         await this.campaignJobs.resumeQueuedCampaigns();
         return;
 
-      case MaintenanceJobName.EXPIRE_EDUCATION_LEADS: {
-        const result = await this.educationLeads.expireDueCycles();
-        if (result.expired > 0) {
-          this.logger.log(`Leads Educación: ${result.expired} ciclo(s) vencido(s)`);
-        }
+      case MaintenanceJobName.EXPIRE_EDUCATION_LEADS:
+        // Fase 5: ONE cierra por inactividad (EP 60 días, resto 30) y lo copia aquí; mali-whatsapp ya no vence ciclos.
+        // shortcut: el job repetido que ya está en Redis sigue llegando cada hora y no hace nada; quitarlo con removeJobScheduler.
         return;
-      }
 
       case MaintenanceJobName.EDUCATION_SLA_FIRST_REPLY: {
         const result = await this.educationLeads.createSlaFirstReplyAlerts();

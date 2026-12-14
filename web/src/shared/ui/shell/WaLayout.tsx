@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 type WaLayoutVariant = 'inbox' | 'simple' | 'span-main'
 
@@ -29,6 +29,6 @@ export function WaLayout({
   )
 }
 
-export function WaPageContents({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`wa-contents ${className}`}>{children}</div>
+export function WaPageContents({ children, className = '', style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
+  return <div style={style} className={`wa-contents ${className}`}>{children}</div>
 }

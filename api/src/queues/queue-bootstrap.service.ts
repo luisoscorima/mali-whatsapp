@@ -4,7 +4,6 @@ import type { Queue } from 'bullmq';
 import { CAMPAIGN_SCHEDULE_POLL_MS } from '../campaigns/campaign-config.util';
 import {
   AUDIT_PURGE_MS,
-  EDUCATION_LEAD_EXPIRE_MS,
   EDUCATION_SLA_FIRST_REPLY_MS,
   MAINTENANCE_QUEUE,
   MaintenanceJobName,
@@ -70,15 +69,6 @@ export class QueueBootstrapService implements OnModuleInit {
       MaintenanceJobName.AUDIT_PURGE,
       { source: 'startup' },
       REPEAT_JOB_OPTS,
-    );
-
-    await this.maintenanceQueue.add(
-      MaintenanceJobName.EXPIRE_EDUCATION_LEADS,
-      {},
-      {
-        ...REPEAT_JOB_OPTS,
-        repeat: { every: EDUCATION_LEAD_EXPIRE_MS, key: 'expire-education-leads' },
-      },
     );
 
     await this.maintenanceQueue.add(

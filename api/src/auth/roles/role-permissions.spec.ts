@@ -12,6 +12,14 @@ describe('role permissions', () => {
     );
   });
 
+  it('only coordinators (and master) assign chats, because that changes the cycle advisor', () => {
+    expect(ROLE_PERMISSIONS.coordinador).toContain(PERMISSION.CONVERSATIONS_ASSIGN);
+    expect(ROLE_PERMISSIONS.master).toContain(PERMISSION.CONVERSATIONS_ASSIGN);
+    for (const role of ['supervisor', 'asesor_comercial', 'gestor', 'analista'] as const) {
+      expect(ROLE_PERMISSIONS[role]).not.toContain(PERMISSION.CONVERSATIONS_ASSIGN);
+    }
+  });
+
   it('keeps every permission represented in the admin roles catalog', () => {
     expect(() => assertPermissionCatalogComplete()).not.toThrow();
   });

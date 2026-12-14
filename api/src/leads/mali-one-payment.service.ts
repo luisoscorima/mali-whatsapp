@@ -110,6 +110,27 @@ export class MaliOnePaymentService {
     }
   }
 
+  /** Panel junto al chat: el ciclo según ONE (etapa, asesor, próxima tarea, captación, pago y enlace a la ficha). */
+  async cycleSummary(waCycleId: number): Promise<{ cycle: Record<string, unknown> & {
+    stage_slug: string; advisor_email: string | null; ficha_url: string | null;
+  } | null }> {
+    const { base, token } = this.assertConfigured();
+    const url = `${base}/api/crm-educacion/internal/cycles/by-wa/${waCycleId}`;
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json', 'x-crm-educacion-service-token': token },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<{ cycle: Record<string, unknown> & {
+        stage_slug: string; advisor_email: string | null; ficha_url: string | null;
+      } | null }>;
+    } catch (err) {
+      this.logger.warn(`ONE ciclo ${waCycleId} falló: ${err instanceof Error ? err.message : err}`);
+      throw new ServiceUnavailableException('No se pudo consultar MALI ONE');
+    }
+  }
+
   async associate(input: {
     waCycleId: number;
     waContactId?: number;

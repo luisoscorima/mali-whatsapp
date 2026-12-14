@@ -1,6 +1,6 @@
+import { AudioLines, Download, Eye, FileText, Image as ImageIcon, Megaphone, Paperclip, Sparkles, Sticker, Video } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { apiClient } from '../../shared/api/api-client'
-import { formatDateTime } from '../../shared/format'
 import { notify } from '../../shared/notify'
 import { renderWhatsAppText } from '../../shared/whatsappFormat'
 import { cn } from '../../lib/utils'
@@ -18,6 +18,14 @@ const ChatPdfPreview = lazy(() =>
 const ChatPdfLightbox = lazy(() =>
   import('./ChatPdfLightbox').then((m) => ({ default: m.ChatPdfLightbox })),
 )
+
+// La fecha ya está en el separador diario del hilo. Ambos usan la hora de Lima.
+const messageTime = new Intl.DateTimeFormat('es-PE', {
+  timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+const messageDate = new Intl.DateTimeFormat('es-PE', {
+  timeZone: 'America/Lima', dateStyle: 'medium', timeStyle: 'medium',
+})
 
 export type ChatMessage = {
   id: number
@@ -54,14 +62,14 @@ function bodyWithoutBracketButtons(
   return trimmed.slice(0, -suffix.length).replace(/\n+$/, '')
 }
 
-function mediaIcon(type: string): string {
-  if (type === 'image') return '📷'
-  if (type === 'video') return '🎬'
-  if (type === 'audio' || type === 'voice') return '🎵'
-  if (type === 'document') return '📎'
-  if (type === 'sticker') return '🎭'
-  if (type === 'campaign') return '📢'
-  return '📎'
+function mediaIcon(type: string) {
+  if (type === 'image') return ImageIcon
+  if (type === 'video') return Video
+  if (type === 'audio' || type === 'voice') return AudioLines
+  if (type === 'document') return FileText
+  if (type === 'sticker') return Sticker
+  if (type === 'campaign') return Megaphone
+  return Paperclip
 }
 
 function mediaLabel(type: string): string {
@@ -148,10 +156,7 @@ function MediaHoverActions({
       <Tooltip>
         <TooltipTrigger asChild>
           <button type="button" className="chat-image-action" aria-label={viewLabel} onClick={onView}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
-              <circle cx="12" cy="12" r="2.5" />
-            </svg>
+            <Eye size={18} />
           </button>
         </TooltipTrigger>
         <TooltipContent>{viewLabel}</TooltipContent>
@@ -165,11 +170,7 @@ function MediaHoverActions({
               aria-label="Descargar"
               onClick={onDownload}
             >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                <path d="M12 4v12" />
-                <path d="m7 12 5 5 5-5" />
-                <path d="M5 20h14" />
-              </svg>
+              <Download size={18} />
             </a>
           </TooltipTrigger>
           <TooltipContent>Descargar</TooltipContent>
@@ -204,6 +205,7 @@ export function ChatMessageBubble({
 }: ChatMessageBubbleProps) {
   const [imageOpen, setImageOpen] = useState(false)
   const [pdfOpen, setPdfOpen] = useState(false)
+  const sentAt = new Date(message.created_at)
   const outbound = message.direction === 'outbound'
   const mt = message.message_type.toLowerCase()
   const mediaUrl = message.media_preview?.url
@@ -223,6 +225,7 @@ export function ChatMessageBubble({
     event.preventDefault()
     void downloadMedia()
   }
+  const MediaIcon = mediaIcon(mt)
   const showTypeRow =
     isMediaType(mt) || (mt === 'campaign' && !message.campaign_preview)
   const campPreview = message.campaign_preview
@@ -248,7 +251,7 @@ export function ChatMessageBubble({
     >
       {authorLabel ? (
         <span className="chat-bubble__author-tag" title={`Enviado por ${authorLabel}`}>
-          {authorLabel === 'IA' ? <span aria-hidden="true">✨ </span> : null}
+          {authorLabel === 'IA' ? <Sparkles size={14} /> : null}
           {authorLabel}
         </span>
       ) : null}
@@ -272,7 +275,7 @@ export function ChatMessageBubble({
       {showTypeRow ? (
         <div className="chat-bubble__type" title={mediaLabel(mt) || mt}>
           <span className="chat-msg-type-icon" aria-hidden="true">
-            {mediaIcon(mt)}
+            <MediaIcon size={16} />
           </span>
           <span className="chat-msg-type-label">{mediaLabel(mt) || mt}</span>
         </div>
@@ -433,21 +436,20 @@ export function ChatMessageBubble({
       ) : null}
 
       <div className="chat-bubble__meta">
-        {formatDateTime(message.created_at)}
+        <time dateTime={message.created_at} title={messageDate.format(sentAt)}>{messageTime.format(sentAt)}</time>
+        {outbound && message.delivery ? (
+          <ChatDeliveryStatus
+            delivery={message.delivery}
+            onRetry={
+              message.delivery.status === 'failed' &&
+              message.delivery.retryable !== false &&
+              onRetry
+                ? () => onRetry(message)
+                : undefined
+            }
+          />
+        ) : null}
       </div>
-
-      {outbound && message.delivery ? (
-        <ChatDeliveryStatus
-          delivery={message.delivery}
-          onRetry={
-            message.delivery.status === 'failed' &&
-            message.delivery.retryable !== false &&
-            onRetry
-              ? () => onRetry(message)
-              : undefined
-          }
-        />
-      ) : null}
 
       {message.reaction?.emoji ? (
         <span

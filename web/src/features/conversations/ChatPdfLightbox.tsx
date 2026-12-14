@@ -1,3 +1,4 @@
+import { Minus, Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist'
 import {
@@ -158,17 +159,17 @@ export function ChatPdfLightbox({ open, downloadUrl, onOpenChange }: ChatPdfLigh
           ) : null}
         </div>
         <DialogClose className="chat-image-lightbox__close" aria-label="Cerrar">
-          ×
+          <X size={20} />
         </DialogClose>
         <div className="chat-image-lightbox__zoom" onClick={(event) => event.stopPropagation()}>
-          <button type="button" onClick={() => changeZoom(-ZOOM_STEP)} disabled={zoom <= MIN_ZOOM}>
-            −
+          <button type="button" aria-label="Reducir zoom" onClick={() => changeZoom(-ZOOM_STEP)} disabled={zoom <= MIN_ZOOM}>
+            <Minus size={18} />
           </button>
-          <button type="button" onClick={() => setZoom(MIN_ZOOM)}>
+          <button type="button" aria-label={'Restablecer zoom, actual ' + Math.round(zoom * 100) + '%'} onClick={() => setZoom(MIN_ZOOM)}>
             {Math.round(zoom * 100)}%
           </button>
-          <button type="button" onClick={() => changeZoom(ZOOM_STEP)} disabled={zoom >= MAX_ZOOM}>
-            +
+          <button type="button" aria-label="Aumentar zoom" onClick={() => changeZoom(ZOOM_STEP)} disabled={zoom >= MAX_ZOOM}>
+            <Plus size={18} />
           </button>
         </div>
       </DialogContent>

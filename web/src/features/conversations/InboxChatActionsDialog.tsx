@@ -1,3 +1,4 @@
+import { Bot, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { apiClient } from '@/shared/api'
 import { notify } from '@/shared/notify'
@@ -181,6 +182,7 @@ export function InboxChatActionsDialog({
                 {(['bot', 'human'] as const).map((mode) => (
                   <Button
                     key={mode}
+                    aria-pressed={status === mode}
                     type="button"
                     variant={status === mode ? 'default' : 'outline'}
                     size="icon-sm"
@@ -189,7 +191,7 @@ export function InboxChatActionsDialog({
                     title={mode === 'bot' ? 'Bot' : 'Asesor'}
                     aria-label={mode === 'bot' ? 'Modo Bot' : 'Modo Asesor'}
                   >
-                    <span aria-hidden>{mode === 'bot' ? '🤖' : '👤'}</span>
+                    {mode === 'bot' ? <Bot size={18} /> : <UserRound size={18} />}
                   </Button>
                 ))}
               </div>

@@ -1,3 +1,4 @@
+import { Copy, EllipsisVertical, Reply, Smile } from 'lucide-react'
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import {
@@ -58,32 +59,32 @@ export function ChatMessageBubbleMenu({
             aria-label="Opciones del mensaje"
             title="Opciones"
           >
-            ⋮
+            <EllipsisVertical size={18} />
           </DropdownMenuTrigger>
         </div>
       </div>
       <DropdownMenuContent align={menuOpen ? 'end' : 'center'} className="w-44">
-        <DropdownMenuItem
+        <DropdownMenuItem className="gap-2 pointer-coarse:min-h-11"
           onSelect={() => {
             onReply()
             setMenuOpen(false)
           }}
         >
-          Responder
+          <Reply size={16} /> Responder
         </DropdownMenuItem>
         {hasCopyText ? (
-          <DropdownMenuItem
+          <DropdownMenuItem className="gap-2 pointer-coarse:min-h-11"
             onSelect={() => {
               onCopy()
               setMenuOpen(false)
             }}
           >
-            Copiar texto
+            <Copy size={16} /> Copiar texto
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuSeparator />
         <div className="px-2 py-1.5">
-          <p className="mb-1 text-xs text-muted">Reaccionar</p>
+          <p className="mb-1 flex items-center gap-2 text-xs text-muted"><Smile size={16} /> Reaccionar</p>
           <div className="flex flex-wrap gap-1">
             {QUICK_REACTIONS.map((emoji) => (
               <button

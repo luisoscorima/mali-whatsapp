@@ -2,6 +2,34 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-13 — Iconos de navegación y chat
+
+- Plantillas usa el icono de documento con líneas en la barra lateral, el menú móvil y la paleta de comandos.
+- Conversaciones vuelve al globo redondo y Contactos a las dos siluetas. Campañas conserva el megáfono. En la navegación y el inicio de sesión, la luna activa el modo oscuro y el sol activa el modo claro.
+- La navegación, el editor, la guía, los menús de mensaje y los controles de adjuntos usan Lucide. Se mantienen el símbolo de WhatsApp y los emojis del contenido y las reacciones.
+- El pie del mensaje distingue enviado, entregado y leído con una marca, dos marcas y dos marcas azules. Se conservan las etiquetas y la opción de reintentar cuando corresponde.
+- En modo oscuro se reduce el brillo del fondo de los mensajes salientes para mejorar el contraste de los estados. También se oscurecen los iconos de envío y micrófono sobre el botón de color.
+- El editor y el menú de cada globo tienen áreas táctiles de al menos 44 × 44 px. Con poco espacio, el botón de notas muestra solo el icono y conserva su nombre accesible.
+
+## 2026-12-13 — Tipografía de la interfaz
+
+- Nuevo diálogo de lectura con vista previa, cuatro fuentes, seis tamaños y tres interlineados. Las preferencias se guardan por cuenta en el navegador. El cuerpo de los mensajes y el editor usan 16 px por defecto.
+- Source Sans 3 y Atkinson Hyperlegible Next se sirven desde la web con sus licencias SIL OFL. Solo se cargan cuando se usan.
+- Inter variable sustituye a Manrope en la web, incluido el chat. Las variantes latina normal y cursiva se sirven localmente, con fuentes del sistema y emojis como respaldo. Se conserva Ubuntu Mono para el texto monoespaciado.
+
+## 2026-12-13 — Alineación de mensajes y teclado móvil
+
+- Los globos reservan espacio lateral para el menú de acciones, visible en pantallas táctiles. La hora de Lima y el estado de envío comparten pie. La fecha completa se conserva en el título de la hora.
+- Si el usuario estaba al final del hilo, la vista sigue el último mensaje al cambiar el tamaño del editor, girar la pantalla, cargar una imagen o ajustar los paneles. Al leer el historial se evita el salto automático al final.
+- Con poca altura se compacta la cabecera y se puede ampliar con la flecha. Se extiende el tamaño de escritura de 16 px a móviles en horizontal y se respetan los márgenes seguros en la vista apaisada.
+
+## 2026-12-13 — Productividad de la bandeja en escritorio y móvil
+
+- Se unifican los controles de la bandeja y la navegación con shadcn, Tailwind y Lucide. La paleta de comandos con cmdk reutiliza los permisos del menú.
+- Anchos ajustables, tres densidades, favoritas y aviso de cierre próximo para conversaciones pendientes. Las preferencias quedan en el navegador por usuario y área.
+- Ficha contextual acoplada o superpuesta según el espacio, con acceso opcional al CRM de Educación. Se conservan los flujos actuales de atención, edición y asignación.
+- El editor se distribuye según el ancho disponible en el chat. Los segmentos y filtros actualizan el contraste al cambiar de tema sin recargar.
+
 ## 2026-11-26 — Composer: drag & drop de adjuntos
 
 - Soltar JPEG/PNG, MP4, audio o PDF en el composer (mismas reglas que el clip); highlight al arrastrar.

@@ -4,6 +4,55 @@
 @import './styles/inbox.css';
 @import './styles/login.css';
 
+/* Inter latino variable de Fontsource 5.3.2. Licencia en public/fonts/inter. */
+@font-face {
+  font-family: 'Inter var';
+  src: url('/fonts/inter/inter-latin-wght-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter var';
+  src: url('/fonts/inter/inter-latin-wght-italic.woff2') format('woff2');
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  src: url('/fonts/source-sans-3/source-sans-3-latin-wght-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  src: url('/fonts/source-sans-3/source-sans-3-latin-wght-italic.woff2') format('woff2');
+  font-style: italic;
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-wght-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  src: url('/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-wght-italic.woff2') format('woff2');
+  font-style: italic;
+  font-weight: 200 800;
+  font-display: swap;
+}
+
 :root {
   --ink: #121418;
   --muted: rgba(18, 20, 24, 0.55);
@@ -18,7 +67,7 @@
   --wa-bubble-in-border: rgba(0, 0, 0, 0.06);
   --wa-active: color-mix(in srgb, var(--accent) 14%, transparent);
   --wa-active-border: var(--accent);
-  --font-sans: 'Manrope', system-ui, sans-serif;
+  --font-sans: 'Inter var', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
   --font-mono: 'Ubuntu Mono', ui-monospace, monospace;
 }
 
@@ -41,8 +90,6 @@
   --color-wa-header-bg: var(--wa-header-bg);
   --color-wa-compose-bg: var(--wa-compose-bg);
   --color-input: var(--input-bg);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
 }
 
 html[data-theme='dark'] {
@@ -166,7 +213,7 @@ select {
 /* iOS Safari hace zoom al focus si el control queda < 16px. Las clases
    (.inbox-compose-textarea, .inbox-search-input, .text-sm) ganan al selector
    de elemento; !important mantiene el umbral en móvil. */
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1024px) {
   input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
   textarea,
   select {

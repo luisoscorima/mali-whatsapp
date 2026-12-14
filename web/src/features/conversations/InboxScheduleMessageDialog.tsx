@@ -1,3 +1,4 @@
+import { SendHorizontal, X } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Button } from '@/shared/ui/shadcn/button'
 import {
@@ -121,7 +122,9 @@ export function InboxScheduleMessageDialog({
       >
         <DialogHeader className="flex items-center justify-between gap-3">
           <DialogTitle>Programar mensaje</DialogTitle>
-          <DialogClose className="border-0 px-2" aria-label="Cerrar">✕</DialogClose>
+          <DialogClose className="grid size-9 place-items-center border-0 p-0 pointer-coarse:size-11" aria-label="Cerrar">
+            <X size={18} />
+          </DialogClose>
         </DialogHeader>
         <DialogBody className="space-y-4">
           <div>
@@ -173,9 +176,7 @@ export function InboxScheduleMessageDialog({
               onClick={() => void submit()}
             >
               {busy ? '…' : (
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M21 3l-6.5 18-3.6-7.9L3 9.5 21 3ZM10.9 13.1 21 3" />
-                </svg>
+                <SendHorizontal size={20} strokeWidth={1.75} />
               )}
             </Button>
           </div>

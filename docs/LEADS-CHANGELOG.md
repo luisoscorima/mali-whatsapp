@@ -2,6 +2,35 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-14 — El chat muestra el ciclo según MALI ONE (fase 5)
+
+- Nueva ruta `GET /api/leads/one/cycle?waCycleId=` (mismos permisos que `payments/link`). Pide a ONE
+  `internal/cycles/by-wa/:id` y traduce el correo del asesor y la etapa a los nombres de mali-whatsapp.
+- La cabecera del chat de Educación muestra el bloque «En MALI ONE»: etapa, asesor, próxima tarea y el enlace
+  «Abrir ficha en ONE». Es de solo lectura; el selector de etapas permitidas sigue igual. Si ONE no responde, el
+  bloque no aparece y el chat sigue.
+- El bloque ocupa su propia fila en la cabecera (`web/src/styles/inbox.css`, `.inbox-chat-header-context--one`).
+
+## 2026-12-13 — Solo coordinadores asignan chats (fase 5)
+
+- El rol `supervisor` ya no tiene `conversations.assign`; ahora solo lo tienen `coordinador` y `master`. Asignar un chat
+  de Educación cambia el asesor del ciclo, y esa decisión queda para coordinación. Los usuarios sin rol siguen con su
+  permiso heredado (`can_assign_conversations`).
+
+## 2026-12-13 — El reparto automático de Educación pasa a MALI ONE (fase 5)
+
+- ONE ya no llama a `POST /api/crm/education/distribute`: reparte sus propios ciclos y copia el asesor aquí por
+  `PATCH education/cycles/:id/assignee`. El endpoint sigue existiendo hasta retirarlo.
+- `GET /api/crm/education/management-catalogs` devuelve por asesor `role`, `programs` (ca, ep…) y `all_programs`
+  (membresía de Educación con acceso a todo), la misma regla que `userWorksArea` usa para aceptar el asesor.
+
+## 2026-12-13 — mali-whatsapp ya no vence ciclos de Educación (fase 5)
+
+- Se quitó el job `expire-education-leads` y `expireDueCycles`. Vencía cada ciclo 60 días después de la llegada, en todas
+  las categorías y aunque la persona siguiera activa, y empujaba ese cierre a ONE.
+- Ahora cierra ONE por inactividad (Extensión profesional 60 días, Cursos de arte y otros 30, contados desde la última
+  interacción) y copia el cierre aquí. `inactivity_deadline_at` se sigue guardando, pero ya no cierra nada.
+
 ## 2026-12-13 — Reenvío de llegadas históricas a MALI ONE (fase 4)
 
 - `POST /api/crm/education/one-arrivals/backfill?after=&limit=&apply=1` (token de servicio CRM): reenvía las llegadas ya

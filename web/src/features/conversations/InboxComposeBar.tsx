@@ -1,3 +1,7 @@
+import {
+  AudioLines, Bold, ChevronDown, ClockPlus, FileText, Image as ImageIcon, Italic, LoaderCircle, Mic,
+  Paperclip, SendHorizontal, Smile, Square, Trash2, Video, X, Zap,
+} from 'lucide-react'
 import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { insertAtSelection, selectionHasMarker, wrapSelection } from '@/shared/textSelection'
 
@@ -41,7 +45,7 @@ import {
 } from '@/shared/ui/shadcn/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/shadcn/popover'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
-import { InboxAttachment, InboxTrashIcon, InboxVoiceAttachment, type InboxReplyAttachment } from './InboxAttachment'
+import { InboxAttachment, InboxVoiceAttachment, type InboxReplyAttachment } from './InboxAttachment'
 import { InboxAdvisorNotesPopover } from './InboxAdvisorNotesPopover'
 import { InboxScheduleMessageDialog } from './InboxScheduleMessageDialog'
 import { resolveNotePlaceholders, useAdvisorNotes } from './advisorNotes'
@@ -59,6 +63,7 @@ const MAX_ATTACHMENT_INPUT_BYTES = 50 * MB
 const ATTACH_OPTIONS = [
   {
     key: 'image',
+    icon: ImageIcon,
     label: 'Imagen (JPEG/PNG)',
     accept: 'image/jpeg,image/png',
     mimes: ['image/jpeg', 'image/jpg', 'image/png'],
@@ -66,6 +71,7 @@ const ATTACH_OPTIONS = [
   },
   {
     key: 'video',
+    icon: Video,
     label: 'Video (MP4)',
     accept: 'video/mp4',
     mimes: ['video/mp4'],
@@ -73,6 +79,7 @@ const ATTACH_OPTIONS = [
   },
   {
     key: 'audio',
+    icon: AudioLines,
     label: 'Audio',
     accept: 'audio/mpeg,audio/mp3,audio/ogg,audio/aac,audio/mp4,audio/x-m4a,audio/m4a',
     mimes: ['audio/mpeg', 'audio/mp3', 'audio/ogg', 'application/ogg', 'audio/aac', 'audio/mp4', 'audio/x-m4a', 'audio/m4a'],
@@ -80,6 +87,7 @@ const ATTACH_OPTIONS = [
   },
   {
     key: 'pdf',
+    icon: FileText,
     label: 'PDF',
     accept: 'application/pdf',
     mimes: ['application/pdf'],
@@ -123,107 +131,6 @@ function validateAttachFile(file: File): string | null {
     return 'El archivo supera los 50 MB admitidos para la compresión.'
   }
   return null
-}
-
-export function IconAttach() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-    </svg>
-  )
-}
-
-function IconEmoji() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M8 14s1.5 2 4 2 4-2 4-2" />
-      <line x1="9" y1="9" x2="9.01" y2="9" />
-      <line x1="15" y1="9" x2="15.01" y2="9" />
-    </svg>
-  )
-}
-
-export function IconPostIt() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
-      <path
-        fill="currentColor"
-        opacity="0.2"
-        d="M5.75 2h9.25L20 7.5v11.75A1.75 1.75 0 0 1 18.25 21H5.75A1.75 1.75 0 0 1 4 19.25V3.75A1.75 1.75 0 0 1 5.75 2z"
-      />
-      <path
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M15 2.5H5.75A1.75 1.75 0 0 0 4 4.25v15A1.75 1.75 0 0 0 5.75 21h12.5A1.75 1.75 0 0 0 20 19.25V8L15 2.5z"
-      />
-      <path
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M15 2.5V8h5.5"
-      />
-      <path fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" d="M8 12.5h8M8 16h5" />
-    </svg>
-  )
-}
-
-function IconChevronDown() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <polyline points="6 9 12 15 18 9" />
-    </svg>
-  )
-}
-
-export function IconMicrophone() {
-  return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
-      <rect x="9" y="2.5" width="6" height="12" rx="3" />
-      <path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5v3" />
-    </svg>
-  )
-}
-
-export function IconSend() {
-  return (
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M21 3l-6.5 18-3.6-7.9L3 9.5 21 3ZM10.9 13.1 21 3" />
-    </svg>
-  )
-}
-
-export function IconSchedule() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="12" cy="12" r="9" />
-      <polyline points="12 7 12 12 15.5 14" />
-    </svg>
-  )
-}
-
-function IconBold() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z" />
-      <path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z" />
-    </svg>
-  )
-}
-
-function IconItalic() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <line x1="19" x2="10" y1="4" y2="4" />
-      <line x1="14" x2="5" y1="20" y2="20" />
-      <line x1="15" x2="9" y1="4" y2="20" />
-    </svg>
-  )
 }
 
 export type ReplyToMessage = {
@@ -620,7 +527,7 @@ export function InboxComposeBar({
               title="Cancelar respuesta"
               onClick={() => onClearReplyTo?.()}
             >
-              ×
+              <X size={18} />
             </Button>
           </div>
         ) : null}
@@ -733,7 +640,7 @@ export function InboxComposeBar({
                   voice.cancel()
                 }}
               >
-                <InboxTrashIcon />
+                <Trash2 size={18} className="text-bad" />
               </Button>
               <div className="flex min-w-0 flex-1 items-center gap-2 px-1 text-sm">
                 {voice.status === 'recording' && !fadingOut ? (
@@ -773,13 +680,13 @@ export function InboxComposeBar({
                       aria-label="Adjuntar archivo"
                       data-inbox-guide="chat-attach"
                     >
-                      <IconAttach />
+                      <Paperclip size={20} strokeWidth={1.75} />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
                     {ATTACH_OPTIONS.map((opt) => (
-                      <DropdownMenuItem key={opt.key} onSelect={() => pickAttachment(opt.accept)}>
-                        {opt.label}
+                      <DropdownMenuItem key={opt.key} className="gap-2 pointer-coarse:min-h-11" onSelect={() => pickAttachment(opt.accept)}>
+                        <opt.icon size={16} /> {opt.label}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
@@ -798,7 +705,7 @@ export function InboxComposeBar({
                 <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
                   <PopoverTrigger asChild>
                     <Button type="button" variant="ghost" size="icon-sm" aria-label="Insertar emoji" title="Emoji">
-                      <IconEmoji />
+                      <Smile size={20} strokeWidth={1.75} />
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent align="start" className="w-auto p-2">
@@ -824,7 +731,7 @@ export function InboxComposeBar({
                   aria-label="Negrita"
                   onPressedChange={() => applyFormat('*')}
                 >
-                  <IconBold />
+                  <Bold size={18} />
                 </Toggle>
                 <Toggle
                   size="sm"
@@ -833,7 +740,7 @@ export function InboxComposeBar({
                   aria-label="Cursiva"
                   onPressedChange={() => applyFormat('_')}
                 >
-                  <IconItalic />
+                  <Italic size={18} />
                 </Toggle>
               </div>
 
@@ -856,7 +763,7 @@ export function InboxComposeBar({
                   rows={1}
                   aria-label="Escribe un mensaje"
                   aria-controls={showNotes ? notesListId : undefined}
-                  placeholder="Escribe un mensaje… / respuestas rápidas"
+                  placeholder="Mensaje o / para atajos"
                   className="inbox-compose-textarea focus-visible:ring-1 focus-visible:ring-accent"
                 />
                 {showNotes && (
@@ -873,6 +780,7 @@ export function InboxComposeBar({
                       textareaRef.current?.focus()
                     }}
                   >
+                    <p className="flex items-center gap-1.5 px-2 py-1 text-xs text-muted"><Zap size={14} /> Respuestas rápidas</p>
                     <p role="status" className={selectedNote ? 'sr-only' : 'px-2 py-1 text-xs text-muted'}>
                       {selectedNote
                         ? `${selectedNote.title}. ${selectedNote.preview}`
@@ -904,7 +812,6 @@ export function InboxComposeBar({
 
               <div className="inbox-compose-actions">
                 <InboxAdvisorNotesPopover
-                  triggerIcon={<IconPostIt />}
                   notes={notes}
                   loading={notesLoading}
                   loadNotes={loadNotes}
@@ -921,7 +828,7 @@ export function InboxComposeBar({
                         aria-label="Más acciones de envío"
                         title="Más acciones"
                       >
-                        <IconChevronDown />
+                        <ChevronDown size={14} />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="max-w-xs">
@@ -971,7 +878,7 @@ export function InboxComposeBar({
               setScheduleOpen(true)
             }}
           >
-            <IconSchedule />
+            <ClockPlus size={20} strokeWidth={1.75} />
           </Button>
         ) : null}
         {canReply && voice.status === 'recording' ? (
@@ -988,9 +895,7 @@ export function InboxComposeBar({
               voice.finish()
             }}
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-              <rect x="6" y="6" width="12" height="12" rx="1.5" />
-            </svg>
+            <Square size={16} fill="currentColor" />
           </Button>
         ) : null}
         {canReply ? (
@@ -1026,13 +931,13 @@ export function InboxComposeBar({
           >
             <span className="inbox-compose-icon-swap" data-state={primaryIconState} aria-hidden="true">
               <span className="inbox-compose-icon-swap__icon" data-icon="mic">
-                <IconMicrophone />
+                <Mic size={20} strokeWidth={1.75} />
               </span>
               <span className="inbox-compose-icon-swap__icon" data-icon="send">
-                <IconSend />
+                <SendHorizontal size={20} strokeWidth={1.75} />
               </span>
-              <span className="inbox-compose-icon-swap__icon inbox-compose-icon-swap__busy" data-icon="busy">
-                …
+              <span className="inbox-compose-icon-swap__icon" data-icon="busy">
+                <LoaderCircle size={20} className="motion-safe:animate-spin" />
               </span>
             </span>
           </Button>

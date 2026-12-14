@@ -1,21 +1,6 @@
+import { ChevronLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, type To } from 'react-router-dom'
-
-function BackChevron() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="18"
-      height="18"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      aria-hidden="true"
-    >
-      <path d="M15 6 9 12l6 6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
 
 type CommonProps = {
   label: string
@@ -47,7 +32,7 @@ export function WaBackLink({
       aria-label={label}
       title={label}
     >
-      <BackChevron />
+      <ChevronLeft size={18} />
     </Link>
   )
 }
@@ -66,7 +51,7 @@ export function WaBackButton({
       aria-label={label}
       title={label}
     >
-      <BackChevron />
+      <ChevronLeft size={18} />
     </button>
   )
 }

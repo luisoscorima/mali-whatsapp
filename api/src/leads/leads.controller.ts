@@ -610,6 +610,24 @@ export class LeadsController {
     return { ok: true, data };
   }
 
+  /** Panel de solo lectura junto al chat: el ciclo según MALI ONE (fase 5). */
+  @Get('one/cycle')
+  async oneCycle(
+    @CurrentUser() user: AuthUser,
+    @Query('waCycleId') waCycleIdRaw?: string,
+  ): Promise<ApiResponse<unknown>> {
+    assertCanManageLeads(user);
+    const waCycleId = Number(waCycleIdRaw);
+    if (!Number.isInteger(waCycleId) || waCycleId < 1) {
+      throw new BadRequestException('waCycleId inválido');
+    }
+    await this.educationWorkflow.assertCanAccessCycle(user, waCycleId);
+    const { cycle } = await this.maliOnePayments.cycleSummary(waCycleId);
+    if (!cycle) return { ok: true, data: { cycle: null } };
+    const labels = await this.educationWorkflow.labelsForOne(cycle.advisor_email, cycle.stage_slug);
+    return { ok: true, data: { cycle: { ...cycle, ...labels } } };
+  }
+
   /** Identificador pago↔ciclo (EducacionSale en ONE). */
   @Get('payments/link')
   async paymentLink(

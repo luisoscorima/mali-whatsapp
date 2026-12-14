@@ -2,7 +2,7 @@ import { useState, type DragEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '@/shared/ui/shadcn/button'
 import { WaMainBody, WaMainFooter, WaMainHeader } from '@/shared/ui/shell/WaMainPane'
-import { IconAttach, IconMicrophone, IconPostIt, IconSchedule, IconSend } from './InboxComposeBar'
+import { ClockPlus, Mic, NotebookPen, Paperclip, SendHorizontal } from 'lucide-react'
 
 type InboxGuideExampleProps = {
   onStart: (trigger: HTMLButtonElement, onEnd: (restoreFocus: boolean) => void) => void
@@ -63,7 +63,7 @@ export function InboxGuideExample({ onStart, onShowSummary }: InboxGuideExampleP
             <div className="mt-auto flex shrink-0 flex-col gap-2">
               <p className="chat-bubble chat-bubble--in text-sm">Hola, ¿me puedes enviar el catálogo?</p>
               <p className="chat-bubble chat-bubble--out flex items-center gap-2 text-sm">
-                <IconMicrophone />
+                <Mic size={20} strokeWidth={1.75} />
                 <span>Nota de voz</span>
                 <span className="text-xs tabular-nums">0:08</span>
               </p>
@@ -73,7 +73,7 @@ export function InboxGuideExample({ onStart, onShowSummary }: InboxGuideExampleP
           <div className="inbox-guide-example__scheduled-send" data-inbox-guide="chat-schedule">
             <p className="chat-timeline-event chat-timeline-event--pill inbox-guide-example__schedule-notice">
               <span className="chat-timeline-event__pill">
-                <span className="shrink-0"><IconSchedule /></span>
+                <span className="shrink-0"><ClockPlus size={20} strokeWidth={1.75} /></span>
                 <span>Mensaje programado para hoy, 4:00 p. m.</span>
                 <span className="font-medium text-accent-ink">Ver</span>
               </span>
@@ -81,14 +81,14 @@ export function InboxGuideExample({ onStart, onShowSummary }: InboxGuideExampleP
             <WaMainFooter>
               <div className="inbox-guide-example__composer relative flex items-center gap-1.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-surface-strong px-2 py-1 text-sm text-muted">
-                  <span className="shrink-0"><IconAttach /></span>
+                  <span className="shrink-0"><Paperclip size={20} strokeWidth={1.75} /></span>
                   <span className="min-w-0 flex-1 truncate px-0.5 py-1">
                     <span className="inbox-guide-example__when-idle">/ respuestas rápidas</span>
                     <span className="inbox-guide-example__when-scheduling text-ink">Te envío el catálogo.</span>
                     <span className="inbox-guide-example__when-searching text-ink">/cat</span>
                   </span>
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-accent-soft px-1.5 py-1 text-xs font-medium text-accent-ink">
-                    <IconPostIt />
+                    <NotebookPen size={20} strokeWidth={1.75} />
                     Notas
                   </span>
                 </div>
@@ -96,11 +96,11 @@ export function InboxGuideExample({ onStart, onShowSummary }: InboxGuideExampleP
                   className="inbox-guide-example__schedule absolute end-12 grid size-9 place-items-center rounded-full text-muted"
                   aria-hidden="true"
                 >
-                  <IconSchedule />
+                  <ClockPlus size={20} strokeWidth={1.75} />
                 </span>
                 <span className="grid size-[42px] shrink-0 place-items-center rounded-full bg-accent text-white [[data-theme=dark]_&]:text-wa-chat-bg" data-inbox-guide="chat-voice">
-                  <span className="inbox-guide-example__when-idle" aria-label="Micrófono" role="img"><IconMicrophone /></span>
-                  <span className="inbox-guide-example__send" aria-label="Enviar mensaje" role="img"><IconSend /></span>
+                  <span className="inbox-guide-example__when-idle" aria-label="Micrófono" role="img"><Mic size={20} strokeWidth={1.75} /></span>
+                  <span className="inbox-guide-example__send" aria-label="Enviar mensaje" role="img"><SendHorizontal size={20} strokeWidth={1.75} /></span>
                 </span>
 
                 <div

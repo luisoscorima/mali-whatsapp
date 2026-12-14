@@ -1,9 +1,9 @@
+import { NotebookPen, Pencil, Trash2 } from 'lucide-react'
 import {
   useEffect,
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from 'react'
 import { insertAtSelection } from '@/shared/textSelection'
 import { apiClient } from '../../shared/api'
@@ -39,7 +39,6 @@ type InboxAdvisorNotesPopoverProps = {
   notes: AdvisorNote[]
   loading: boolean
   loadNotes: () => Promise<void>
-  triggerIcon?: ReactNode
 }
 
 export function InboxAdvisorNotesPopover({
@@ -47,7 +46,6 @@ export function InboxAdvisorNotesPopover({
   notes,
   loading,
   loadNotes,
-  triggerIcon,
 }: InboxAdvisorNotesPopoverProps) {
   const categoryScope = useCategoryScope()
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -200,7 +198,7 @@ export function InboxAdvisorNotesPopover({
           aria-label="Mis notas"
           data-inbox-guide="chat-notes"
         >
-          {triggerIcon ?? <span aria-hidden>N</span>}
+          <NotebookPen size={20} strokeWidth={1.75} />
           <span className="inbox-compose-notes-btn__label">Notas</span>
         </Button>
       </PopoverTrigger>
@@ -242,20 +240,7 @@ export function InboxAdvisorNotesPopover({
                       aria-label="Editar"
                       onClick={() => startEdit(note)}
                     >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.75"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden
-                      >
-                        <path d="M12 20h9" />
-                        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                      </svg>
+                      <Pencil size={16} />
                     </button>
                     <button
                       type="button"
@@ -264,19 +249,7 @@ export function InboxAdvisorNotesPopover({
                       aria-label="Eliminar"
                       onClick={() => void removeNote(note.id)}
                     >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.75"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden
-                      >
-                        <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" />
-                      </svg>
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 </li>

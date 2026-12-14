@@ -1,3 +1,4 @@
+import { Bell } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { BrowserNotifyPermission } from '@/shared/browserNotify'
@@ -19,25 +20,6 @@ type InboxAlertsCenterProps = {
     enable: () => Promise<unknown>
     disable: () => void
   }
-}
-
-function BellIcon({ filled }: { filled?: boolean }) {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill={filled ? 'currentColor' : 'none'}
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-    </svg>
-  )
 }
 
 function leadLabel(eventType: string | undefined, name: string): string {
@@ -107,7 +89,7 @@ export function InboxAlertsCenter({ browserNotify }: InboxAlertsCenterProps) {
             }
           >
             <span className="inbox-alerts-center__icon-wrap">
-              <BellIcon filled={badgeCount > 0} />
+              <Bell size={20} strokeWidth={1.75} fill={badgeCount > 0 ? 'currentColor' : 'none'} />
               {badgeCount > 0 ? (
                 <span className="inbox-alerts-center__badge">
                   {badgeCount > 99 ? '99+' : badgeCount}

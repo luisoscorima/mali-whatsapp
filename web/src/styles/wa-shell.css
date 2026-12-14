@@ -149,6 +149,21 @@
   flex-shrink: 0;
 }
 
+.wa-rail__icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.wa-rail__item.is-active .wa-rail__icon svg,
+.wa-rail__more.is-active .wa-rail__icon svg {
+  stroke-width: 2.25;
+}
+
+.wa-rail__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .wa-rail__badge {
   position: absolute;
   top: -6px;
@@ -765,12 +780,6 @@
   .wa-layout--inbox .wa-rail__more,
   .wa-layout--simple .wa-rail__more {
     display: block;
-  }
-
-  .wa-layout--inbox .wa-rail__icon svg,
-  .wa-layout--simple .wa-rail__icon svg {
-    width: 22px;
-    height: 22px;
   }
 
   .wa-layout--inbox .wa-rail__footer,

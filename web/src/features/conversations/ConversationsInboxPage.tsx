@@ -1,4 +1,4 @@
-import { lazy, Suspense, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { useAppUser } from '@/app/appOutletContext'
 import { cn } from '@/lib/utils'
@@ -21,7 +21,14 @@ import {
   userCanUpdateContacts,
   userHasPermission,
 } from '@/shared/auth/permissions'
-import { WaPageContents } from '@/shared/ui/shell/WaLayout'
+import {
+  ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock, ClockAlert, EllipsisVertical, ExternalLink,
+  Hourglass, Info, LockKeyhole, MessageCircle, PanelRight, Pencil, Star, Tags, Timer, Type, UserRound, UserRoundPlus, X,
+} from 'lucide-react'
+import type { PaletteAction } from '@/shared/ui/shell/CommandPalette'
+import { ChatReadingContext } from '@/shared/theme/chatReading'
+import { WaCommandPalette } from '@/shared/ui/shell/WaRail'
+import { InboxWorkspace, InboxDensityButton } from './InboxWorkspace'
 import { WaSidebar } from '@/shared/ui/shell/WaSidebar'
 import {
   WaMainPane,
@@ -144,7 +151,7 @@ function InboxGuideButton({ label, onClick }: {
       aria-label={label}
       onClick={(event) => onClick(event.currentTarget)}
     >
-      <span aria-hidden="true">?</span>
+      <CircleHelp size={20} strokeWidth={1.75} />
     </Button>
   )
 }
@@ -173,26 +180,6 @@ function windowRemainingHoursLabel(
   const hours = Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000)))
   return `${hours}h`
 }
-
-function WindowClockIcon() {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <circle cx="12" cy="12" r="10" />
-      <polyline points="12 6 12 12 16 14" />
-    </svg>
-  )
-}
-
 
 type AssignContext = {
   conversationId: number
@@ -262,45 +249,6 @@ function LeadScoreBadge({ score }: { score: number }) {
   )
 }
 
-function ContactSheetIcon({ mode }: { mode: 'edit' | 'create' }) {
-  if (mode === 'create') {
-    return (
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <line x1="19" y1="8" x2="19" y2="14" />
-        <line x1="22" y1="11" x2="16" y2="11" />
-      </svg>
-    )
-  }
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  )
-}
-
 function InboxWhatsAppIcon({ size = 13 }: { size?: number }) {
   return (
     <svg
@@ -315,45 +263,6 @@ function InboxWhatsAppIcon({ size = 13 }: { size?: number }) {
   )
 }
 
-function InboxHeaderAssigneeIcon() {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <circle cx="12" cy="7" r="4" />
-      <path d="M5.5 21a6.5 6.5 0 0 1 13 0" />
-    </svg>
-  )
-}
-
-function InboxHeaderLockIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="4" y="10" width="16" height="11" rx="2" />
-      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-      <circle cx="12" cy="15.5" r="1" />
-    </svg>
-  )
-}
-
 /** Misma etiqueta de categoría que el resto de la app, con prefijo Equipo. */
 function inboxTeamLabel(
   lineProgram: string | null | undefined,
@@ -363,6 +272,86 @@ function inboxTeamLabel(
   if (!slug || slug === 'general') return null
   const label = categoryLabel(slug, categories)
   return `Equipo ${label}`
+}
+
+function ContactSummary({ detail, heading, segments, education, onEdit }: {
+  detail: InboxDetail; heading: string; segments: SegmentOption[]; education: boolean; onEdit: () => void
+}) {
+  const user = useAppUser()
+  const { contact, conversation: chat, meta_ad: ad } = detail
+  const canEdit = chat.contact_id ? userCanUpdateContacts(user) : userCanCreateContacts(user)
+  const crmUrl = import.meta.env.VITE_MALI_ONE_CRM_URL?.trim()
+  const identity = chatSecondaryLabel(chat.phone, chat.wa_username)
+  const end = detail.user_service_window_ends_at
+  const fields = [
+    ['Asesor del chat', chat.assigned_user_label || 'Sin asignar'],
+    ['Línea', chat.line_label || chat.line_program || chat.line_display_phone],
+    ['Ventana de atención', !detail.user_service_window_open ? 'Cerrada' : end
+      ? 'Abierta hasta ' + new Date(end).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' }) : 'Abierta'],
+    ['Último mensaje recibido', chat.last_user_message_at && new Date(chat.last_user_message_at).toLocaleString('es-PE')],
+    ['Estado del lead', contact?.lead_status?.label],
+    ['Anuncio', ad?.display_name || ad?.headline],
+  ]
+  return (
+    <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 text-sm [overflow-wrap:anywhere]">
+      <div className="space-y-2">
+        <div className="flex size-12 items-center justify-center rounded-full bg-accent-soft font-semibold text-accent">
+          {inboxInitials(heading, chat.phone)}
+        </div>
+        <h3 className="text-base font-semibold">{heading}</h3>
+        {identity !== heading && <p>{identity}</p>}
+        {contact?.lead_score ? <LeadScoreBadge score={contact.lead_score} /> : null}
+        {canEdit && <Button size="sm" variant="outline" onClick={onEdit}>
+          <Pencil size={14} /> {chat.contact_id ? 'Editar contacto' : 'Añadir contacto'}
+        </Button>}
+      </div>
+      <dl className="space-y-3 border-t border-line pt-4">
+        {fields.map(([label, value]) => value ? <div key={label}>
+          <dt className="text-xs text-muted">{label}</dt>
+          <dd className="mt-1 font-medium">{value}</dd>
+        </div> : null)}
+      </dl>
+      {!!contact?.segment_slugs?.length && <div className="space-y-2">
+        <h4 className="text-xs text-muted">Segmentos</h4>
+        <div className="flex flex-wrap gap-1">
+          {contact.segment_slugs.map(slug => (
+            <SegmentBadge key={slug} colorKey={segmentColorKey(slug, segments)} className="inbox-chat-segment">{segmentLabel(slug, segments)}</SegmentBadge>
+          ))}
+        </div>
+      </div>}
+      {education && user?.canManageLeads && crmUrl && /^https?:\/\//i.test(crmUrl) && (
+        <a href={crmUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 font-medium text-accent">
+          Abrir CRM Educación en MALI ONE <ExternalLink size={15} />
+        </a>
+      )}
+    </div>
+  )
+}
+
+/** El ciclo según MALI ONE, de solo lectura (fase 5: ONE es el CRM). */
+type OneCycleSummary = {
+  stage_label: string
+  advisor_label: string | null
+  closed_at: string | null
+  next_action_type: string | null
+  next_action_at: string | null
+  payment_review_pending: boolean
+  ficha_url: string | null
+}
+
+const ONE_NEXT_ACTION: Record<string, string> = {
+  primer_contacto: 'Primer contacto', reintento: 'Reintento', contacto_acordado: 'Contacto acordado',
+  consultar_pago: 'Consultar el pago', completar_ficha: 'Completar ficha', observacion: 'Observación', otro: 'Otra tarea',
+}
+
+function oneCycleDetail(cycle: OneCycleSummary): string {
+  if (cycle.closed_at) return 'Ciclo cerrado en ONE'
+  if (cycle.payment_review_pending) return 'Pago en revisión de Caja'
+  if (!cycle.next_action_type) return 'Sin próxima tarea'
+  const when = cycle.next_action_at
+    ? new Date(cycle.next_action_at).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', timeZone: 'America/Lima' })
+    : ''
+  return `Próxima: ${ONE_NEXT_ACTION[cycle.next_action_type] ?? cycle.next_action_type}${when ? ` · ${when}` : ''}`
 }
 
 function ProfileBlock({
@@ -384,6 +373,7 @@ function ProfileBlock({
   onStartAttention,
   onAssociatePayment,
   paymentLinkLabel = null,
+  oneCycle = null,
   needsAssociatePayment = false,
   needsStartAttention = false,
   onSegmentsChanged,
@@ -410,6 +400,7 @@ function ProfileBlock({
   onStartAttention: () => boolean | Promise<boolean>
   onAssociatePayment?: () => void
   paymentLinkLabel?: string | null
+  oneCycle?: OneCycleSummary | null
   needsAssociatePayment?: boolean
   needsStartAttention?: boolean
   onSegmentsChanged: () => void
@@ -424,6 +415,7 @@ function ProfileBlock({
   // Solo “iniciar” si no hay ciclo abierto. Ciclo cerrado (venta exitosa)
   // sigue mostrando su estado; no parecer “sin ciclo”.
   const cycleOpen = detail.contact?.lead_cycle_open === true
+  const [expanded, setExpanded] = useState(false)
   const [assigneeOpen, setAssigneeOpen] = useState(false)
   const [statusOpen, setStatusOpen] = useState(false)
   const [segmentsOpen, setSegmentsOpen] = useState(false)
@@ -470,7 +462,7 @@ function ProfileBlock({
   const assigneeBlock = (
     <>
       <span className="inbox-chat-header-context-icon">
-        <InboxHeaderAssigneeIcon />
+        <UserRound size={20} />
       </span>
       <span className="inbox-chat-header-context-copy">
         <span className="inbox-chat-header-context-label">Asesor asignado</span>
@@ -517,11 +509,16 @@ function ProfileBlock({
       : 'Sin segmentos asignables'
 
   return (
-    <div className="inbox-chat-header-summary">
+    <div className="inbox-chat-header-summary" data-expanded={expanded}>
       <section className="inbox-chat-header-customer-panel" aria-label="Cliente">
         {onBack ? (
           <WaBackButton onClick={onBack} label="Volver a chats" mobileOnly />
         ) : null}
+        <Button className="inbox-header-expand" size="icon-sm" variant="ghost"
+          aria-expanded={expanded} aria-label={expanded ? 'Contraer cabecera' : 'Ampliar cabecera'}
+          onClick={() => setExpanded(value => !value)}>
+          <ChevronDown size={17} className={expanded ? 'rotate-180' : ''} />
+        </Button>
         <span className="inbox-chat-avatar inbox-chat-avatar--header" aria-hidden>
           {inboxInitials(heading, detail.conversation.phone)}
         </span>
@@ -535,7 +532,7 @@ function ProfileBlock({
                 : 'Ventana de servicio cerrada'
             }
           >
-            {detail.user_service_window_open ? <WindowClockIcon /> : <InboxHeaderLockIcon />}
+            {detail.user_service_window_open ? <Clock size={14} /> : <LockKeyhole size={18} />}
             {detail.user_service_window_open ? 'Abierta' : 'Cerrada'}
           </span>
           {canOpenContact ? (
@@ -555,7 +552,7 @@ function ProfileBlock({
                   {heading}
                 </span>
                 <span className="inbox-chat-contact-icon-btn" aria-hidden>
-                  <ContactSheetIcon mode={contactMode} />
+                  {contactMode === 'edit' ? <Pencil size={16} /> : <UserRoundPlus size={16} />}
                 </span>
               </span>
               <span className="inbox-chat-person-phone">
@@ -703,6 +700,27 @@ function ProfileBlock({
         </Popover>
       ) : null}
 
+      {oneCycle ? (
+        <section className="inbox-chat-header-context inbox-chat-header-context--one" aria-label="Ciclo en MALI ONE">
+          <span className="inbox-chat-header-context-icon" aria-hidden>
+            <span className="text-[11px] font-semibold">ONE</span>
+          </span>
+          <span className="inbox-chat-header-context-copy">
+            <span className="inbox-chat-header-context-label">En MALI ONE</span>
+            <span className="inbox-chat-header-context-value">
+              {oneCycle.stage_label} · {oneCycle.advisor_label || 'Sin asesor'}
+            </span>
+            <span className="inbox-chat-header-context-detail">{oneCycleDetail(oneCycle)}</span>
+            {oneCycle.ficha_url ? (
+              <a className="inbox-chat-header-context-detail inline-flex items-center gap-1 underline"
+                href={oneCycle.ficha_url} target="_blank" rel="noreferrer">
+                Abrir ficha en ONE <ExternalLink size={12} aria-hidden />
+              </a>
+            ) : null}
+          </span>
+        </section>
+      ) : null}
+
       {showAssignableControl && contactId ? (
         <Popover open={segmentsOpen} onOpenChange={setSegmentsOpen}>
           <PopoverTrigger asChild>
@@ -712,7 +730,7 @@ function ProfileBlock({
               aria-label="Cambiar segmentos asignables"
             >
               <span className="inbox-chat-header-context-icon" aria-hidden>
-                ▦
+                <Tags size={16} />
               </span>
               <span className="inbox-chat-header-context-copy">
                 <span className="inbox-chat-header-context-label">Segmentos</span>
@@ -1611,6 +1629,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const [detailPaymentLinkLabel, setDetailPaymentLinkLabel] = useState<
     string | null
   >(null)
+  const [detailOneCycle, setDetailOneCycle] = useState<OneCycleSummary | null>(null)
   const [assignees, setAssignees] = useState<ConversationAssignee[]>([])
   const [assigneesLoading, setAssigneesLoading] = useState(false)
   const [assignSaving, setAssignSaving] = useState(false)
@@ -1701,6 +1720,21 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     }
   }, [user?.area, user?.canManageLeads, detailCycleId])
 
+  // Panel de solo lectura: el ciclo según MALI ONE. Si ONE no responde, el chat sigue sin el bloque.
+  useEffect(() => {
+    setDetailOneCycle(null)
+    if (canonicalArea(user?.area ?? '') !== 'educacion' || !user?.canManageLeads || !detailCycleId) return
+    let cancelled = false
+    void apiClient
+      .get<{ cycle: OneCycleSummary | null }>(`/api/leads/one/cycle?waCycleId=${detailCycleId}`)
+      .then((res) => {
+        if (!cancelled && res.ok) setDetailOneCycle(res.data?.cycle ?? null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user?.area, user?.canManageLeads, detailCycleId])
+
   const selectedId = idParam ? Number(idParam) : null
   const mobileExampleOpen = selectedId == null && showMobileExample
   const startGuide = useInboxGuide(selectedId)
@@ -1749,6 +1783,8 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     refreshReplyDraft((current) => current + 1)
   }
 
+  const openReading = useContext(ChatReadingContext)
+  const [showInfo, setShowInfo] = useState(false)
   const savedViewsKey = user ? `mali.inbox.saved-views:${user.id}:${user.area}` : null
   const { views: savedViews, saveViews } = useInboxSavedViews(savedViewsKey)
   const filterQuerySuffix = useMemo(() => {
@@ -3593,7 +3629,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   }
 
   const segments = list?.segments ?? []
-  const assignableSegments = list?.assignable_segments ?? []
+  const assignableSegments = useMemo(() => list?.assignable_segments ?? [], [list?.assignable_segments])
   const canBulkSelect =
     canAssign || assignableSegments.length > 0 || bulkAttrDefs.length > 0
   const allowBulkUnassign = !['educacion'].includes(
@@ -3789,23 +3825,54 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     (dateRangeChip ? 1 : 0) +
     excludedSegments.length
   const searching = searchInput.trim().length > 0
+  const activeDetail = detail && detail.conversation.id === selectedId ? detail : null
+  const currentItems = listMatchesFilters && list ? list.items : []
+  const position = currentItems.findIndex(item => item.id === selectedId)
+  const commands: PaletteAction[] = [{ label: 'Lectura del chat', icon: <Type />, run: openReading }]
+  const toggleInfo = () => setShowInfo(open => !open)
+  if (activeDetail) {
+    commands.push({ label: showInfo ? 'Cerrar ficha del contacto' : 'Ver ficha del contacto',
+      icon: <PanelRight />, shortcut: 'Alt + I', run: toggleInfo })
+    const conversation = activeDetail.conversation
+    if (canAssign && conversation.id > 0) {
+      commands.push({ label: 'Asignar asesor', icon: <UserRound />, shortcut: 'Alt + A',
+        run: () => openAssignSheet({
+          conversationId: conversation.id, heading: detailHeading,
+          phone: conversation.phone || '', assignedUserId: conversation.assigned_user_id,
+        }) })
+    }
+  }
+  const previous = currentItems[position - 1]
+  const next = currentItems[position + 1]
+  if (previous) commands.push({ label: 'Chat anterior', icon: <ArrowUp />, shortcut: 'Alt + ↑', run: () => void onSelectItem(previous) })
+  if (next) commands.push({ label: position < 0 ? 'Primer chat' : 'Chat siguiente', icon: <ArrowDown />, shortcut: 'Alt + ↓', run: () => void onSelectItem(next) })
+  for (const key of [...placeFilters, ...focusFilters]) {
+    commands.push({ label: chatFilterLabels[key], icon: <MessageCircle />, run: () => setChatFilter(key) })
+  }
+
+  function openCurrentContact() {
+    if (!activeDetail) return
+    const c = activeDetail.conversation
+    openContactSheet({
+      mode: c.contact_id ? 'edit' : 'create', contactId: c.contact_id,
+      phone: c.phone || '', whatsappUserId: c.whatsapp_user_id, prefillName: c.wa_profile_name ?? '',
+    })
+  }
+
   const filterPills = (
     <>
-      <div className={chatFilterRowClass} role="group" aria-label="Vistas de chats" data-inbox-guide="inbox-views">
+      <div className="inbox-quick-views" role="group" aria-label="Vistas de chats" data-inbox-guide="inbox-views">
         {placeFilters.map(key => (
           <InboxChatFilterChip key={key} active={chatFilter === key} onClick={() => setChatFilter(key)}>
             {chatFilterLabels[key]}
           </InboxChatFilterChip>
         ))}
-        <span className="inbox-place-sep" aria-hidden />
         {focusFilters.map(key => (
           <InboxChatFilterChip key={key} active={chatFilter === key} onClick={() => setChatFilter(key)}>
             {chatFilterLabels[key]}{key === 'unread' && list?.unread_count ? ` (${list.unread_count})` : ''}
           </InboxChatFilterChip>
         ))}
-        <span className="inbox-place-sep" aria-hidden />
         <InboxChatFilterChip
-          className="ml-auto"
           active={isArchivedChatFilter(chatFilter)}
           onClick={() => setChatFilter(isArchivedChatFilter(chatFilter) ? 'all' : 'archived')}
         >
@@ -3823,8 +3890,18 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
       ) : null}
       <div className="inbox-filters space-y-2">
         <div className="inbox-search-row">
+          <WaCommandPalette user={user} actions={commands}
+            views={savedViews.map(view => ({
+              label: view.name, icon: <Star fill={view.favorite ? 'currentColor' : 'none'} />,
+              run: () => applySavedView(view.query),
+            }))}
+            chats={() => currentItems.map(item => ({
+              label: displayName(item), id: String(item.id), icon: <MessageCircle />,
+              hint: chatSecondaryLabel(item.phone, item.wa_username), run: () => void onSelectItem(item),
+            }))}
+          />
           <input type="search" data-inbox-guide="inbox-search" value={searchInput} onChange={e => setSearchInput(e.target.value)}
-            onKeyDown={onSearchKeyDown} placeholder="Buscar nombre o teléfono…" className="inbox-search-input" aria-label="Buscar en chats" />
+            onKeyDown={onSearchKeyDown} placeholder="Buscar chats…" className="inbox-search-input" aria-label="Buscar en chats" />
           {savedViewsKey && canSaveView ? (
             <InboxSaveViewButton
               views={savedViews}
@@ -3893,7 +3970,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                   onChange={setDateRangeFilter}
                 />
                 {!isArchivedChatFilter(chatFilter) ? <label className="flex items-center justify-between gap-2 text-sm">
-                  <span className="flex items-center gap-1"><WindowClockIcon /> Ventana restante</span>
+                  <span className="flex items-center gap-1"><Clock size={14} /> Ventana restante</span>
                   <select className="inbox-filter-control" aria-label="Horas restantes de ventana" value={windowMaxFilter ?? ''}
                     onChange={e => setWindowMaxFilter(e.target.value ? Number(e.target.value) as WindowMaxFilter : null)}>
                     <option value="">Todas</option>{WINDOW_MAX_BUCKETS.map(hours => <option key={hours} value={hours}>≤{hours}h</option>)}
@@ -3937,9 +4014,9 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
           />
         ) : null}
         <div className="inbox-active-filters" aria-label="Filtros activos">
-          {chatFilter === 'human' ? <button type="button" className="inbox-filter-chip" onClick={() => setChatFilter('all')} aria-label="Quitar filtro Atención humana">Atención humana <span aria-hidden>×</span></button> : null}
-          {selectedSegments.map(slug => <button key={slug} type="button" className="inbox-filter-chip" onClick={() => toggleSegment(slug)} aria-label={'Quitar segmento ' + selectedSegmentLabel(slug)}>{selectedSegmentLabel(slug)} <span aria-hidden>×</span></button>)}
-          {excludedSegments.map(slug => <button key={'exclude-' + slug} type="button" className="inbox-filter-chip" onClick={() => toggleExcludedSegment(slug)} aria-label={'Quitar exclusión ' + selectedSegmentLabel(slug)}>Excluir {selectedSegmentLabel(slug)} <span aria-hidden>×</span></button>)}
+          {chatFilter === 'human' ? <button type="button" className="inbox-filter-chip" onClick={() => setChatFilter('all')} aria-label="Quitar filtro Atención humana">Atención humana <X size={14} /></button> : null}
+          {selectedSegments.map(slug => <button key={slug} type="button" className="inbox-filter-chip" onClick={() => toggleSegment(slug)} aria-label={'Quitar segmento ' + selectedSegmentLabel(slug)}>{selectedSegmentLabel(slug)} <X size={14} /></button>)}
+          {excludedSegments.map(slug => <button key={'exclude-' + slug} type="button" className="inbox-filter-chip" onClick={() => toggleExcludedSegment(slug)} aria-label={'Quitar exclusión ' + selectedSegmentLabel(slug)}>Excluir {selectedSegmentLabel(slug)} <X size={14} /></button>)}
           {lineFilter != null ? (
             <button
               type="button"
@@ -3951,11 +4028,11 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                 ? (lineFilterMixesCategories
                   ? `${selectedLine.category_label} · ${inboxLineLabel(selectedLine)}`
                   : inboxLineLabel(selectedLine))
-                : 'Línea'} <span aria-hidden>×</span>
+                : 'Línea'} <X size={14} />
             </button>
           ) : null}
-          {windowMaxFilter != null ? <button type="button" className="inbox-filter-chip" onClick={() => setWindowMaxFilter(null)} aria-label="Quitar filtro de ventana">Ventana ≤{windowMaxFilter}h <span aria-hidden>×</span></button> : null}
-          {dateRangeChip ? <button type="button" className="inbox-filter-chip" onClick={() => setDateRangeFilter('default')} aria-label="Quitar filtro de fechas">{dateRangeChip} <span aria-hidden>×</span></button> : null}
+          {windowMaxFilter != null ? <button type="button" className="inbox-filter-chip" onClick={() => setWindowMaxFilter(null)} aria-label="Quitar filtro de ventana">Ventana ≤{windowMaxFilter}h <X size={14} /></button> : null}
+          {dateRangeChip ? <button type="button" className="inbox-filter-chip" onClick={() => setDateRangeFilter('default')} aria-label="Quitar filtro de fechas">{dateRangeChip} <X size={14} /></button> : null}
         </div>
       </div>
       {canBulkSelect && selectedContactIds.size > 0 ? (
@@ -3989,7 +4066,15 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   )
 
   return (
-    <WaPageContents>
+    <InboxWorkspace storageKey={`mali.inbox.layout:${user?.id}:${user?.area}`} close={() => setShowInfo(false)}
+      info={showInfo && activeDetail ? (
+        <ContactSummary detail={activeDetail} heading={detailHeading} segments={segments}
+          education={canonicalArea(user?.area ?? '') === 'educacion'}
+          onEdit={() => {
+            if (window.innerWidth < 1280) setShowInfo(false)
+            openCurrentContact()
+          }} />
+      ) : null}>
       <WaSidebar
         title={
           listBusy
@@ -4001,6 +4086,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
         className="relative conversations-inbox-sidebar"
         actions={
           <>
+          <InboxDensityButton />
           <InboxGuideButton label="Ver guía de la bandeja" onClick={(trigger) => void startGuide('inbox', trigger)} />
           {selectedId == null && (
             <Button
@@ -4018,7 +4104,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
             </Button>
           )}
           {serviceReplies ? <Popover><PopoverTrigger asChild>
-            <button type="button" className="small-btn compact" aria-label="Ver consumo mensual de respuestas" title="Consumo mensual">ⓘ</button>
+            <button type="button" className="small-btn compact" aria-label="Ver consumo mensual de respuestas" title="Consumo mensual"><Info size={16} /></button>
           </PopoverTrigger><PopoverContent side="right" align="start" sideOffset={16} collisionPadding={12} className="w-80 max-w-[calc(100vw-24px)] p-0">
             <div className="border-b border-line px-3 py-2.5">
               <p className="text-sm font-medium">Consumo mensual</p>
@@ -4059,7 +4145,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
               aria-label={listScrollAtEnd ? 'Ir al inicio de la lista' : 'Ir al final de la lista'}
               title={listScrollAtEnd ? 'Ir al inicio' : 'Ir al final'}
             >
-              {listScrollAtEnd ? '↑' : '↓'}
+              {listScrollAtEnd ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
             </Button>
           ) : null
         }
@@ -4073,7 +4159,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                 className="small-btn"
                 aria-label="Página anterior"
               >
-                {'<'}
+                <ChevronLeft size={18} />
               </button>
               {chatListPageItems(listPage, listPages).map((item, idx) =>
                 item === 'ellipsis' ? (
@@ -4101,7 +4187,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                 className="small-btn"
                 aria-label="Página siguiente"
               >
-                {'>'}
+                <ChevronRight size={18} />
               </button>
             </div>
           ) : null
@@ -4154,12 +4240,15 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                 item.last_outbound_message_at,
                 { windowOpen: item.user_service_window_open },
               )
+              const waiting = !item.is_virtual && replyStatus?.symbol === '⏳' && !item.archived
+              const urgent = waiting && (windowHours === '1h' || windowHours === '2h')
               const previewText = listPreviewText(item.preview)
               const modeStatus = String(item.conversation_status ?? '').toLowerCase()
               return (
                 <ContextMenu key={item.id}>
                   <ContextMenuTrigger asChild>
                     <li
+                      data-priority={urgent ? 'urgent' : waiting ? 'waiting' : undefined}
                       data-inbox-guide={index === 0 ? 'inbox-conversations' : undefined}
                       className={`inbox-chat-item ${item.inbox_unread ? 'inbox-chat-item--unread' : ''} ${active ? 'is-active' : ''}`}
                     >
@@ -4198,18 +4287,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                                 className="inbox-chat-assignee"
                                 title={`Asignado a ${item.assigned_user_label}`}
                               >
-                                <svg
-                                  viewBox="0 0 24 24"
-                                  width="12"
-                                  height="12"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="1.7"
-                                  aria-hidden="true"
-                                >
-                                  <circle cx="12" cy="7" r="3" />
-                                  <path d="M5 21v-3a7 7 0 0 1 14 0v3Z" />
-                                </svg>
+                                <UserRound size={14} />
                                 <span>{item.assigned_user_label}</span>
                               </span>
                             ) : null}
@@ -4218,6 +4296,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                         <button
                           type="button"
                           onClick={() => void onSelectItem(item)}
+                          aria-current={active ? true : undefined}
                           className="inbox-chat-item-btn"
                         >
                           <span className="inbox-chat-item-primary">
@@ -4258,7 +4337,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                                 {inboxInitials(name, item.phone)}
                                 {!item.is_virtual && !item.user_service_window_open ? (
                                   <span className="inbox-chat-avatar-lock" aria-hidden>
-                                    🔒
+                                    <LockKeyhole size={14} />
                                   </span>
                                 ) : null}
                                 {windowHours ? (
@@ -4354,8 +4433,9 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                                   replyStatus.symbol === '⏳' ? ' is-waiting' : ''
                                 }`}
                               >
-                                <span aria-hidden>{replyStatus.symbol}</span>
-                                {replyStatus.label}
+                                {urgent ? <ClockAlert size={14} /> : replyStatus.symbol === '⏳' ? <Hourglass size={14} /> : <Timer size={14} />}
+                                <span className="sr-only">{replyStatus.title}</span>
+                                {urgent ? 'Cierra en ≤' + windowHours : <span aria-hidden>{replyStatus.label}</span>}
                               </span>
                             ) : null}
                           </span>
@@ -4369,7 +4449,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                               openChatActions(actionsCtx)
                             }}
                           >
-                            <span aria-hidden>⋮</span>
+                            <EllipsisVertical size={16} />
                           </button>
                         </div>
                       </div>
@@ -4578,6 +4658,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                   onStartAttention={onStartAttention}
                   onAssociatePayment={openAssociatePaymentFromDetail}
                   paymentLinkLabel={detailPaymentLinkLabel}
+                  oneCycle={detailOneCycle}
                   needsAssociatePayment={detailNeedsAssociatePayment}
                   needsStartAttention={detailNeedsStartAttention}
                   categoryOptions={categoryScope.options}
@@ -4586,17 +4667,12 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                     if (selectedId) void loadDetail(selectedId)
                   }}
                   onBack={() => navigate(`/conversations${filterQuerySuffix}`)}
-                  onOpenContact={() =>
-                    openContactSheet({
-                      mode: detail.conversation.contact_id ? 'edit' : 'create',
-                      contactId: detail.conversation.contact_id,
-                      phone: detail.conversation.phone || '',
-                      whatsappUserId: detail.conversation.whatsapp_user_id,
-                      prefillName: detail.conversation.wa_profile_name ?? '',
-                    })
-                  }
+                  onOpenContact={openCurrentContact}
                   actions={
                     <>
+                      <Button variant={showInfo ? 'secondary' : 'ghost'} size="icon-sm" disabled={!activeDetail}
+                        title="Ficha del contacto (Alt + I)" aria-label="Ficha del contacto" aria-expanded={showInfo}
+                        onClick={toggleInfo}><PanelRight size={20} strokeWidth={1.75} /></Button>
                       <InboxGuideButton label="Ver guía del chat" onClick={(trigger) => void startGuide('chat', trigger)} />
                       <Button
                         type="button"
@@ -4614,9 +4690,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                           )
                         }
                       >
-                        <span className="inbox-header-more-icon" aria-hidden>
-                          ⋮
-                        </span>
+                        <EllipsisVertical size={20} strokeWidth={1.75} />
                       </Button>
                     </>
                   }
@@ -4989,6 +5063,6 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
       />
       {confirmDialog}
       {linePickerDialog}
-    </WaPageContents>
+    </InboxWorkspace>
   )
 }

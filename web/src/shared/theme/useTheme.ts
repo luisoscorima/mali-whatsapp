@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 
 const THEME_KEY = 'mali-theme'
 const THEME_COLOR = { light: '#e5ede9', dark: '#0b141a' } as const
@@ -28,9 +28,25 @@ function updateMobileMeta(theme: Theme) {
   }
 }
 
+const listeners = new Set<() => void>()
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+function currentTheme(): Theme {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+}
+
+function toggleTheme() {
+  applyTheme(currentTheme() === 'dark' ? 'light' : 'dark')
+}
+
 export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme
   updateMobileMeta(theme)
+  listeners.forEach(listener => listener())
   try {
     localStorage.setItem(THEME_KEY, theme)
   } catch {
@@ -43,27 +59,6 @@ export function initTheme() {
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    if (typeof document === 'undefined') return 'light'
-    const current = document.documentElement.dataset.theme
-    return current === 'dark' ? 'dark' : 'light'
-  })
-
-  useEffect(() => {
-    const stored = readStoredTheme()
-    if (stored) {
-      applyTheme(stored)
-      setTheme(stored)
-    }
-  }, [])
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next: Theme = prev === 'dark' ? 'light' : 'dark'
-      applyTheme(next)
-      return next
-    })
-  }, [])
-
+  const theme = useSyncExternalStore(subscribe, currentTheme, () => 'light' as const)
   return { theme, toggleTheme }
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 
-export type SavedView = { name: string; query: string }
+export type SavedView = { name: string; query: string; favorite?: boolean }
 
 function readViews(key: string): SavedView[] {
   try {
@@ -31,5 +31,9 @@ export function useInboxSavedViews(storageKey: string | null) {
     }
   }
 
-  return { views, saveViews }
+  const orderedViews = useMemo(
+    () => [...views].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite)),
+    [views],
+  )
+  return { views: orderedViews, saveViews }
 }

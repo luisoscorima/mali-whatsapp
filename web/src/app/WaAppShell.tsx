@@ -1,3 +1,5 @@
+import { ChatReadingContext, useChatReading } from '@/shared/theme/chatReading'
+import { ChatReadingDialog } from '@/shared/theme/ChatReadingDialog'
 import { Outlet, useLocation, useOutletContext } from 'react-router-dom'
 import { Suspense, useEffect, useState } from 'react'
 import { apiClient, onUnauthorized } from '@/shared/api'
@@ -23,6 +25,7 @@ const APP_TITLE = 'MALI ONE WhatsApp'
 
 export function WaAppShell() {
   const { user, setUser } = useOutletContext<AppShellOutletContext>()
+  const reading = useChatReading(user?.id)
   const [conversationsUnreadCount, setConversationsUnreadCount] = useState(0)
   const location = useLocation()
   const isConversations = location.pathname.startsWith('/conversations')
@@ -146,23 +149,26 @@ export function WaAppShell() {
   return (
     <TooltipProvider>
       <LeadAlertsProvider user={user}>
-        <div className="page-wa page-conversations text-ink">
-          <WaLayout className={layoutClass}>
-            <WaRail
-              user={user}
-              onUserUpdate={setUser}
-              conversationsUnreadCount={conversationsUnreadCount}
-            />
-            <Suspense
-              fallback={
-                <div role="status" className="p-4 text-muted">
-                  Cargando…
-                </div>
-              }
-            >
-              <Outlet context={outletContext} />
-            </Suspense>
-          </WaLayout>
+        <div className="page-wa page-conversations text-ink" style={reading.style}>
+          <ChatReadingContext.Provider value={reading.open}>
+            <WaLayout className={layoutClass}>
+              <WaRail
+                user={user}
+                onUserUpdate={setUser}
+                conversationsUnreadCount={conversationsUnreadCount}
+              />
+              <Suspense
+                fallback={
+                  <div role="status" className="p-4 text-muted">
+                    Cargando…
+                  </div>
+                }
+              >
+                <Outlet context={outletContext} />
+              </Suspense>
+            </WaLayout>
+          </ChatReadingContext.Provider>
+          {reading.editing && <ChatReadingDialog value={reading.value} save={reading.save} close={reading.close} />}
         </div>
       </LeadAlertsProvider>
     </TooltipProvider>

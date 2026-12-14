@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/shared/ui/shadcn/button'
@@ -11,25 +12,6 @@ type InboxAttachmentProps = {
 }
 
 export type InboxReplyAttachment = { file: File; voiceNote?: boolean }
-
-export function InboxTrashIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="18"
-      height="18"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="text-bad"
-      aria-hidden="true"
-    >
-      <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5" />
-    </svg>
-  )
-}
 
 export function InboxVoiceAttachment({
   file,
@@ -74,7 +56,7 @@ export function InboxVoiceAttachment({
           disabled={fadingOut}
           onClick={onRemove}
         >
-          <InboxTrashIcon />
+          <Trash2 size={18} className="text-bad" />
         </Button>
         <div className="min-w-0 flex-1">{player}</div>
       </div>
@@ -88,7 +70,7 @@ export function InboxVoiceAttachment({
         type="button" variant="ghost" size="icon" className="rounded-full text-bad"
         aria-label="Descartar nota de voz" title="Descartar nota de voz" onClick={onRemove}
       >
-        <InboxTrashIcon />
+        <Trash2 size={18} className="text-bad" />
       </Button>
     </div>
   )
@@ -110,7 +92,7 @@ export function InboxAttachment({ filename, onRemove, className, compressOnSend 
         type="button" variant="ghost" size="icon" className="rounded-full text-bad"
         aria-label="Quitar adjunto" title="Quitar adjunto" onClick={onRemove}
       >
-        <InboxTrashIcon />
+        <Trash2 size={18} className="text-bad" />
       </Button>
     </div>
   )
