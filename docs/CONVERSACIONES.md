@@ -13,7 +13,7 @@ Histórico: [CONVERSACIONES-CHANGELOG.md](./CONVERSACIONES-CHANGELOG.md). Relaci
 | Ficha del área | `contact_id` debe ser ficha del **mismo área** que el chat. Inbound y apertura de detalle aseguran/crean esa ficha vía `PersonResolver` |
 | Segmentos en cabecera | Solo de la ficha del área del chat. Si la persona tiene fichas en otras áreas, nota: “También tiene ficha en: …” (sin chips ajenos) |
 | Asesor del chat | Asignación en el hilo | Cubrir el inbox **no** transfiere la venta ni la comisión |
-| Asesor comercial | Ownership del **ciclo** ([LEADS.md](./LEADS.md)) | Dato distinto del responsable del chat; reasignar oportunidad puede *solicitar* cambio de chat |
+| Asesor comercial | Ownership del **ciclo** ([LEADS.md](./LEADS.md)) | En Educación refleja el titular decidido en ONE por persona y programa. Leer, responder, cubrir o enviar plantillas conserva al titular, incluso si está sin asignar. |
 | Pago ↔ ciclo | Chip en header/ficha si hay `payment_link` | Proxy [PAYMENT-LOOKUP-WA.md](./PAYMENT-LOOKUP-WA.md); no es columna del inbox |
 | Modo | `bot` (IA si el área tiene bot) / `human` |
 

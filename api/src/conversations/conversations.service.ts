@@ -146,7 +146,6 @@ import {
   exactOpenCycleWhere,
   isEducationAttentionArea,
 } from '../leads/education-lead-context.util';
-import { projectLeadAssignee } from '../leads/education-lead-lifecycle.util';
 import {
   formatLeadScoreLabel,
   isValidLeadScore,
@@ -499,7 +498,7 @@ export class ConversationsService {
 
   private canAssignConversations(user: AuthUser): boolean {
     return (
-      user.isBootstrapAdmin || user.isMaster || user.canAssignConversations
+      !isEducationAttentionArea(user.area) && (user.isBootstrapAdmin || user.isMaster || user.canAssignConversations)
     );
   }
 
@@ -578,16 +577,6 @@ export class ConversationsService {
       // Educación: plantilla directa registra autor y NO cambia titular del ciclo.
       // Otras áreas: conserva el comportamiento previo (asigna conversación al remitente).
       if (!isEducation) {
-        await tx.conversations.update({
-          where: { id: conversation.id },
-          data: {
-            assigned_user_id: user.id,
-            assigned_at: assignedAt,
-            updated_at: assignedAt,
-          },
-        });
-      } else if (!current.assigned_user_id) {
-        // Solo cubre el chat si estaba libre; no toca education_lead_cycles.
         await tx.conversations.update({
           where: { id: conversation.id },
           data: {
@@ -1827,7 +1816,7 @@ export class ConversationsService {
       throw new NotFoundException('Conversacion no encontrada');
     }
     let activeConversation = conversation;
-    if (!activeConversation.assigned_user_id) {
+    if (!isEducationAttentionArea(area) && !activeConversation.assigned_user_id) {
       const assigned = await autoAssignConversationIfUnassigned(
         this.prisma,
         this.auditLog,
@@ -2348,38 +2337,6 @@ export class ConversationsService {
         updated_at: now,
       },
     });
-    if (
-      !conversation.contact_id ||
-      !conversation.contacts ||
-      !isEducationAttentionArea(conversation.area)
-    ) {
-      return;
-    }
-    const cycle = await tx.education_lead_cycles.findFirst({
-      where: exactOpenCycleWhere({
-        personId: conversation.contacts.person_id,
-        area: conversation.area,
-        programId: conversation.whatsapp_line?.program_id ?? null,
-      }),
-      orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-      select: { id: true, first_assigned_at: true },
-    });
-    if (!cycle) return;
-    await tx.education_lead_cycles.update({
-      where: { id: cycle.id },
-      data: {
-        assigned_user_id: assignedUserId,
-        requires_review: assignedUserId === null,
-        first_assigned_at:
-          assignedUserId != null
-            ? (cycle.first_assigned_at ?? now)
-            : cycle.first_assigned_at,
-        updated_at: now,
-      },
-    });
-    if (assignedUserId != null) {
-      await projectLeadAssignee(tx, cycle.id, assignedUserId, now);
-    }
   }
 
   async assignConversation(
@@ -3741,7 +3698,6 @@ export class ConversationsService {
             area,
           )
         : null;
-    // Claim depends on the open lead, not only on conversation ownership.
     // Cubrir está permitido: otro asesor puede responder sin robar el lead.
     if (wasUnassigned && currentLeadCycle?.assigned_user_id === user.id) {
       const inherited = await this.prisma.conversations.updateMany({
@@ -3811,7 +3767,7 @@ export class ConversationsService {
         conversationId,
       );
       reservedLeadId = currentLeadCycle.id;
-    } else if (wasUnassigned && (!attentionV1 || !currentLeadCycle)) {
+    } else if (wasUnassigned && !isEducationAttentionArea(area)) {
       // Non-education / no open lead: keep conversation auto-claim before send.
       const claimed = await this.prisma.conversations.updateMany({
         where: { id: conversationId, assigned_user_id: null },
@@ -4089,7 +4045,7 @@ export class ConversationsService {
         },
       });
 
-      // Claim was reserved before Meta send; only mark successful first reply now.
+      // La respuesta se contabiliza solo después del envío.
       if (reservedLeadId) {
         await this.educationLeads.markFirstHumanReply(reservedLeadId);
       }

@@ -255,17 +255,21 @@ Cada entrada se compara con el ciclo previo del contacto en esa categoría/conte
 
 | Situación | Clasificación | Asesor |
 |-----------|---------------|--------|
-| Sin historial | `new` / `new_number` | Sin asesor; reparto `POST .../distribute` |
+| Sin historial | `new` / `new_number` | Sin asesor. ONE resuelve continuidad y reparto |
 | ≤60 días (ciclo abierto, incl. venta sin pago aún) | `duplicate` / `same_advisor` | Mismo ciclo; actualiza interacción |
-| >60 días | `new` / `reassignable` | Ciclo nuevo sin asesor (lo pone MALI ONE: el anterior de la persona o el reparto); `requires_review` |
+| >60 días | `new` / `reassignable` | Ciclo nuevo sin asesor (lo pone MALI ONE: el anterior habilitado de la persona en el mismo programa o el reparto); `requires_review` |
 | Ciclo **cerrado** (`closed_at`) o pérdida (`perdido` / `no_interesado` / `vencido`) | `new` / `reassignable` | Reabre oportunidad (captación comercial explícita) |
 | `no_interesado` legacy sin `closed_at` y ≤60 días | trata como cerrado comercial | Igual |
 
 Nota: `venta_exitosa` **sin** `closed_at` no cuenta como ciclo cerrado (Option A: espera pago).
 
-Revisión: `PATCH .../entries/:id/review` (`open_new` / `keep_existing` / `dismiss`). Gestión: `PATCH .../contacts/:id/management` (no acepta `assigned_user_id: null`).
+Revisión: `PATCH .../entries/:id/review` (`open_new` / `keep_existing` / `dismiss`). Gestión: `PATCH .../contacts/:id/management` (rechaza cambios de `assigned_user_id`).
 
-Un contacto puede tener varios ciclos históricos; un asesor vigente por ciclo actual. MALI ONE opera el ciclo y lo refleja en el chat.
+MALI ONE decide el titular por persona y programa. Un cambio de CA conserva EP, incluso para un asesor con ambos accesos.
+El ciclo nuevo nace sin titular y limpia la asignación anterior de sus chats. Solo el endpoint de sincronización
+`PATCH /api/crm/education/cycles/:id/assignee` acepta la decisión de ONE (opcional `review_version` de
+`POST /api/crm/education/cycles/owner-review`). Valida el programa y refleja el titular en todas
+las líneas del mismo programa. Un correo nulo explícito libera la asignación. Leer, responder y cubrir no transfieren el ciclo.
 
 ---
 

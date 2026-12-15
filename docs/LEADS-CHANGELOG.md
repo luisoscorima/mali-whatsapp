@@ -2,6 +2,19 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-15 — Evidencia de titular para la bandeja de ONE (local)
+
+- `POST /api/crm/education/cycles/owner-review` y `education-owner-review.ts`: toma, último envío vinculado y participantes.
+- `PATCH .../assignee` acepta `review_version` para no aplicar un titular si la evidencia cambió.
+
+## 2026-12-15 — Pago por participante (local)
+
+ONE indica los datos pendientes del participante y del contacto. El diálogo permite completarlos y volver al pago sin enviarlo automáticamente. Para cambiar de alumno se abre Familia en ONE y luego se usa Actualizar ficha. Un ciclo corresponde a un participante.
+
+## 2026-12-15 — Titular por persona y programa (local)
+
+Se retiran la reserva y el reparto local de Educación. Se valida el programa al recibir al titular de ONE y se actualizan únicamente las líneas correspondientes.
+
 ## 2026-12-15 — Solo MALI ONE asigna asesor y reconoce enlaces en Educación
 
 - Los ciclos de Educación nacen sin asesor: `recordEntry` ya no hereda el asesor del ciclo anterior ni el del chat, y «abrir

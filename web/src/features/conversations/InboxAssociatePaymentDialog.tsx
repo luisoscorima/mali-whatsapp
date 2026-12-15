@@ -12,6 +12,15 @@ import {
   DialogTitle,
 } from '@/shared/ui/shadcn/dialog'
 
+type PaymentCycle = {
+  ficha_url: string | null
+  payment_data: { participantId: string; participant: string | null; missing: string[] }
+}
+const paymentFields = [
+  ['nombre', 'name', 'Nombres'], ['apellido', 'lastName', 'Apellidos'],
+  ['documento', 'documentId', 'Documento'], ['celular', 'phone', 'Celular'], ['correo', 'email', 'Correo'],
+] as const
+
 type SettlementKind =
   | 'positive'
   | 'authorized'
@@ -148,6 +157,30 @@ export function InboxAssociatePaymentDialog({
   contactId,
   contactLabel,
 }: InboxAssociatePaymentDialogProps) {
+  const [cycle, setCycle] = useState<PaymentCycle | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [refresh, setRefresh] = useState(0)
+  const data = cycle?.payment_data
+  const familyUrl = cycle?.ficha_url ? cycle.ficha_url + '&seccion=familia' : null
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setLoading(true)
+    setProblem('')
+    void apiClient.get<{ cycle: PaymentCycle | null }>(`/api/leads/one/cycle?waCycleId=${cycleId}`).then(result => {
+      if (!active) return
+      if (!result.ok) { setProblem(result.error); return }
+      setCycle(result.data.cycle)
+      setEditing(Boolean(result.data.cycle?.payment_data?.missing.length))
+    }).catch(() => {
+      if (active) setProblem('No se pudo consultar la ficha de ONE.')
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [open, cycleId, refresh])
+
   const [provider, setProvider] = useState<string>('all')
   const [code, setCode] = useState('')
   const [hits, setHits] = useState<PaymentHit[]>([])
@@ -160,6 +193,9 @@ export function InboxAssociatePaymentDialog({
 
   useEffect(() => {
     if (!open) {
+      setCycle(null)
+      setEditing(false)
+      setLoading(true)
       setCode('')
       setAmount('')
       setWithoutMethod('')
@@ -203,6 +239,24 @@ export function InboxAssociatePaymentDialog({
     }
   }
 
+  async function complete(form: HTMLFormElement) {
+    if (!data || busy) return
+    const fields = Object.fromEntries(new FormData(form))
+    setBusy(true)
+    setProblem('')
+    try {
+      const result = await apiClient.post('/api/leads/payments/complete', {
+        ...fields, waCycleId: cycleId, participantId: data.participantId,
+      })
+      if (!result.ok) { setProblem(result.error); return }
+      setRefresh(value => value + 1)
+    } catch {
+      setProblem('No se pudieron guardar los datos en ONE.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function associate() {
     const transactionCode = selectedCode || code.trim()
     const amountAgreed = Number(amount)
@@ -222,6 +276,7 @@ export function InboxAssociatePaymentDialog({
     try {
       const res = await apiClient.post('/api/leads/payments/associate', {
         waCycleId: cycleId,
+        participantId: data?.participantId,
         waContactId: contactId,
         amountAgreed,
         transactionCode: transactionCode || undefined,
@@ -230,6 +285,11 @@ export function InboxAssociatePaymentDialog({
           : {}),
       })
       if (!res.ok) {
+        if (res.code === 'missing_fields' || res.missing_fields?.length || /faltan datos|participante cambió/i.test(res.error)) {
+          if (/participante cambió/i.test(res.error)) notify.error(res.error)
+          setRefresh(value => value + 1)
+          return
+        }
         notify.error(res.error || 'No se pudo reportar el pago')
         return
       }
@@ -250,6 +310,49 @@ export function InboxAssociatePaymentDialog({
     Number(amount) > 0 &&
     (!needsCode || Boolean(selectedCode) || code.trim().length >= 4)
 
+  const participant = data?.participant ?? contactLabel ?? 'El contacto'
+  const family = familyUrl && <div className="flex flex-wrap items-center gap-3 text-sm">
+    <a className="text-accent underline" href={familyUrl} target="_blank" rel="noreferrer">Elegir otro participante en Familia</a>
+    <button type="button" className="underline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Actualizar ficha</button>
+  </div>
+
+  if (loading || editing || problem) return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(96vw,480px)]">
+        <DialogHeader>
+          <DialogTitle>{loading ? 'Consultando ONE…' : 'Datos para reportar el pago'}</DialogTitle>
+          <DialogDescription>Contacto · {contactLabel || 'Sin nombre'} · Ciclo #{cycleId}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-3">
+          {problem && <p role="alert" className="text-sm">{problem}</p>}
+          {!loading && editing && data && <>
+            <p className="text-sm">Participante · {participant}{!data.participant && ' (el contacto)'}</p>
+            {family}
+            <form id="complete-one-payment" className="space-y-3" onSubmit={event => {
+              event.preventDefault()
+              void complete(event.currentTarget)
+            }}>
+              {paymentFields.filter(([field]) => data.missing.includes(field)).map(([, key, label]) =>
+                <label key={key} className="block text-sm">
+                  {label} del {key === 'phone' || key === 'email' ? 'contacto' : 'participante'}
+                  <input className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" name={key} required
+                    type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
+                    pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined}
+                    maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} disabled={busy} />
+                </label>)}
+            </form>
+          </>}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose disabled={busy}>Cancelar</DialogClose>
+          {!loading && (editing ? <button type="submit" form="complete-one-payment" disabled={busy}
+            className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white">{busy ? 'Guardando…' : 'Guardar y volver al pago'}</button>
+            : <button type="button" onClick={() => setRefresh(value => value + 1)}>Reintentar</button>)}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[min(96vw,480px)]">
@@ -262,6 +365,8 @@ export function InboxAssociatePaymentDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
+          {data && <p className="text-sm">Participante · {participant}{!data.participant && ' (el contacto)'}</p>}
+          {family}
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Importe acordado (S/)</span>
             <input

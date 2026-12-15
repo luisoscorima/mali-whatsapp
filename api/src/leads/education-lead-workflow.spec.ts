@@ -1,6 +1,14 @@
 import { EducationLeadWorkflowService } from './education-lead-workflow.service';
 
 describe('Education lead cycle creation', () => {
+  it('deja que ONE valide al participante aunque el contacto no tenga DNI', async () => {
+    const contact = { name: 'Ana', dni: null };
+    const findUnique = jest.fn().mockResolvedValue({ contact });
+    const service = new EducationLeadWorkflowService({ education_lead_cycles: { findUnique } } as never);
+    await expect(service.paymentContact(27)).resolves.toEqual(contact);
+    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 27 } }));
+  });
+
   const now = new Date('2026-09-23T12:00:00Z');
   const origin = {
     id: 7, area: 'educacion_ep', contact_id: 10, channel: 'meta_lead_form',
@@ -140,7 +148,7 @@ describe('Education lead cycle creation', () => {
     const service = new EducationLeadWorkflowService(prisma as never);
     await expect(service.updateManagement(10, 'educacion_ep', {
       assigned_user_id: null,
-    })).rejects.toThrow('Para reasignar, selecciona otro asesor');
+    })).rejects.toThrow('desde la cola de MALI ONE');
   });
 
   it('does not create a cycle when an explicit opportunity does not belong to the contact', async () => {

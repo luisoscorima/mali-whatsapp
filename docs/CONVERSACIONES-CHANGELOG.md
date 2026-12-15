@@ -2,6 +2,14 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-15 — Pago por participante (local)
+
+ONE indica los datos pendientes del participante y del contacto. El diálogo permite completarlos y volver al pago sin enviarlo automáticamente. Para cambiar de alumno se abre Familia en ONE y luego se usa Actualizar ficha. Un ciclo corresponde a un participante.
+
+## 2026-12-15 — Titular por persona y programa (local)
+
+En Educación la consulta del chat, la cobertura y las plantillas conservan el titular. La asignación individual y masiva se gestiona en ONE.
+
 ## 2026-12-13 — Iconos de navegación y chat
 
 - Plantillas usa el icono de documento con líneas en la barra lateral, el menú móvil y la paleta de comandos.

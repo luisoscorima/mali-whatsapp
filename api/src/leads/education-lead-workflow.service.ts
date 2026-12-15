@@ -1,12 +1,10 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ownerReview } from './education-owner-review';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
@@ -53,7 +51,6 @@ import { ensureEducationSlaAlertsSince } from './education-sla-config.loader';
 import {
   isPaymentReportedStatusSlug,
   isSaleStatusSlug,
-  missingFieldsForVentaExitosa,
   statusClosesEducationCycle,
 } from './education-lead-sale-ready.util';
 
@@ -460,6 +457,7 @@ export class EducationLeadWorkflowService {
         }
         if (cycle) {
           cycleId = cycle.id;
+          await projectLeadAssignee(tx, cycle.id, null, new Date());
           if (attentionV1) {
             await tx.education_lead_alerts.create({
               data: {
@@ -470,11 +468,6 @@ export class EducationLeadWorkflowService {
                 event_type: 'new_lead',
               },
             }).catch(() => undefined);
-          }
-          if (previous) {
-            if (previous.assigned_user_id) {
-              await projectLeadAssignee(tx, cycle.id, previous.assigned_user_id, new Date());
-            }
           }
         }
       } else if (classification === 'duplicate' && previous &&
@@ -753,8 +746,8 @@ export class EducationLeadWorkflowService {
     };
   }
 
-  async catalogs() {
-    for (const area of EDUCATION_AREAS) {
+  async catalogs(readOnly = false) {
+    if (!readOnly) for (const area of EDUCATION_AREAS) {
       await syncEducationLeadStatuses(this.prisma, area);
     }
     const [users, statuses] = await Promise.all([
@@ -801,8 +794,8 @@ export class EducationLeadWorkflowService {
       where: { id: contactId, area: { in: EDUCATION_AREAS } },
     });
     if (!contact) throw new NotFoundException('Contacto no encontrado');
-    if (changes.assigned_user_id === null) {
-      throw new BadRequestException('Para reasignar, selecciona otro asesor');
+    if (changes.assigned_user_id !== undefined) {
+      throw new BadRequestException('El asesor de Educación se asigna desde la cola de MALI ONE');
     }
 
     let managementArea = area;
@@ -832,19 +825,6 @@ export class EducationLeadWorkflowService {
       });
     }
 
-    if (changes.assigned_user_id !== undefined && changes.assigned_user_id !== null) {
-      const advisor = await this.prisma.users.findFirst({
-        where: { id: changes.assigned_user_id, is_provisioned: true,
-          OR: [
-            { area: managementArea },
-            { is_master: true },
-            { user_areas: { some: { area: managementArea } } },
-            userWorksArea(managementArea),
-          ],
-        }, select: { id: true },
-      });
-      if (!advisor) throw new BadRequestException('Asesor no habilitado para este número');
-    }
     let nextStatus: { id: number; is_terminal: boolean; slug: string } | null = null;
     if (changes.lead_status_id !== undefined && changes.lead_status_id !== null) {
       nextStatus = await this.prisma.lead_status_definitions.findFirst({
@@ -893,6 +873,7 @@ export class EducationLeadWorkflowService {
           lead_status_id: nextStatus?.id ?? defaultStatus?.id ?? null,
           lead_score: null,
         } });
+        await projectLeadAssignee(tx, cycle.id, null, new Date());
         await tx.education_lead_alerts.create({
           data: {
             cycle_id: cycle.id,
@@ -902,10 +883,10 @@ export class EducationLeadWorkflowService {
           },
         }).catch(() => undefined);
       }
-      if (cycle.closed_at && changes.lead_status_id === undefined && changes.assigned_user_id === undefined) {
+      if (cycle.closed_at && changes.lead_status_id === undefined) {
         return cycle;
       }
-      if (cycle.closed_at && (changes.assigned_user_id !== undefined || changes.lead_status_id !== undefined)) {
+      if (cycle.closed_at && changes.lead_status_id !== undefined) {
         throw new BadRequestException('El lead está cerrado; inicia una nueva atención');
       }
       const previousAssigneeId = cycle.assigned_user_id;
@@ -952,11 +933,6 @@ export class EducationLeadWorkflowService {
       cycle = await tx.education_lead_cycles.update({
         where: { id: cycle.id },
         data: {
-          ...(changes.assigned_user_id !== undefined ? {
-            assigned_user_id: changes.assigned_user_id,
-            requires_review: false,
-            first_assigned_at: cycle.first_assigned_at ?? now,
-          } : {}),
           ...(changes.lead_status_id !== undefined ? { lead_status_id: changes.lead_status_id } : {}),
           ...(promiseAt !== undefined ? { promise_at: promiseAt } : {}),
           ...(lostReason !== undefined ? { lost_reason: lostReason } : {}),
@@ -970,11 +946,8 @@ export class EducationLeadWorkflowService {
           updated_at: now,
         },
       });
-      if (changes.assigned_user_id !== undefined) {
-        await projectLeadAssignee(tx, cycle.id, changes.assigned_user_id!, now);
-      }
       if (closing) await endLeadConversationLinks(tx, cycle.id, now);
-      if (changes.assigned_user_id !== undefined || changes.lead_status_id !== undefined) {
+      if (changes.lead_status_id !== undefined) {
         await tx.audit_logs.create({ data: {
           event_type: 'education.lead.management',
           message: `Gestión del lead de contacto ${contactId}`,
@@ -982,8 +955,7 @@ export class EducationLeadWorkflowService {
           meta: {
             contact_id: contactId, cycle_id: cycle.id, management_area: managementArea,
             from_assigned_user_id: previousAssigneeId,
-            to_assigned_user_id: changes.assigned_user_id === undefined
-              ? previousAssigneeId : changes.assigned_user_id,
+            to_assigned_user_id: previousAssigneeId,
             from_lead_status_id: previousStatusId,
             to_lead_status_id: changes.lead_status_id === undefined
               ? previousStatusId : changes.lead_status_id,
@@ -993,189 +965,6 @@ export class EducationLeadWorkflowService {
       }
       return cycle;
     });
-  }
-
-  private async distributeCategory(
-    program: string,
-    params: { channel?: string; q?: string; actor_email?: string },
-  ) {
-    const programRow = await this.prisma.business_programs.findFirst({
-      where: { slug: program, active: true, business_area: { slug: 'educacion' } },
-      select: { id: true },
-    });
-    if (!programRow) throw new BadRequestException('Categoría no válida');
-    const cutoff = new Date(Date.now() - SIXTY_DAYS_MS);
-    const q = String(params.q ?? '').trim();
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260924::bigint)`;
-      const advisors = await tx.users.findMany({
-        where: {
-          is_provisioned: true,
-          role_slug: 'asesor_comercial',
-          memberships: {
-            some: {
-              active: true,
-              business_area: { slug: 'educacion' },
-              programs: { some: { program: { slug: program, active: true } } },
-            },
-          },
-        },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-      });
-      const workload = new Map(advisors.map((advisor) => [advisor.id, 0]));
-      if (advisors.length) {
-        const assignedCycles = await tx.$queryRaw<Array<{ assigned_user_id: number; workload: bigint }>>(Prisma.sql`
-          SELECT cycle.assigned_user_id, COUNT(*)::bigint AS workload
-          FROM education_lead_cycles cycle
-          LEFT JOIN lead_status_definitions status ON status.id = cycle.lead_status_id
-          WHERE cycle.program_id = ${programRow.id}
-            AND cycle.assigned_user_id IN (${Prisma.join(advisors.map((advisor) => advisor.id))})
-            AND cycle.last_interaction_at >= ${cutoff}
-            AND status.is_terminal IS DISTINCT FROM TRUE
-            AND cycle.id = (
-              SELECT latest.id FROM education_lead_cycles latest
-              WHERE latest.contact_id = cycle.contact_id
-              ORDER BY latest.started_at DESC, latest.id DESC LIMIT 1
-            )
-          GROUP BY cycle.assigned_user_id
-        `);
-        for (const row of assignedCycles) workload.set(row.assigned_user_id, Number(row.workload));
-      }
-      const entries = await tx.education_lead_entries.findMany({
-        where: {
-          area: { in: [...EDUCATION_AREAS] },
-          assignment_rule: 'new_number',
-          occurred_at: { gte: cutoff },
-          cycle: { is: { assigned_user_id: null } },
-          program_id: programRow.id,
-          ...(params.channel ? { channel: params.channel } : {}),
-          ...(q ? { AND: [{ OR: [
-            { contact: { is: { name: { contains: q, mode: 'insensitive' } } } },
-            { contact: { is: { phone: { contains: q } } } },
-            { source_label: { contains: q, mode: 'insensitive' } },
-          ] }] } : {}),
-        },
-        orderBy: [{ occurred_at: 'asc' }, { id: 'asc' }],
-        select: { cycle_id: true, contact_id: true },
-      });
-      let assigned = 0;
-      for (const entry of entries) {
-        if (!entry.cycle_id || !advisors.length) break;
-        const latest = await tx.education_lead_cycles.findFirst({
-          where: { contact_id: entry.contact_id, program_id: programRow.id },
-          orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-          select: { id: true },
-        });
-        if (latest?.id !== entry.cycle_id) continue;
-        const advisor = [...advisors].sort((a, b) =>
-          (workload.get(a.id) ?? 0) - (workload.get(b.id) ?? 0) || a.id - b.id)[0];
-        const updated = await tx.education_lead_cycles.updateMany({
-          where: { id: entry.cycle_id, assigned_user_id: null, closed_at: null },
-          data: { assigned_user_id: advisor.id, first_assigned_at: new Date(), requires_review: false, updated_at: new Date() },
-        });
-        if (!updated.count) continue;
-        await projectLeadAssignee(tx, entry.cycle_id, advisor.id, new Date());
-        await tx.audit_logs.create({ data: {
-          event_type: 'education.lead.distributed',
-          message: `Lead ${entry.cycle_id} distribuido al asesor ${advisor.id}`,
-          actor_email: params.actor_email ?? 'mali-one@system', area: 'educacion',
-          meta: { contact_id: entry.contact_id, cycle_id: entry.cycle_id,
-            assigned_user_id: advisor.id, category: program, source: 'mali_one_batch' },
-        } });
-        workload.set(advisor.id, (workload.get(advisor.id) ?? 0) + 1);
-        assigned += 1;
-      }
-      return { assigned, by_area: [{ area: program, assigned }] };
-    }, { timeout: 30000 });
-  }
-
-  async distribute(params: { area?: string; channel?: string; q?: string; actor_email?: string }) {
-    const scope = this.leadScope(params.area);
-    if (scope.program) {
-      return this.distributeCategory(scope.program, params);
-    }
-    const areas = scope.onlyGeneral ? ['educacion'] : scope.areas;
-    const cutoff = new Date(Date.now() - SIXTY_DAYS_MS);
-    const q = String(params.q ?? '').trim();
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260924::bigint)`;
-      const result: Array<{ area: string; assigned: number }> = [];
-      for (const currentArea of areas) {
-        const advisors = await tx.users.findMany({
-          where: { is_provisioned: true, role_slug: 'asesor_comercial',
-            OR: [{ area: currentArea }, { user_areas: { some: { area: currentArea } } }, userWorksArea(currentArea)],
-          }, select: { id: true }, orderBy: { id: 'asc' },
-        });
-        const workload = new Map(advisors.map((advisor) => [advisor.id, 0]));
-        if (advisors.length) {
-          const assignedCycles = await tx.$queryRaw<Array<{
-            assigned_user_id: number; workload: bigint;
-          }>>(Prisma.sql`
-            SELECT cycle.assigned_user_id, COUNT(*)::bigint AS workload
-            FROM education_lead_cycles cycle
-            LEFT JOIN lead_status_definitions status ON status.id = cycle.lead_status_id
-            WHERE cycle.area = ${currentArea}
-              AND cycle.assigned_user_id IN (${Prisma.join(advisors.map((advisor) => advisor.id))})
-              AND cycle.last_interaction_at >= ${cutoff}
-              AND status.is_terminal IS DISTINCT FROM TRUE
-              AND cycle.id = (
-                SELECT latest.id FROM education_lead_cycles latest
-                WHERE latest.contact_id = cycle.contact_id
-                ORDER BY latest.started_at DESC, latest.id DESC LIMIT 1
-              )
-            GROUP BY cycle.assigned_user_id
-          `);
-          for (const row of assignedCycles) {
-            workload.set(row.assigned_user_id, Number(row.workload));
-          }
-        }
-        const entries = await tx.education_lead_entries.findMany({
-          where: { area: currentArea, ...(scope.onlyGeneral ? { program_id: null } : {}),
-            assignment_rule: 'new_number', occurred_at: { gte: cutoff },
-            ...(params.channel ? { channel: params.channel } : {}),
-            ...(q ? { OR: [
-              { contact: { is: { name: { contains: q, mode: 'insensitive' } } } },
-              { contact: { is: { last_name: { contains: q, mode: 'insensitive' } } } },
-              { contact: { is: { phone: { contains: q } } } },
-              { contact: { is: { whatsapp_user_id: { contains: q, mode: 'insensitive' } } } },
-              { contact: { is: { conversations: { some: { wa_username: { contains: q.replace(/^@/, ''), mode: 'insensitive' } } } } } },
-              { source_label: { contains: q, mode: 'insensitive' } },
-            ] } : {}),
-            cycle: { is: { assigned_user_id: null } } },
-          orderBy: [{ occurred_at: 'asc' }, { id: 'asc' }],
-          select: { cycle_id: true, contact_id: true },
-        });
-        let assigned = 0;
-        for (const entry of entries) {
-          if (!entry.cycle_id || !advisors.length) break;
-          const latest = await tx.education_lead_cycles.findFirst({
-            where: { contact_id: entry.contact_id }, orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-            select: { id: true },
-          });
-          if (latest?.id !== entry.cycle_id) continue;
-          const advisor = [...advisors].sort((a, b) =>
-            (workload.get(a.id) ?? 0) - (workload.get(b.id) ?? 0) || a.id - b.id)[0];
-          const updated = await tx.education_lead_cycles.updateMany({
-            where: { id: entry.cycle_id, assigned_user_id: null, closed_at: null },
-            data: { assigned_user_id: advisor.id, first_assigned_at: new Date(), requires_review: false, updated_at: new Date() },
-          });
-          if (!updated.count) continue;
-          await projectLeadAssignee(tx, entry.cycle_id, advisor.id, new Date());
-          await tx.audit_logs.create({ data: {
-            event_type: 'education.lead.distributed',
-            message: `Lead ${entry.cycle_id} distribuido al asesor ${advisor.id}`,
-            actor_email: params.actor_email ?? 'mali-one@system', area: currentArea,
-            meta: { contact_id: entry.contact_id, cycle_id: entry.cycle_id,
-              assigned_user_id: advisor.id, source: 'mali_one_batch' },
-          } });
-          workload.set(advisor.id, (workload.get(advisor.id) ?? 0) + 1);
-          assigned += 1;
-        }
-        result.push({ area: currentArea, assigned });
-      }
-      return { assigned: result.reduce((sum, row) => sum + row.assigned, 0), by_area: result };
-    }, { timeout: 30000 });
   }
 
   async reviewEntry(id: number, area: string, action: 'open_new' | 'keep_existing' | 'dismiss',
@@ -1236,6 +1025,7 @@ export class EducationLeadWorkflowService {
           requires_review: true,
         } });
         cycleId = cycle.id;
+        await projectLeadAssignee(tx, cycle.id, null, new Date());
         await tx.education_lead_alerts.create({
           data: {
             cycle_id: cycle.id,
@@ -1265,86 +1055,6 @@ export class EducationLeadWorkflowService {
         meta: { entry_id: id, contact_id: entry.contact_id, action, cycle_id: cycleId },
       } });
       return reviewed;
-    });
-  }
-
-  /** Atomically claim an open lead before sending a human reply. */
-  async reserveClaim(input: {
-    leadId: number;
-    userId: number;
-    conversationId?: number;
-    actorEmail?: string;
-  }): Promise<{ claimed: boolean; leadId: number; assignedUserId: number | null }> {
-    if (!(await this.isAttentionV1Enabled())) {
-      return { claimed: false, leadId: input.leadId, assignedUserId: null };
-    }
-    return this.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM education_lead_cycles WHERE id = ${input.leadId} FOR UPDATE`;
-    const cycle = await tx.education_lead_cycles.findUnique({
-      where: { id: input.leadId },
-      select: {
-        id: true, area: true, contact_id: true, assigned_user_id: true,
-        requires_review: true, closed_at: true,
-      },
-    });
-    if (!cycle) throw new NotFoundException('Lead no encontrado');
-    if (cycle.closed_at) throw new BadRequestException('El lead está cerrado');
-    if (cycle.requires_review && !cycle.assigned_user_id) {
-      throw new BadRequestException('El lead requiere revisión antes de reclamarlo');
-    }
-    if (cycle.assigned_user_id && cycle.assigned_user_id !== input.userId) {
-      return {
-        claimed: false,
-        leadId: cycle.id,
-        assignedUserId: cycle.assigned_user_id,
-      };
-    }
-    if (cycle.assigned_user_id === input.userId) {
-      if (input.conversationId) await this.linkConversationInTransaction(tx, cycle.id, input.conversationId);
-      return { claimed: true, leadId: cycle.id, assignedUserId: input.userId };
-    }
-    const now = new Date();
-    const updated = await tx.education_lead_cycles.updateMany({
-      where: {
-        id: cycle.id,
-        assigned_user_id: null,
-        requires_review: false,
-        closed_at: null,
-      },
-      data: {
-        assigned_user_id: input.userId,
-        first_assigned_at: now,
-        updated_at: now,
-      },
-    });
-    if (!updated.count) {
-      const latest = await tx.education_lead_cycles.findUnique({
-        where: { id: cycle.id },
-        select: { assigned_user_id: true },
-      });
-      return {
-        claimed: latest?.assigned_user_id === input.userId,
-        leadId: cycle.id,
-        assignedUserId: latest?.assigned_user_id ?? null,
-      };
-    }
-    await projectLeadAssignee(tx, cycle.id, input.userId, now);
-    if (input.conversationId) await this.linkConversationInTransaction(tx, cycle.id, input.conversationId);
-    await tx.audit_logs.create({
-      data: {
-        event_type: 'education.lead.claim_reserved',
-        message: `Lead ${cycle.id} reservado por asesor ${input.userId}`,
-        actor_email: input.actorEmail ?? 'system@mali',
-        area: cycle.area,
-        meta: {
-          cycle_id: cycle.id,
-          contact_id: cycle.contact_id,
-          assigned_user_id: input.userId,
-          conversation_id: input.conversationId ?? null,
-        },
-      },
-    });
-    return { claimed: true, leadId: cycle.id, assignedUserId: input.userId };
     });
   }
 
@@ -1606,6 +1316,7 @@ export class EducationLeadWorkflowService {
           requires_review: false,
         },
       });
+      await projectLeadAssignee(tx, cycle.id, null, now);
       await tx.education_lead_alerts.create({
         data: {
           cycle_id: cycle.id,
@@ -1633,29 +1344,13 @@ export class EducationLeadWorkflowService {
     });
   }
 
-  /** Reportar el pago de un ciclo abierto exige la ficha completa; devuelve el contacto para completar ONE. */
-  async assertReadyForPayment(cycleId: number) {
+  /** ONE valida la identidad del participante. WhatsApp solo aporta datos del contacto. */
+  async paymentContact(cycleId: number) {
     const cycle = await this.prisma.education_lead_cycles.findUnique({
       where: { id: cycleId },
-      select: {
-        closed_at: true, program_id: true, area: true,
-        contact: { select: { name: true, last_name: true, phone: true, whatsapp_user_id: true, email: true, dni: true } },
-      },
+      select: { contact: { select: { name: true, last_name: true, email: true, dni: true } } },
     });
-    if (!cycle) return null;
-    if (cycle.closed_at) return cycle.contact;
-    const missing = missingFieldsForVentaExitosa(cycle.contact, cycle);
-    if (missing.length) {
-      throw new HttpException(
-        {
-          code: 'missing_fields',
-          message: 'Completa los datos del contacto antes de asociar el pago',
-          missing_fields: missing,
-        },
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    return cycle.contact;
+    return cycle?.contact;
   }
 
   /** Comprobante asociado que Caja aún no confirma: el ciclo abierto pasa a Pago reportado. */
@@ -1739,32 +1434,49 @@ export class EducationLeadWorkflowService {
 
   /**
    * Asesor decidido en MALI ONE (se empareja por correo). Igual valor = sin cambio, así no hay eco.
-   * Asigna también los chats del ciclo, como una reasignación hecha en WA.
+   * Repara los chats del mismo programa incluso cuando el ciclo ya tiene el asesor correcto.
    */
-  async applyAssigneeFromOne(input: { cycleId: number; advisorEmail: string; actorEmail?: string }) {
+  async applyAssigneeFromOne(input: { reviewVersion?: string; cycleId: number; advisorEmail: string | null; actorEmail?: string }) {
     const found = await this.prisma.education_lead_cycles.findUnique({
-      where: { id: input.cycleId }, select: { contact_id: true, area: true },
+      where: { id: input.cycleId }, select: { contact_id: true, area: true, program_id: true },
     });
     if (!found) throw new NotFoundException('Ciclo no encontrado');
-    const advisor = await this.prisma.users.findFirst({
-      where: { AND: [{ email: { equals: input.advisorEmail.trim(), mode: 'insensitive' } }, userWorksArea(found.area)] },
-      select: { id: true },
+    const advisor = input.advisorEmail === null ? { id: null, memberships: [] } : await this.prisma.users.findFirst({
+      where: { is_provisioned: true, role_slug: 'asesor_comercial', AND: [{ email: { equals: input.advisorEmail.trim(), mode: 'insensitive' } }, userWorksArea(found.area)] },
+      select: { id: true, memberships: {
+        where: { active: true, business_area: { slug: 'educacion', active: true } },
+        select: { access_mode: true, programs: { where: { program: { active: true } }, select: { program_id: true } } },
+      } },
     });
     if (!advisor) return { changed: false, reason: 'asesor_no_existe_en_wa' };
+    // Un asesor por persona y programa: sin acceso al programa del ciclo no vería sus líneas.
+    if (advisor.id && found.program_id && !advisor.memberships?.some(m => m.access_mode === 'all'
+      || m.programs.some(p => p.program_id === found.program_id))) {
+      return { changed: false, reason: 'asesor_sin_acceso_al_programa' };
+    }
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260924::integer, ${found.contact_id}::integer)`;
       const cycle = await tx.education_lead_cycles.findUniqueOrThrow({
         where: { id: input.cycleId },
         select: { id: true, closed_at: true, area: true, contact_id: true, assigned_user_id: true, first_assigned_at: true },
       });
-      if (cycle.assigned_user_id === advisor.id) return { changed: false, reason: 'sin_cambio' };
       if (cycle.closed_at) return { changed: false, reason: 'ciclo_cerrado' };
       const now = new Date();
+      if (input.reviewVersion) {
+        const [live] = await ownerReview(tx, [cycle.id]);
+        if (live?.version !== input.reviewVersion || cycle.contact_id !== found.contact_id) {
+          return { changed: false, reason: 'revision_desactualizada' };
+        }
+      }
+      if (cycle.assigned_user_id === advisor.id) {
+        await projectLeadAssignee(tx, cycle.id, advisor.id, now);
+        return { changed: false, reason: 'sin_cambio' };
+      }
       await tx.education_lead_cycles.update({
         where: { id: cycle.id },
         data: {
-          assigned_user_id: advisor.id, requires_review: false,
-          first_assigned_at: cycle.first_assigned_at ?? now, updated_at: now,
+          assigned_user_id: advisor.id, ...(input.reviewVersion ? {} : { requires_review: false }),
+          first_assigned_at: cycle.first_assigned_at ?? (advisor.id ? now : null), updated_at: now,
         },
       });
       await projectLeadAssignee(tx, cycle.id, advisor.id, now);
@@ -2266,9 +1978,5 @@ export class EducationLeadWorkflowService {
     return this.setLeadAttributes(cycle.id, values, actorEmail);
   }
 
-  assertClaimAvailable(assignedUserId: number | null | undefined, actorId: number) {
-    if (assignedUserId != null && assignedUserId !== actorId) {
-      throw new ConflictException('Lead ya asignado a otro asesor');
-    }
-  }
+
 }

@@ -24,6 +24,7 @@ import { CrmEducationCyclesQueryDto } from './dto/crm-education-cycles-query.dto
 import { CrmEnsureAttributeDefinitionsDto } from './dto/crm-ensure-attribute-definitions.dto';
 import { CrmIngestOriginDto } from './dto/crm-ingest-origin.dto';
 import { CrmPatchContactDto } from './dto/crm-patch-contact.dto';
+import { ownerReview } from '../leads/education-owner-review';
 import { CrmEducationAssigneeDto, CrmEducationCycleIdsDto, CrmEducationStageDto } from './dto/crm-education-stage.dto';
 import { CrmSyncContactDto } from './dto/crm-sync-contact.dto';
 import { CrmSendTemplateDto } from './dto/crm-send-template.dto';
@@ -65,14 +66,6 @@ class EducationManagementDto {
 
 class EducationReviewDto {
   @IsIn(['open_new', 'keep_existing', 'dismiss']) action!: 'open_new' | 'keep_existing' | 'dismiss';
-  @IsOptional() @IsString() @MaxLength(120) actor_email?: string;
-}
-
-class EducationDistributeDto {
-  @Matches(/^(all|educacion(_[a-z][a-z0-9_]{0,9})?|[a-z][a-z0-9_]{0,9})$/)
-  area!: string;
-  @IsOptional() @IsIn(LEAD_CHANNELS) channel?: string;
-  @IsOptional() @IsString() @MaxLength(120) q?: string;
   @IsOptional() @IsString() @MaxLength(120) actor_email?: string;
 }
 
@@ -273,7 +266,7 @@ export class CrmController {
         AND (a.meta->>'source') IS DISTINCT FROM 'mali_one'
       ORDER BY a.created_at DESC, a.id DESC`;
     // Todos los chats de la persona en el área, con todos sus mensajes (también los de fuera del ciclo).
-    const chats = await this.prisma.$queryRaw<Array<{ id: number; date: Date; count: number }>>`
+    const chats = await this.prisma.$queryRaw<Array<{ id: number; date: Date; count: number; line_phone: string | null; line_program: string | null }>>`
       WITH convs AS (
         SELECT l.conversation_id AS id FROM education_lead_cycles c
         JOIN education_lead_cycles o ON o.person_id = c.person_id
@@ -284,10 +277,14 @@ export class CrmController {
         JOIN conversations v ON v.contact_id = ct.id AND v.business_area_id = c.business_area_id
         WHERE c.id = ${id}
       )
-      SELECT v.id, COALESCE(MAX(m.created_at), v.last_message_at) AS date, COUNT(m.id)::int AS count
+      SELECT v.id, COALESCE(MAX(m.created_at), v.last_message_at) AS date, COUNT(m.id)::int AS count,
+        -- Número y programa de la línea: la ficha de ONE muestra a qué números escribió la persona.
+        w.display_phone_number AS line_phone, COALESCE(p.slug, NULLIF(BTRIM(w.program_key), ''), 'general') AS line_program
       FROM convs JOIN conversations v ON v.id = convs.id
+      LEFT JOIN whatsapp_lines w ON w.id = v.whatsapp_line_id
+      LEFT JOIN business_programs p ON p.id = w.program_id
       LEFT JOIN chat_messages m ON m.conversation_id = v.id
-      GROUP BY v.id, v.last_message_at ORDER BY date DESC`;
+      GROUP BY v.id, v.last_message_at, w.display_phone_number, p.slug, w.program_key ORDER BY date DESC`;
     return {
       ok: true,
       data: {
@@ -328,8 +325,8 @@ export class CrmController {
   }
 
   @Get('education/management-catalogs')
-  async educationManagementCatalogs() {
-    return { ok: true, data: await this.educationWorkflow.catalogs() };
+  async educationManagementCatalogs(@Query('readonly') readOnly?: string) {
+    return { ok: true, data: await this.educationWorkflow.catalogs(readOnly === '1') };
   }
 
   @Get('education/statuses')
@@ -376,12 +373,17 @@ export class CrmController {
   }
 
   /** Asesor decidido en MALI ONE (cola de sincronización ONE → WA). */
+  @Post('education/cycles/owner-review')
+  async educationOwnerReview(@Body() body: CrmEducationCycleIdsDto) {
+    return { ok: true, data: await ownerReview(this.prisma, body.ids) };
+  }
+
   @Patch('education/cycles/:id/assignee')
   async educationCycleAssignee(@Param('id', ParseIntPipe) id: number, @Body() body: CrmEducationAssigneeDto) {
     return {
       ok: true,
       data: await this.educationWorkflow.applyAssigneeFromOne({
-        cycleId: id, advisorEmail: body.advisor_email, actorEmail: body.actor_email,
+        cycleId: id, advisorEmail: body.advisor_email, actorEmail: body.actor_email, reviewVersion: body.review_version,
       }),
     };
   }
@@ -408,11 +410,6 @@ export class CrmController {
   @Post('education/leads/manual')
   async educationManualLead(@Body() body: EducationManualLeadDto) {
     return { ok: true, data: await this.leads.createManualEducationLead(body) };
-  }
-
-  @Post('education/distribute')
-  async educationDistribute(@Body() body: EducationDistributeDto) {
-    return { ok: true, data: await this.educationWorkflow.distribute(body) };
   }
 
   @Patch('education/entries/:id/review')

@@ -29,7 +29,7 @@ async function main() {
       check('historical_cycles_not_auto_expired', expiry.expired === 0, expiry);
       const area = await tx.business_areas.findUnique({ where: { slug: 'educacion' } });
       const programs = await tx.business_programs.findMany({ where: { business_area_id: area.id, slug: { in: ['ca','ep'] } }, orderBy:{slug:'asc'} });
-      const advisors = await tx.users.findMany({ where: { is_provisioned: true }, take: 2 });
+
       const person = await tx.people.create({data:{ name:'REHEARSAL ROLLBACK' }});
       const contact = await tx.contacts.create({data:{name:'REHEARSAL ROLLBACK',person_id:person.id,business_area_id:area.id,area:'educacion'}});
       const conversations = [];
@@ -43,12 +43,9 @@ async function main() {
       check('cta_without_message_has_null_first_inbound', leads.every(c=>c.first_inbound_at===null));
       const repeat = await service.startAttention({contactId:contact.id,area:'educacion',conversationId:conversations[0].id});
       check('repeated_start_reuses_cycle', repeat.id===leads[0].id);
-      const claim = await service.reserveClaim({leadId:leads[0].id,userId:advisors[0].id,conversationId:conversations[0].id});
-      check('first_claim_wins',claim.claimed);
-      const secondClaim = await service.reserveClaim({leadId:leads[0].id,userId:advisors[1].id,conversationId:conversations[0].id});
-      check('another_advisor_cannot_take_claim',!secondClaim.claimed);
+      check('sin_titular_local',leads.every(c=>c.assigned_user_id==null));
       const untouched = await tx.conversations.findUnique({where:{id:conversations[1].id}});
-      check('claim_does_not_assign_other_category_chat',untouched.assigned_user_id===null,{other_category_chat_assigned:untouched.assigned_user_id!==null});
+      check('otra_categoria_sigue_libre',untouched.assigned_user_id===null,{other_category_chat_assigned:untouched.assigned_user_id!==null});
       const sold = await tx.lead_status_definitions.findFirst({where:{area:'educacion',slug:'venta_exitosa'}});
       await service.updateManagement(contact.id,'educacion',{lead_id:leads[0].id,lead_status_id:sold.id});
       await service.recordInbound({area:'educacion',contactId:contact.id,conversationId:conversations[0].id,messageId:2147483000,channel:'organic_wa',occurredAt:new Date()});

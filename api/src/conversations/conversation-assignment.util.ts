@@ -5,7 +5,6 @@ import { formatAdvisorLabel } from '../users/advisor-label.util';
 import { userWorksArea } from '../users/area-membership.where';
 import type { PrismaService } from '../prisma/prisma.service';
 import {
-  exactOpenCycleWhere,
   isEducationAttentionArea,
 } from '../leads/education-lead-context.util';
 import {
@@ -208,32 +207,8 @@ export async function autoAssignConversationIfUnassigned(
     },
   });
   if (!conversation || conversation.assigned_user_id) return false;
-  let leadOwner: { userId: number; label: string } | null = null;
-  const educationCycleWhere =
-    conversation.contact_id &&
-    conversation.contacts?.person_id &&
-    isEducationAttentionArea(area)
-      ? exactOpenCycleWhere({
-          personId: conversation.contacts.person_id,
-          area,
-          programId: conversation.whatsapp_line?.program_id ?? null,
-        })
-      : null;
-  if (educationCycleWhere) {
-    const cycle = await prisma.education_lead_cycles.findFirst({
-      where: educationCycleWhere,
-      orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-    });
-    if (cycle?.requires_review) return false;
-    if (cycle?.assigned_user_id) {
-      const owner = await findAssigneeInArea(prisma, area, cycle.assigned_user_id);
-      if (!owner) return false;
-      leadOwner = { userId: owner.id, label: formatAdvisorLabel(owner) };
-    }
-  }
-
-  const assignee =
-    leadOwner ?? explicit ?? (await resolveFirstHumanAdvisorUserId(prisma, area, conversationId));
+  if (isEducationAttentionArea(area)) return false;
+  const assignee = explicit ?? (await resolveFirstHumanAdvisorUserId(prisma, area, conversationId));
   if (!assignee) return false;
 
   const valid = await findAssigneeInArea(prisma, area, assignee.userId);
@@ -248,22 +223,6 @@ export async function autoAssignConversationIfUnassigned(
     },
   });
   if (!updated.count) return false;
-  if (educationCycleWhere) {
-    const cycle = await prisma.education_lead_cycles.findFirst({
-      where: educationCycleWhere,
-      orderBy: [{ started_at: 'desc' }, { id: 'desc' }],
-      select: { id: true, first_assigned_at: true },
-    });
-    if (cycle) await prisma.education_lead_cycles.updateMany({
-      where: { id: cycle.id, assigned_user_id: null, requires_review: false, closed_at: null },
-      data: {
-        assigned_user_id: assignee.userId,
-        first_assigned_at: cycle.first_assigned_at ?? new Date(),
-        updated_at: new Date(),
-      },
-    });
-  }
-
   await auditLog.write({
     event_type: AuditEvent.CONVERSATION_ASSIGN,
     message: `Conversación ${conversationId} autoasignada a ${assignee.label}`,
@@ -273,7 +232,7 @@ export async function autoAssignConversationIfUnassigned(
       from_user_id: null,
       to_user_id: assignee.userId,
       to_user_label: assignee.label,
-      source: leadOwner ? 'lead_owner' : source,
+      source,
     },
   });
 
@@ -369,6 +328,7 @@ async function loadAutoLastSenderReassignCandidates(
       AND c.area = l.area
     LEFT JOIN later_overrides o ON o.conversation_id = l.conversation_id
     WHERE o.conversation_id IS NULL
+      AND c.area NOT IN ('educacion', 'educacion_ca', 'educacion_ep')
       AND c.assigned_user_id IS NOT NULL
       AND c.assigned_user_id = l.to_user_id
     ORDER BY l.conversation_id ASC

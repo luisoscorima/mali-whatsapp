@@ -17,13 +17,13 @@ export function cycleConversationSql(cycle: 'c' | 'lead', conv: 'v'): Prisma.Sql
 export async function projectLeadAssignee(
   tx: Prisma.TransactionClient,
   cycleId: number,
-  userId: number,
+  userId: number | null,
   at: Date,
   onlyUnassigned = false,
 ): Promise<number> {
   return tx.$executeRaw`
     UPDATE conversations c
-    SET assigned_user_id = ${userId}, assigned_at = ${at}, updated_at = ${at}
+    SET assigned_user_id = ${userId}, assigned_at = ${userId === null ? null : at}, updated_at = ${at}
     FROM education_lead_cycles lead
     WHERE lead.id = ${cycleId} AND lead.closed_at IS NULL
       AND c.business_area_id = lead.business_area_id
@@ -36,6 +36,7 @@ export async function projectLeadAssignee(
             AND line.business_area_id = lead.business_area_id
             AND line.program_id IS NOT DISTINCT FROM lead.program_id)
       )
+      AND c.assigned_user_id IS DISTINCT FROM ${userId}
       AND (${onlyUnassigned} = FALSE OR c.assigned_user_id IS NULL)
   `;
 }

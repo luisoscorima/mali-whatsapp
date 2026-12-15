@@ -131,7 +131,12 @@ export class MaliOnePaymentService {
     }
   }
 
+  complete(input: { waCycleId: number; participantId: string }) {
+    return this.postPayment('complete', input);
+  }
+
   async associate(input: {
+    participantId?: string;
     waCycleId: number;
     waContactId?: number;
     transactionCode?: string;
@@ -142,8 +147,12 @@ export class MaliOnePaymentService {
     /** Completa en ONE los datos que falten del contacto. */
     contact?: { name?: string | null; lastName?: string | null; email?: string | null; documentId?: string | null };
   }): Promise<unknown> {
+    return this.postPayment('associate', input);
+  }
+
+  private async postPayment(action: 'associate' | 'complete', input: object) {
     const { base, token } = this.assertConfigured();
-    const url = `${base}/api/crm-educacion/internal/payments/associate`;
+    const url = `${base}/api/crm-educacion/internal/payments/${action}`;
     try {
       const res = await fetch(url, {
         method: 'POST',

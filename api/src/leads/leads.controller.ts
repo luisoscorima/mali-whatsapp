@@ -26,7 +26,18 @@ import { MetaLeadgenService } from './meta-leadgen.service';
 import { TikTokLeadgenService } from './tiktok-leadgen.service';
 import { PAYMENT_METHODS_WITHOUT_TREASURY } from './education-lead-sale-ready.util';
 
+class CompletePaymentDataDto {
+  @IsInt() @Min(1) waCycleId!: number;
+  @IsString() @MaxLength(120) participantId!: string;
+  @IsOptional() @IsString() @MaxLength(150) name?: string;
+  @IsOptional() @IsString() @MaxLength(150) lastName?: string;
+  @IsOptional() @IsString() @MaxLength(20) documentId?: string;
+  @IsOptional() @IsString() @MaxLength(20) phone?: string;
+  @IsOptional() @IsString() @MaxLength(180) email?: string;
+}
+
 class AssociatePaymentDto {
+  @IsOptional() @IsString() @MaxLength(120) participantId?: string;
   @IsInt() @Min(1) waCycleId!: number;
   @IsOptional() @IsInt() @Min(1) waContactId?: number;
   @IsOptional() @IsString() @MaxLength(120) transactionCode?: string;
@@ -644,6 +655,13 @@ export class LeadsController {
     return { ok: true, data };
   }
 
+  @Post('payments/complete')
+  async completePaymentData(@CurrentUser() user: AuthUser, @Body() body: CompletePaymentDataDto) {
+    assertCanManageLeads(user);
+    await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId);
+    return { ok: true, data: await this.maliOnePayments.complete(body) };
+  }
+
   /** Reportar el pago del ciclo vía MALI ONE. Queda en Pago reportado; la Venta exitosa la cierra Caja. */
   @Post('payments/associate')
   async associatePayment(
@@ -652,8 +670,9 @@ export class LeadsController {
   ): Promise<ApiResponse<unknown>> {
     assertCanManageLeads(user);
     await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId, body.waContactId);
-    const contact = await this.educationWorkflow.assertReadyForPayment(body.waCycleId);
+    const contact = await this.educationWorkflow.paymentContact(body.waCycleId);
     const payment = await this.maliOnePayments.associate({
+      participantId: body.participantId,
       waCycleId: body.waCycleId,
       waContactId: body.waContactId,
       transactionCode: body.transactionCode?.trim() || undefined,
