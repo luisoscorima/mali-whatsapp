@@ -408,10 +408,6 @@ export class EducationLeadWorkflowService {
           where: { area: educationManagementArea(), is_default: true, active: true },
           select: { id: true },
         });
-        const existingConversation = !previous ? await tx.conversations.findFirst({
-          where: { area: { in: EDUCATION_AREAS }, contact_id: input.contactId },
-          orderBy: { id: 'desc' }, select: { assigned_user_id: true },
-        }) : null;
         let cycle: { id: number } | null = null;
         try {
           cycle = await withLeadCreateSavepoint(tx, () => tx.education_lead_cycles.create({
@@ -428,10 +424,8 @@ export class EducationLeadWorkflowService {
               inactivity_deadline_at: inactivityDeadlineFrom(input.occurredAt),
               lead_status_id: status?.id ?? null,
               lead_score: null,
-              assigned_user_id: previous?.assigned_user_id ?? existingConversation?.assigned_user_id ?? null,
-              first_assigned_at: (previous?.assigned_user_id ?? existingConversation?.assigned_user_id)
-                ? input.occurredAt
-                : null,
+              // El asesor lo pone MALI ONE (asesor anterior de la persona o reparto); aquí nace sin asesor.
+              assigned_user_id: null,
               requires_review: Boolean(previous),
             },
           }));
@@ -1237,8 +1231,8 @@ export class EducationLeadWorkflowService {
           first_inbound_at: isCommercialLeadChannel(entry.channel) ? null : entry.occurred_at,
           inactivity_deadline_at: inactivityDeadlineFrom(entry.occurred_at),
           lead_status_id: status?.id ?? null,
-          assigned_user_id: latestCycle?.assigned_user_id ?? null,
-          first_assigned_at: latestCycle?.assigned_user_id ? entry.occurred_at : null,
+          // El asesor lo pone MALI ONE.
+          assigned_user_id: null,
           requires_review: true,
         } });
         cycleId = cycle.id;

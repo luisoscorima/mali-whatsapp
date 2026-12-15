@@ -2,6 +2,18 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-15 — Solo MALI ONE asigna asesor y reconoce enlaces en Educación
+
+- Los ciclos de Educación nacen sin asesor: `recordEntry` ya no hereda el asesor del ciclo anterior ni el del chat, y «abrir
+  nuevo» en `reviewEntry` tampoco. MALI ONE pone el asesor anterior de la persona o lo deja para el reparto, y lo envía de vuelta.
+- El webhook ya no reconoce los enlaces de ONE en Educación (`maybeAttributeMaliOneLinkOrigin` sigue para las demás áreas, como
+  PAM). MALI ONE los reconoce con el primer mensaje de la llegada.
+
+## 2026-12-15 — Ya no se consulta la autoridad comercial de ONE
+
+- Se retira `logCommercialAuthorityOnce` de `leads/mali-one-channel-event.service.ts`: solo dejaba en el log el valor de
+  `internal/commercial-authority`, endpoint que ONE retira (todos los ciclos se gestionan en ONE).
+
 ## 2026-12-14 — El chat muestra el ciclo según MALI ONE (fase 5)
 
 - Nueva ruta `GET /api/leads/one/cycle?waCycleId=` (mismos permisos que `payments/link`). Pide a ONE

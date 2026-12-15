@@ -162,7 +162,7 @@ describe('Education lead cycle creation', () => {
     expect(tx.education_lead_cycles.create).not.toHaveBeenCalled();
   });
 
-  it('keeps the previous advisor when a conflict is reviewed as a new cycle', async () => {
+  it('opens the reviewed conflict as a new cycle without advisor (MALI ONE assigns it)', async () => {
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       education_lead_entries: {
@@ -190,7 +190,7 @@ describe('Education lead cycle creation', () => {
     await new EducationLeadWorkflowService(prisma as never)
       .reviewEntry(8, 'educacion_ep', 'open_new');
     expect(tx.education_lead_cycles.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      person_id: 55, assigned_user_id: 22, requires_review: true,
+      person_id: 55, assigned_user_id: null, requires_review: true,
     }) });
     expect(tx.conversations.updateMany).not.toHaveBeenCalled();
   });

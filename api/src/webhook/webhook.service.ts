@@ -2,7 +2,7 @@ import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
 import type { BusinessArea } from '../config/areas';
-import { educationWriteArea } from '../config/education-scope';
+import { educationWriteArea, isEducationAreaSlug } from '../config/education-scope';
 import { sanitizeApiResponse } from '../conversations/api-sanitize.util';
 import { setMessageSender } from '../conversations/chat-sender.util';
 import {
@@ -1100,7 +1100,8 @@ export class WebhookService {
             bodyText,
             waProfileName,
           });
-          if (!attributedWeb) {
+          // En Educación los enlaces de ONE los reconoce MALI ONE con el primer mensaje de la llegada.
+          if (!attributedWeb && !isEducationAreaSlug(area)) {
             await this.maybeAttributeMaliOneLinkOrigin({
               area,
               conversationId: conversation.id,

@@ -197,9 +197,9 @@ La clasificación de 60 días ocurre al crear la entrada.
 | `meta_lead_form` | Webhook Lead Ads o backfill | Ficha `educacion`. Categoría por nombre del form → `program_key` (CA / EP / General). Override `area_locked` |
 | `tiktok` | Webhook o backfill Instant Form | Igual que Meta Instant Form |
 | `meta_ctwa` | Inbound WA con `referral` | Ficha `educacion`. Categoría por línea |
-| `widget` | `POST /crm/origins` (MALI ONE) | Body → `educacion` si es Educación; si no viene área → `ti` |
+| `widget` | `POST /crm/origins` (MALI ONE ya no copia su ficha web desde el 15/12) | Body → `educacion` si es Educación; si no viene área → `ti` |
 | `web_button` | Primer inbound: `ref:web_*` o prefijo «Hola MALI Educación! Vengo desde la web» | Ficha `educacion`; categoría por línea |
-| `mali_one_link` | Primer mensaje sin CTWA ni web_button que matchea catálogo | Ficha `educacion`; categoría por línea |
+| `mali_one_link` | Primer mensaje sin CTWA ni web_button que matchea catálogo. En Educación ya no se atribuye aquí: llega como `organic_wa` y lo reconoce MALI ONE (desde el 15/12) | Ficha `educacion`; categoría por línea |
 | `organic_wa` | Inbound solo si la ficha/conversación **no** tienen otro origen comercial | Ficha `educacion`; categoría por línea |
 | `import` / `other` | `POST /crm/origins` | La del body |
 
@@ -257,7 +257,7 @@ Cada entrada se compara con el ciclo previo del contacto en esa categoría/conte
 |-----------|---------------|--------|
 | Sin historial | `new` / `new_number` | Sin asesor; reparto `POST .../distribute` |
 | ≤60 días (ciclo abierto, incl. venta sin pago aún) | `duplicate` / `same_advisor` | Mismo ciclo; actualiza interacción |
-| >60 días | `new` / `reassignable` | Ciclo nuevo; conserva asesor previo hasta confirmar; `requires_review` |
+| >60 días | `new` / `reassignable` | Ciclo nuevo sin asesor (lo pone MALI ONE: el anterior de la persona o el reparto); `requires_review` |
 | Ciclo **cerrado** (`closed_at`) o pérdida (`perdido` / `no_interesado` / `vencido`) | `new` / `reassignable` | Reabre oportunidad (captación comercial explícita) |
 | `no_interesado` legacy sin `closed_at` y ≤60 días | trata como cerrado comercial | Igual |
 

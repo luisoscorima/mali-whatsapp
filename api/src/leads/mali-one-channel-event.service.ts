@@ -12,7 +12,6 @@ import { PrismaService } from '../prisma/prisma.service';
 @Injectable()
 export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MaliOneChannelEventService.name);
-  private authorityLogged = false;
 
   private timer?: ReturnType<typeof setInterval>;
   private draining = false;
@@ -116,40 +115,6 @@ export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy
     return { base, token };
   }
 
-  /** Lectura informativa; no cambia el escritor comercial (sigue WA). */
-  async logCommercialAuthorityOnce(): Promise<void> {
-    if (this.authorityLogged) return;
-    const cfg = this.configured();
-    if (!cfg) return;
-    this.authorityLogged = true;
-    try {
-      const res = await fetch(`${cfg.base}/api/crm-educacion/internal/commercial-authority`, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'x-crm-educacion-service-token': cfg.token,
-        },
-        signal: AbortSignal.timeout(5_000),
-      });
-      if (!res.ok) {
-        this.logger.warn(`commercial-authority HTTP ${res.status}`);
-        return;
-      }
-      const body = (await res.json()) as {
-        authority?: string;
-        wa_ux?: string;
-        wa_channels_pending?: string[];
-      };
-      this.logger.log(
-        `ONE commercial-authority=${body.authority ?? '?'} wa_ux=${body.wa_ux ?? '?'} pending=${(body.wa_channels_pending ?? []).join(',')}`,
-      );
-    } catch (err) {
-      this.logger.warn(
-        `commercial-authority falló: ${err instanceof Error ? err.message : err}`,
-      );
-    }
-  }
-
   /**
    * Encola hecho comercial hacia ONE (outbox at-least-once).
    * Usado por Meta/TikTok leadgen y acciones de mensajería.
@@ -196,7 +161,6 @@ export class MaliOneChannelEventService implements OnModuleInit, OnModuleDestroy
   }): Promise<{ ok: boolean } | null> {
     const cfg = this.configured();
     if (!cfg) return null;
-    void this.logCommercialAuthorityOnce();
     const url = `${cfg.base}/api/crm-educacion/internal/channel-events`;
     try {
       const res = await fetch(url, {
