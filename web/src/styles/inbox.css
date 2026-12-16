@@ -2316,6 +2316,16 @@ html[data-theme='dark'] .inbox-lead-score-pick--mid.is-on {
   margin: 10px 0 6px;
 }
 
+.chat-timeline-date--floating {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  margin: 0;
+  pointer-events: none;
+}
+
 .chat-timeline-date__label {
   padding: 4px 10px;
   border-radius: 8px;
@@ -3836,6 +3846,26 @@ html[data-theme='dark'] .contact-filter-pill[data-seg-tone='slate'] {
 
 .inbox-workspace.is-docked {
   grid-template-columns: var(--wa-sidebar-width) minmax(0, 1fr) var(--info-width);
+}
+
+.inbox-workspace.is-aside {
+  grid-template-columns: var(--wa-sidebar-width) minmax(0, 1fr) var(--aside-width, 240px);
+}
+
+.inbox-workspace.is-docked.is-aside {
+  grid-template-columns: var(--wa-sidebar-width) minmax(0, 1fr) var(--aside-width, 240px) var(--info-width);
+}
+
+.inbox-one-aside {
+  min-width: 0;
+  overflow: auto;
+}
+
+/* En escritorio la columna ONE ya está visible; el botón del header solo hace falta en anchos bajos. */
+@media (min-width: 1100px) {
+  .inbox-one-open-btn {
+    display: none;
+  }
 }
 
 .inbox-splitter {

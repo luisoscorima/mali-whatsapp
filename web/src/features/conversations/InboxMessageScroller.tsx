@@ -54,10 +54,29 @@ export const InboxMessageScroller = forwardRef<
   const contentRef = useRef<HTMLDivElement>(null)
   const viewportSize = useRef({ width: 0, height: 0, scrollHeight: 0 })
   const [showJump, setShowJump] = useState(false)
+  const [floatingDate, setFloatingDate] = useState<string | null>(null)
   const anchorRef = useRef<{ height: number; top: number } | null>(null)
   const pinnedRef = useRef(true)
   const previousTopRef = useRef(0)
   const userScrollRef = useRef(false)
+
+  const updateFloatingDate = useCallback(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const markers = el.querySelectorAll<HTMLElement>('[data-chat-date]')
+    if (!markers.length) {
+      setFloatingDate(null)
+      return
+    }
+    const top = el.getBoundingClientRect().top + 8
+    let current: string | null = null
+    for (const marker of markers) {
+      if (marker.getBoundingClientRect().top <= top) {
+        current = marker.dataset.chatDate ?? null
+      } else break
+    }
+    setFloatingDate(current)
+  }, [])
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     const el = viewportRef.current
@@ -152,6 +171,7 @@ export const InboxMessageScroller = forwardRef<
       if (width !== el!.clientWidth || height !== el!.clientHeight || scrollHeight !== el!.scrollHeight) return
       pinnedRef.current = nearBottom(el!, 4)
       setShowJump(!nearBottom(el!))
+      updateFloatingDate()
       const top = el!.scrollTop
       const previousTop = previousTopRef.current
       previousTopRef.current = top
@@ -168,11 +188,21 @@ export const InboxMessageScroller = forwardRef<
     }
 
     el.addEventListener('scroll', onScroll, { passive: true })
+    updateFloatingDate()
     return () => el.removeEventListener('scroll', onScroll)
-  }, [conversationId, onLoadOlder, onLoadNewer])
+  }, [conversationId, onLoadOlder, onLoadNewer, updateFloatingDate])
+
+  useEffect(() => {
+    updateFloatingDate()
+  }, [children, updateFloatingDate])
 
   return (
     <div className={cn('relative min-h-0 flex-1', className)}>
+      {floatingDate ? (
+        <div className="chat-timeline-date chat-timeline-date--floating" aria-hidden>
+          <span className="chat-timeline-date__label">{floatingDate}</span>
+        </div>
+      ) : null}
       <div
         ref={viewportRef}
         className="chat-thread--inbox h-full overflow-y-auto"

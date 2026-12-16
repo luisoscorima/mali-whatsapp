@@ -5,7 +5,7 @@ type ChatTimelineDateMarkerProps = {
 
 export function ChatTimelineDateMarker({ label }: ChatTimelineDateMarkerProps) {
   return (
-    <div className="chat-timeline-date" role="separator" aria-label={label}>
+    <div className="chat-timeline-date" role="separator" aria-label={label} data-chat-date={label}>
       <span className="chat-timeline-date__label">{label}</span>
     </div>
   )

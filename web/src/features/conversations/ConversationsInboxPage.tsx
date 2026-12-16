@@ -354,6 +354,43 @@ function oneCycleDetail(cycle: OneCycleSummary): string {
   return `Próxima: ${ONE_NEXT_ACTION[cycle.next_action_type] ?? cycle.next_action_type}${when ? ` · ${when}` : ''}`
 }
 
+/** Columna / sheet de solo lectura del ciclo en MALI ONE (fuera del encabezado del chat). */
+function OneCyclePanel({ cycle }: { cycle: OneCycleSummary }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm">
+      <div className="flex items-center gap-2">
+        <span className="grid size-8 place-items-center rounded-full border border-line bg-surface-strong text-[11px] font-semibold">
+          ONE
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs text-muted">En MALI ONE</p>
+          <p className="font-medium leading-snug">{cycle.stage_label}</p>
+        </div>
+      </div>
+      <dl className="space-y-3 border-t border-line pt-3">
+        <div>
+          <dt className="text-xs text-muted">Asesor</dt>
+          <dd className="mt-0.5 font-medium">{cycle.advisor_label || 'Sin asesor'}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Detalle</dt>
+          <dd className="mt-0.5">{oneCycleDetail(cycle)}</dd>
+        </div>
+      </dl>
+      {cycle.ficha_url ? (
+        <a
+          className="mt-auto inline-flex items-center gap-1 font-medium text-accent underline"
+          href={cycle.ficha_url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Abrir ficha en ONE <ExternalLink size={12} aria-hidden />
+        </a>
+      ) : null}
+    </div>
+  )
+}
+
 function ProfileBlock({
   detail,
   segments,
@@ -374,6 +411,7 @@ function ProfileBlock({
   onAssociatePayment,
   paymentLinkLabel = null,
   oneCycle = null,
+  onOpenOne,
   needsAssociatePayment = false,
   needsStartAttention = false,
   onSegmentsChanged,
@@ -401,6 +439,8 @@ function ProfileBlock({
   onAssociatePayment?: () => void
   paymentLinkLabel?: string | null
   oneCycle?: OneCycleSummary | null
+  /** En anchos bajos abre el sheet de ONE (en escritorio la columna ya está visible). */
+  onOpenOne?: () => void
   needsAssociatePayment?: boolean
   needsStartAttention?: boolean
   onSegmentsChanged: () => void
@@ -700,27 +740,6 @@ function ProfileBlock({
         </Popover>
       ) : null}
 
-      {oneCycle ? (
-        <section className="inbox-chat-header-context inbox-chat-header-context--one" aria-label="Ciclo en MALI ONE">
-          <span className="inbox-chat-header-context-icon" aria-hidden>
-            <span className="text-[11px] font-semibold">ONE</span>
-          </span>
-          <span className="inbox-chat-header-context-copy">
-            <span className="inbox-chat-header-context-label">En MALI ONE</span>
-            <span className="inbox-chat-header-context-value">
-              {oneCycle.stage_label} · {oneCycle.advisor_label || 'Sin asesor'}
-            </span>
-            <span className="inbox-chat-header-context-detail">{oneCycleDetail(oneCycle)}</span>
-            {oneCycle.ficha_url ? (
-              <a className="inbox-chat-header-context-detail inline-flex items-center gap-1 underline"
-                href={oneCycle.ficha_url} target="_blank" rel="noreferrer">
-                Abrir ficha en ONE <ExternalLink size={12} aria-hidden />
-              </a>
-            ) : null}
-          </span>
-        </section>
-      ) : null}
-
       {showAssignableControl && contactId ? (
         <Popover open={segmentsOpen} onOpenChange={setSegmentsOpen}>
           <PopoverTrigger asChild>
@@ -751,8 +770,23 @@ function ProfileBlock({
         </Popover>
       ) : null}
 
-      {actions ? (
-        <div className="inbox-chat-header-toolbar">{actions}</div>
+      {actions || (oneCycle && onOpenOne) ? (
+        <div className="inbox-chat-header-toolbar">
+          {oneCycle && onOpenOne ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="inbox-one-open-btn"
+              title="Ciclo en MALI ONE"
+              aria-label="Ciclo en MALI ONE"
+              onClick={onOpenOne}
+            >
+              <span className="text-[10px] font-semibold">ONE</span>
+            </Button>
+          ) : null}
+          {actions}
+        </div>
       ) : null}
 
       <div className="inbox-chat-header-meta">
@@ -1785,6 +1819,10 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
 
   const openReading = useContext(ChatReadingContext)
   const [showInfo, setShowInfo] = useState(false)
+  const [showOne, setShowOne] = useState(false)
+  useEffect(() => {
+    setShowOne(false)
+  }, [selectedId])
   const savedViewsKey = user ? `mali.inbox.saved-views:${user.id}:${user.area}` : null
   const { views: savedViews, saveViews } = useInboxSavedViews(savedViewsKey)
   const filterQuerySuffix = useMemo(() => {
@@ -4067,6 +4105,9 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
 
   return (
     <InboxWorkspace storageKey={`mali.inbox.layout:${user?.id}:${user?.area}`} close={() => setShowInfo(false)}
+      aside={detailOneCycle ? <OneCyclePanel cycle={detailOneCycle} /> : null}
+      asideOpen={showOne}
+      onAsideClose={() => setShowOne(false)}
       info={showInfo && activeDetail ? (
         <ContactSummary detail={activeDetail} heading={detailHeading} segments={segments}
           education={canonicalArea(user?.area ?? '') === 'educacion'}
@@ -4659,6 +4700,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                   onAssociatePayment={openAssociatePaymentFromDetail}
                   paymentLinkLabel={detailPaymentLinkLabel}
                   oneCycle={detailOneCycle}
+                  onOpenOne={() => setShowOne(true)}
                   needsAssociatePayment={detailNeedsAssociatePayment}
                   needsStartAttention={detailNeedsStartAttention}
                   categoryOptions={categoryScope.options}

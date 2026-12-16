@@ -2,6 +2,11 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-16 — ONE en columna y fecha flotante (local)
+
+- El bloque «En MALI ONE» sale del encabezado: 3ª columna en escritorio (≥1100px) o sheet en móvil (botón ONE).
+- Al scrollear el chat, un chip de fecha flotante sigue el día visible.
+
 ## 2026-12-15 — Pago por participante (local)
 
 ONE indica los datos pendientes del participante y del contacto. El diálogo permite completarlos y volver al pago sin enviarlo automáticamente. Para cambiar de alumno se abre Familia en ONE y luego se usa Actualizar ficha. Un ciclo corresponde a un participante.
