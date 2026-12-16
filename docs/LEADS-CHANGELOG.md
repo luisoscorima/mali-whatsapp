@@ -2,6 +2,18 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-16 — Comprobante adjunto al asociar pago (local)
+
+`POST /api/leads/payments/associate` acepta `proofUrl` (URL de la imagen del chat) y la reenvía a MALI ONE para Caja.
+
+## 2026-12-16 — Participante al reportar pago (local)
+
+Si el participante es el contacto, se editan los datos faltantes en el chat. Si es otra persona, no se edita identidad ahí: enlace a Familia en ONE.
+
+## 2026-12-16 — Medios sin Treasury ampliados (local)
+
+Catálogo de 12 medios al reportar pago sin operación en Treasury; el N° de operación es obligatorio en todos.
+
 ## 2026-12-15 — Evidencia de titular para la bandeja de ONE (local)
 
 - `POST /api/crm/education/cycles/owner-review` y `education-owner-review.ts`: toma, último envío vinculado y participantes.

@@ -65,15 +65,8 @@ export function InboxDensityButton() {
   return useContext(DensityControl)
 }
 
-export function InboxWorkspace({ storageKey, info, aside = null, asideOpen = false, onAsideClose, close, children }: {
-  storageKey: string
-  info: ReactNode
-  /** Columna fija (p. ej. ciclo ONE): en escritorio se acopla; en móvil va a un sheet. */
-  aside?: ReactNode
-  asideOpen?: boolean
-  onAsideClose?: () => void
-  close: () => void
-  children: ReactNode
+export function InboxWorkspace({ storageKey, info, close, children }: {
+  storageKey: string; info: ReactNode; close: () => void; children: ReactNode
 }) {
   const openReading = useContext(ChatReadingContext)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -96,20 +89,12 @@ export function InboxWorkspace({ storageKey, info, aside = null, asideOpen = fal
     }
   }, [prefs, storageKey])
 
-  const asideWidth = 240
-  const asideDocked = Boolean(aside) && viewport >= 1100
-  // Con columna ONE acoplada, la ficha de contacto va a sheet para no aplastar el chat.
-  const docked = Boolean(info) && viewport >= 1280 && !asideDocked
+  const docked = Boolean(info) && viewport >= 1280
   const infoWidth = Math.min(380, Math.max(280, prefs.info))
-  const reserved = (asideDocked ? asideWidth : 0) + (docked ? infoWidth : 0)
-  // Reservar el rail y espacio para el chat incluso con los separadores abiertos.
-  const listMax = Math.max(320, Math.min(520, viewport - 72 - 440 - reserved))
+  // Reservar el rail y espacio para el chat incluso con los dos separadores abiertos.
+  const listMax = Math.max(320, Math.min(520, viewport - 72 - 440 - (docked ? infoWidth : 0)))
   const listWidth = Math.min(listMax, Math.max(320, prefs.list))
-  const style = {
-    '--wa-sidebar-width': listWidth + 'px',
-    '--info-width': infoWidth + 'px',
-    '--aside-width': asideWidth + 'px',
-  } as CSSProperties
+  const style = { '--wa-sidebar-width': listWidth + 'px', '--info-width': infoWidth + 'px' } as CSSProperties
 
   const control = (
     <Popover open={menuOpen} onOpenChange={setMenuOpen}>
@@ -137,33 +122,11 @@ export function InboxWorkspace({ storageKey, info, aside = null, asideOpen = fal
     </Popover>
   )
 
-  const className = [
-    'inbox-workspace',
-    'density-' + prefs.density,
-    docked ? 'is-docked' : '',
-    asideDocked ? 'is-aside' : '',
-  ].filter(Boolean).join(' ')
-
   return (
-    <WaPageContents style={style} className={className}>
+    <WaPageContents style={style} className={'inbox-workspace density-' + prefs.density + (docked ? ' is-docked' : '')}>
       <DensityControl.Provider value={control}>{children}</DensityControl.Provider>
       {listMax > 320 && <Splitter label="Ancho de la bandeja" min={320} max={listMax} value={listWidth}
         change={list => setPrefs({ ...prefs, list })} reset={() => setPrefs({ ...prefs, list: defaults.list })} />}
-      {asideDocked ? (
-        <aside className="inbox-one-aside flex min-h-0 flex-col border-l border-line bg-wa-list-bg" aria-label="Ciclo en MALI ONE">
-          {aside}
-        </aside>
-      ) : aside && asideOpen ? (
-        <Sheet open onOpenChange={open => { if (!open) onAsideClose?.() }}>
-          <SheetContent className="w-[min(100%,320px)] text-ink" aria-describedby={undefined}>
-            <SheetHeader className="flex items-center justify-between">
-              <SheetTitle>En MALI ONE</SheetTitle>
-              <Button size="icon" variant="ghost" aria-label="Cerrar" onClick={onAsideClose}><X size={18} /></Button>
-            </SheetHeader>
-            {aside}
-          </SheetContent>
-        </Sheet>
-      ) : null}
       {docked ? (
         <aside className="inbox-context relative flex min-h-0 flex-col border-l border-line bg-wa-list-bg" aria-label="Ficha del contacto">
           <Splitter reverse label="Ancho de la ficha" min={280} max={380} value={infoWidth}

@@ -42,9 +42,11 @@ class AssociatePaymentDto {
   @IsOptional() @IsInt() @Min(1) waContactId?: number;
   @IsOptional() @IsString() @MaxLength(120) transactionCode?: string;
   @IsNumber() @Min(0.01) amountAgreed!: number;
-  /** Sin operación en Treasury: medio de pago (la transferencia exige su N° de operación). */
+  /** Sin operación en Treasury: medio de pago (todos exigen N° de operación). */
   @IsOptional() @IsIn([...PAYMENT_METHODS_WITHOUT_TREASURY]) withoutTreasuryMethod?: (typeof PAYMENT_METHODS_WITHOUT_TREASURY)[number];
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** URL pública de la imagen del comprobante en mali-whatsapp. */
+  @IsOptional() @IsString() @MaxLength(2000) proofUrl?: string;
 }
 
 class CreateLeadStatusDto {
@@ -679,6 +681,7 @@ export class LeadsController {
       amountAgreed: body.amountAgreed,
       withoutTreasuryMethod: body.withoutTreasuryMethod,
       note: body.note,
+      proofUrl: body.proofUrl?.trim() || undefined,
       actorEmail: user.email,
       contact: contact
         ? { name: contact.name, lastName: contact.last_name, email: contact.email, documentId: contact.dni }

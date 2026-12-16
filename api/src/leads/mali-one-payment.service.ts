@@ -143,6 +143,7 @@ export class MaliOnePaymentService {
     amountAgreed: number;
     withoutTreasuryMethod?: string;
     note?: string;
+    proofUrl?: string;
     actorEmail?: string;
     /** Completa en ONE los datos que falten del contacto. */
     contact?: { name?: string | null; lastName?: string | null; email?: string | null; documentId?: string | null };

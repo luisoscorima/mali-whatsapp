@@ -83,6 +83,8 @@ type InboxAssociatePaymentDialogProps = {
   cycleId: number
   contactId: number
   contactLabel?: string
+  /** URL de la imagen del chat a guardar como comprobante en Caja. */
+  proofUrl?: string
   onAssociated?: () => void
 }
 
@@ -93,12 +95,20 @@ const PROVIDERS = [
   { id: 'mercadopago', label: 'Mercado Pago' },
 ] as const
 
-/** Medio de pago sin operación en Treasury (Caja valida en ONE). La transferencia exige su N° de operación. */
+/** Medio de pago sin operación en Treasury (Caja valida en ONE). Todos exigen N° de operación. */
 const PAYMENT_METHODS = [
-  { id: 'transferencia', label: 'Transferencia' },
   { id: 'efectivo', label: 'Efectivo' },
-  { id: 'credito', label: 'Crédito' },
-  { id: 'otro', label: 'Otro' },
+  { id: 'tarjeta', label: 'Tarjeta' },
+  { id: 'enlace_niubiz', label: 'Enlace Niubiz' },
+  { id: 'transferencia_ibk', label: 'Transferencia IBK' },
+  { id: 'transferencia_bcp_ah', label: 'Transferencia BCP AH' },
+  { id: 'transferencia_bcp_cte', label: 'Transferencia BCP CTE' },
+  { id: 'dscto_planilla', label: 'Dscto Planilla' },
+  { id: 'beca', label: 'Beca' },
+  { id: 'yape', label: 'Yape' },
+  { id: 'plin', label: 'Plin' },
+  { id: 'plataforma_pago_efectivo', label: 'Plataforma Pago Efectivo' },
+  { id: 'mercado_pago', label: 'Mercado Pago' },
 ] as const
 
 function providerLabel(id: string) {
@@ -156,6 +166,7 @@ export function InboxAssociatePaymentDialog({
   onAssociated,
   contactId,
   contactLabel,
+  proofUrl,
 }: InboxAssociatePaymentDialogProps) {
   const [cycle, setCycle] = useState<PaymentCycle | null>(null)
   const [editing, setEditing] = useState(false)
@@ -189,8 +200,6 @@ export function InboxAssociatePaymentDialog({
   const [withoutMethod, setWithoutMethod] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const needsCode = !withoutMethod || withoutMethod === 'transferencia'
-
   useEffect(() => {
     if (!open) {
       setCycle(null)
@@ -264,10 +273,10 @@ export function InboxAssociatePaymentDialog({
       notify.error('Indica el importe acordado')
       return
     }
-    if (needsCode && transactionCode.length < 4) {
+    if (transactionCode.length < 4) {
       notify.error(
         withoutMethod
-          ? 'Indica el N° de operación de la transferencia'
+          ? 'Indica el N° de operación'
           : 'Elige una coincidencia o escribe el código',
       )
       return
@@ -280,6 +289,7 @@ export function InboxAssociatePaymentDialog({
         waContactId: contactId,
         amountAgreed,
         transactionCode: transactionCode || undefined,
+        ...(proofUrl ? { proofUrl } : {}),
         ...(withoutMethod
           ? { withoutTreasuryMethod: withoutMethod, note: note.trim() || undefined }
           : {}),
@@ -308,12 +318,22 @@ export function InboxAssociatePaymentDialog({
   const selectedBlocked = !withoutMethod && selectedKind === 'negative'
   const canSubmit =
     Number(amount) > 0 &&
-    (!needsCode || Boolean(selectedCode) || code.trim().length >= 4)
+    (Boolean(selectedCode) || code.trim().length >= 4)
 
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
-  const family = familyUrl && <div className="flex flex-wrap items-center gap-3 text-sm">
-    <a className="text-accent underline" href={familyUrl} target="_blank" rel="noreferrer">Elegir otro participante en Familia</a>
-    <button type="button" className="underline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Actualizar ficha</button>
+  /** Beneficiario distinto del contacto: datos de identidad se completan en ONE. */
+  const otherParticipant = Boolean(data?.participant)
+  const family = <div className="space-y-1 text-sm">
+    <p className="text-muted">Participante actual · {participant}{!data?.participant && ' (el mismo contacto)'}.
+      {otherParticipant
+        ? ' Si faltan datos o quieres cambiarlo, hazlo en Familia de ONE.'
+        : ' Aquí editas sus datos; si el alumno es otra persona, elígelo en ONE.'}</p>
+    <div className="flex flex-wrap items-center gap-3">
+      {familyUrl && <a className="text-accent underline" href={familyUrl} target="_blank" rel="noreferrer">
+        {otherParticipant ? 'Abrir Familia en ONE' : 'Elegir otro participante en Familia (ONE)'}
+      </a>}
+      <button type="button" className="underline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Actualizar ficha</button>
+    </div>
   </div>
 
   if (loading || editing || problem) return (
@@ -326,27 +346,33 @@ export function InboxAssociatePaymentDialog({
         <DialogBody className="space-y-3">
           {problem && <p role="alert" className="text-sm">{problem}</p>}
           {!loading && editing && data && <>
-            <p className="text-sm">Participante · {participant}{!data.participant && ' (el contacto)'}</p>
             {family}
-            <form id="complete-one-payment" className="space-y-3" onSubmit={event => {
-              event.preventDefault()
-              void complete(event.currentTarget)
-            }}>
-              {paymentFields.filter(([field]) => data.missing.includes(field)).map(([, key, label]) =>
-                <label key={key} className="block text-sm">
-                  {label} del {key === 'phone' || key === 'email' ? 'contacto' : 'participante'}
-                  <input className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" name={key} required
-                    type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
-                    pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined}
-                    maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} disabled={busy} />
-                </label>)}
-            </form>
+            {otherParticipant
+              ? <p className="text-sm">Faltan: {data.missing.join(', ')}. Complétalos en Familia de ONE y pulsa Actualizar ficha.</p>
+              : <form id="complete-one-payment" className="space-y-3" onSubmit={event => {
+                  event.preventDefault()
+                  void complete(event.currentTarget)
+                }}>
+                  {paymentFields.filter(([field]) => data.missing.includes(field)).map(([, key, label]) =>
+                    <label key={key} className="block text-sm">
+                      {label} del {key === 'phone' || key === 'email' ? 'contacto' : 'participante'}
+                      <input className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" name={key} required
+                        type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
+                        pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined}
+                        maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} disabled={busy} />
+                    </label>)}
+                </form>}
           </>}
         </DialogBody>
         <DialogFooter>
           <DialogClose disabled={busy}>Cancelar</DialogClose>
-          {!loading && (editing ? <button type="submit" form="complete-one-payment" disabled={busy}
-            className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white">{busy ? 'Guardando…' : 'Guardar y volver al pago'}</button>
+          {!loading && (editing
+            ? (otherParticipant
+              ? (familyUrl
+                ? <a className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white" href={familyUrl} target="_blank" rel="noreferrer">Abrir Familia</a>
+                : null)
+              : <button type="submit" form="complete-one-payment" disabled={busy}
+                  className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white">{busy ? 'Guardando…' : 'Guardar y volver al pago'}</button>)
             : <button type="button" onClick={() => setRefresh(value => value + 1)}>Reintentar</button>)}
         </DialogFooter>
       </DialogContent>
@@ -365,8 +391,15 @@ export function InboxAssociatePaymentDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
-          {data && <p className="text-sm">Participante · {participant}{!data.participant && ' (el contacto)'}</p>}
           {family}
+          {proofUrl ? (
+            <p className="text-sm">
+              Comprobante adjunto ·{' '}
+              <a className="text-accent underline" href={proofUrl} target="_blank" rel="noreferrer">
+                ver imagen
+              </a>
+            </p>
+          ) : null}
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Importe acordado (S/)</span>
             <input
@@ -387,7 +420,7 @@ export function InboxAssociatePaymentDialog({
               disabled={busy}
               onChange={(e) => {
                 setSelectedCode(null)
-                setWithoutMethod(e.target.checked ? 'transferencia' : '')
+                setWithoutMethod(e.target.checked ? 'efectivo' : '')
               }}
             />
             No encuentro la operación en Treasury
@@ -410,14 +443,12 @@ export function InboxAssociatePaymentDialog({
                 </select>
               </label>
               <label className="block space-y-1 text-sm">
-                <span className="font-medium">
-                  N° de operación{needsCode ? '' : ' (opcional)'}
-                </span>
+                <span className="font-medium">N° de operación</span>
                 <input
                   className="w-full rounded-lg border border-line bg-bg px-3 py-2"
                   value={code}
                   disabled={busy}
-                  required={needsCode}
+                  required
                   maxLength={120}
                   onChange={(e) => setCode(e.target.value)}
                 />

@@ -100,10 +100,18 @@ export function statusClosesEducationCycle(slug?: string | null): boolean {
   );
 }
 
-/** Medio de pago cuando la operación no está en Treasury (Caja lo valida en ONE). */
+/** Medio de pago cuando la operación no está en Treasury (Caja lo valida en ONE). Todos exigen N° de operación. */
 export const PAYMENT_METHODS_WITHOUT_TREASURY = [
-  'transferencia',
   'efectivo',
-  'credito',
-  'otro',
+  'tarjeta',
+  'enlace_niubiz',
+  'transferencia_ibk',
+  'transferencia_bcp_ah',
+  'transferencia_bcp_cte',
+  'dscto_planilla',
+  'beca',
+  'yape',
+  'plin',
+  'plataforma_pago_efectivo',
+  'mercado_pago',
 ] as const;

@@ -1489,15 +1489,27 @@ button.inbox-chat-header-customer .inbox-chat-person-phone {
   grid-row: 2;
 }
 
-/* Ciclo según MALI ONE (solo lectura): fila propia bajo línea, asesor, estado y segmentos. */
-.inbox-chat-header-context--one {
-  grid-column: 2 / span 2;
+.inbox-chat-header-meta {
+  grid-column: 1 / -1;
   grid-row: 3;
 }
 
-.inbox-chat-header-meta {
-  grid-column: 1 / -1;
-  grid-row: 4;
+/* Ciclo ONE: una línea bajo nombre/teléfono, sin fila extra del grid. */
+.inbox-chat-one-line {
+  margin: 2px 0 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.inbox-chat-one-line a {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 .inbox-chat-header-context {
@@ -1734,11 +1746,6 @@ button.inbox-chat-header-context.is-interactive:focus-visible {
     grid-row: 3;
   }
 
-  .inbox-chat-header-context--one {
-    grid-column: 1 / -1;
-    grid-row: 4;
-  }
-
   .inbox-chat-header-assign {
     display: none;
   }
@@ -1787,7 +1794,7 @@ button.inbox-chat-header-context.is-interactive:focus-visible {
 
   .inbox-chat-header-meta {
     grid-column: 1 / -1;
-    grid-row: 5;
+    grid-row: 4;
     padding-top: 2px;
   }
 
@@ -3808,7 +3815,7 @@ html[data-theme='dark'] .contact-filter-pill[data-seg-tone='slate'] {
     align-self: center;
   }
 
-  .inbox-chat-header-summary[data-expanded='false'] :is(.inbox-chat-header-context, .inbox-chat-header-meta, .inbox-chat-person-phone),
+  .inbox-chat-header-summary[data-expanded='false'] :is(.inbox-chat-header-context, .inbox-chat-header-meta, .inbox-chat-person-phone, .inbox-chat-one-line),
   .inbox-chat-header-summary .inbox-chat-avatar--header,
   .inbox-compose-hint-inline {
     display: none;
@@ -3846,26 +3853,6 @@ html[data-theme='dark'] .contact-filter-pill[data-seg-tone='slate'] {
 
 .inbox-workspace.is-docked {
   grid-template-columns: var(--wa-sidebar-width) minmax(0, 1fr) var(--info-width);
-}
-
-.inbox-workspace.is-aside {
-  grid-template-columns: var(--wa-sidebar-width) minmax(0, 1fr) var(--aside-width, 240px);
-}
-
-.inbox-workspace.is-docked.is-aside {
-  grid-template-columns: var(--wa-sidebar-width) minmax(0, 1fr) var(--aside-width, 240px) var(--info-width);
-}
-
-.inbox-one-aside {
-  min-width: 0;
-  overflow: auto;
-}
-
-/* En escritorio la columna ONE ya está visible; el botón del header solo hace falta en anchos bajos. */
-@media (min-width: 1100px) {
-  .inbox-one-open-btn {
-    display: none;
-  }
 }
 
 .inbox-splitter {

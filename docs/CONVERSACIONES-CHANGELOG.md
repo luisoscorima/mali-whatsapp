@@ -2,9 +2,13 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
-## 2026-12-16 — ONE en columna y fecha flotante (local)
+## 2026-12-16 — Adjuntar comprobante desde imagen (local)
 
-- El bloque «En MALI ONE» sale del encabezado: 3ª columna en escritorio (≥1100px) o sheet en móvil (botón ONE).
+- En imágenes del chat, con ciclo ONE en Promesa de compra o Pago reportado: botón «Adjuntar comprobante» abre asociar pago con la URL de la media.
+
+## 2026-12-16 — ONE sutil en cabecera y fecha flotante (local)
+
+- El ciclo ONE va dentro del bloque de identidad del header (línea `ONE · etapa · asesor · Abrir ficha`), sin 3ª columna ni fila extra del grid. La próxima tarea queda en el `title`.
 - Al scrollear el chat, un chip de fecha flotante sigue el día visible.
 
 ## 2026-12-15 — Pago por participante (local)

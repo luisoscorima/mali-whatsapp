@@ -1,4 +1,4 @@
-import { AudioLines, Download, Eye, FileText, Image as ImageIcon, Megaphone, Paperclip, Sparkles, Sticker, Video } from 'lucide-react'
+import { AudioLines, Download, Eye, FileText, Image as ImageIcon, Megaphone, Paperclip, Receipt, Sparkles, Sticker, Video } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { apiClient } from '../../shared/api/api-client'
 import { notify } from '../../shared/notify'
@@ -144,12 +144,14 @@ function MediaHoverActions({
   canDownload,
   downloadHref,
   onDownload,
+  onAttachProof,
 }: {
   viewLabel: string
   onView: () => void
   canDownload: boolean
   downloadHref: string
   onDownload: (event: { preventDefault: () => void }) => void
+  onAttachProof?: () => void
 }) {
   return (
     <div className="chat-image-actions">
@@ -161,6 +163,21 @@ function MediaHoverActions({
         </TooltipTrigger>
         <TooltipContent>{viewLabel}</TooltipContent>
       </Tooltip>
+      {onAttachProof ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className="chat-image-action"
+              aria-label="Adjuntar comprobante"
+              onClick={onAttachProof}
+            >
+              <Receipt size={18} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Adjuntar comprobante</TooltipContent>
+        </Tooltip>
+      ) : null}
       {canDownload ? (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -186,6 +203,8 @@ type ChatMessageBubbleProps = {
   highlightQuery?: string
   isHighlighted?: boolean
   canInteract?: boolean
+  /** Solo etapas Promesa de compra / Pago reportado: adjuntar URL de la imagen a Caja. */
+  onAttachProof?: (message: ChatMessage, mediaUrl: string) => void
   onReply?: (message: ChatMessage) => void
   onCopy?: (message: ChatMessage) => void
   onReact?: (message: ChatMessage, emoji: string) => void
@@ -198,6 +217,7 @@ export function ChatMessageBubble({
   highlightQuery = '',
   isHighlighted = false,
   canInteract = false,
+  onAttachProof,
   onReply,
   onCopy,
   onReact,
@@ -322,6 +342,11 @@ export function ChatMessageBubble({
             canDownload={canDownload}
             downloadHref={downloadHref}
             onDownload={onDownloadClick}
+            onAttachProof={
+              onAttachProof
+                ? () => onAttachProof(message, mediaUrl)
+                : undefined
+            }
           />
           <ChatImageLightbox
             open={imageOpen}
