@@ -2,6 +2,15 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-16 — Cobertura en el encabezado
+
+- La línea de ONE muestra quién cubre el chat y quién es titular. Se refresca al cambiar la asignación o recuperar el foco.
+
+## 2026-12-16 — Puente asignación Educación → ONE
+
+- Se reabre `can_assign_conversations` en Educación: coordinador/master (lista completa) y asesor (solo claim).
+- `assignConversation` escribe en ONE y proyecta el titular; sin autoasignar por mensaje. Bulk solo coordinador.
+
 ## 2026-12-16 — Imagen del chat y matrícula en el formulario de pago
 
 - Se envía el identificador del mensaje. La API comprueba la vinculación vigente con el ciclo y lee el objeto del almacenamiento de WA. ONE conserva una copia de hasta 8 MB.

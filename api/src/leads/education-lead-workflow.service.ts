@@ -164,8 +164,8 @@ export class EducationLeadWorkflowService {
   }
 
   /** Nombres de mali-whatsapp para lo que ONE devuelve por correo y slug (panel junto al chat). */
-  async labelsForOne(advisorEmail: string | null, stageSlug: string) {
-    const [advisor, stage] = await Promise.all([
+  async labelsForOne(advisorEmail: string | null, stageSlug: string, coverEmail?: string | null) {
+    const [advisor, stage, cover] = await Promise.all([
       advisorEmail ? this.prisma.users.findFirst({
         where: { email: { equals: advisorEmail, mode: 'insensitive' } },
         select: { email: true, first_name: true, last_name: true },
@@ -173,8 +173,13 @@ export class EducationLeadWorkflowService {
       this.prisma.lead_status_definitions.findFirst({
         where: { area: 'educacion', slug: stageSlug }, select: { label: true },
       }),
+      coverEmail ? this.prisma.users.findFirst({
+        where: { email: { equals: coverEmail, mode: 'insensitive' } },
+        select: { email: true, first_name: true, last_name: true },
+      }) : null,
     ]);
     return {
+      cover_label: cover ? formatAdvisorLabel(cover) : coverEmail ?? null,
       advisor_label: advisor ? formatAdvisorLabel(advisor) : advisorEmail,
       stage_label: stage?.label ?? stageSlug,
     };

@@ -112,7 +112,7 @@ export class MaliOnePaymentService {
 
   /** Panel junto al chat: el ciclo según ONE (etapa, asesor, próxima tarea, captación, pago y enlace a la ficha). */
   async cycleSummary(waCycleId: number): Promise<{ cycle: Record<string, unknown> & {
-    stage_slug: string; advisor_email: string | null; ficha_url: string | null;
+    stage_slug: string; advisor_email: string | null; cover_email?: string | null; ficha_url: string | null;
   } | null }> {
     const { base, token } = this.assertConfigured();
     const url = `${base}/api/crm-educacion/internal/cycles/by-wa/${waCycleId}`;
@@ -156,6 +156,60 @@ export class MaliOnePaymentService {
 
   options(input: object) {
     return this.postPayment('options', input);
+  }
+
+  /** Puente: titular desde el chat → ONE (persona+programa). */
+  async assignByWaCycle(input: {
+    waCycleId: number;
+    advisorEmail: string;
+    actorEmail: string;
+    reason?: string;
+    claimOnly?: boolean;
+  }): Promise<unknown> {
+    if (!Number.isInteger(input.waCycleId) || input.waCycleId < 1) {
+      throw new BadRequestException('waCycleId inválido');
+    }
+    const { base, token } = this.assertConfigured();
+    const url = `${base}/api/crm-educacion/internal/cycles/by-wa/${input.waCycleId}/assign`;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'x-crm-educacion-service-token': token,
+        },
+        body: JSON.stringify({
+          advisor_email: input.advisorEmail,
+          actor_email: input.actorEmail,
+          reason: input.reason,
+          claim_only: input.claimOnly === true,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        let body: unknown = text || `ONE assign HTTP ${res.status}`;
+        try { body = JSON.parse(text); } catch { /* texto plano */ }
+        if (res.status === 404) {
+          throw new BadRequestException(
+            typeof body === 'object' && body && 'message' in body
+              ? String((body as { message: unknown }).message)
+              : 'No hay ciclo en MALI ONE para asignar',
+          );
+        }
+        throw new BadRequestException(body as string | Record<string, unknown>);
+      }
+      return res.json();
+    } catch (err) {
+      if (err instanceof BadRequestException || err instanceof ServiceUnavailableException) {
+        throw err;
+      }
+      this.logger.warn(`ONE assign falló: ${err instanceof Error ? err.message : err}`);
+      throw new ServiceUnavailableException(
+        'No se pudo asignar el asesor (MALI ONE no disponible)',
+      );
+    }
   }
 
   private async postPayment(action: 'options' | 'associate' | 'complete', input: object) {

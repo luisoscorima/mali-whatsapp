@@ -330,6 +330,7 @@ function ContactSummary({ detail, heading, segments, education, onEdit }: {
 
 /** El ciclo según MALI ONE, de solo lectura (fase 5: ONE es el CRM). */
 type OneCycleSummary = {
+  cover_label?: string | null
   stage_slug?: string
   stage_label: string
   advisor_label: string | null
@@ -349,6 +350,7 @@ const ONE_NEXT_ACTION: Record<string, string> = {
 
 function oneCycleDetail(cycle: OneCycleSummary): string {
   if (cycle.closed_at) return 'Ciclo cerrado en ONE'
+  if (cycle.cover_label) return `Titular: ${cycle.advisor_label}. Atiende: ${cycle.cover_label} por ausencia temporal.`
   if (cycle.payment_review_pending) return 'Pago en revisión de Caja'
   if (!cycle.next_action_type) return 'Sin próxima tarea'
   const when = cycle.next_action_at
@@ -581,7 +583,7 @@ function ProfileBlock({
               title={oneCycleDetail(oneCycle)}
             >
               <span>
-                ONE · {oneCycle.stage_label} · {oneCycle.advisor_label || 'Sin asesor'}
+                ONE · {oneCycle.stage_label} · {oneCycle.cover_label ? `Cubre ${oneCycle.cover_label} · Titular ${oneCycle.advisor_label}` : oneCycle.advisor_label || 'Sin asesor'}
               </span>
               {oneCycle.ficha_url ? (
                 <>
@@ -1728,15 +1730,18 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     setDetailOneCycle(null)
     if (canonicalArea(user?.area ?? '') !== 'educacion' || !user?.canManageLeads || !detailCycleId) return
     let cancelled = false
-    void apiClient
+    const refreshOne = () => void apiClient
       .get<{ cycle: OneCycleSummary | null }>(`/api/leads/one/cycle?waCycleId=${detailCycleId}`)
       .then((res) => {
         if (!cancelled && res.ok) setDetailOneCycle(res.data?.cycle ?? null)
       })
+    refreshOne()
+    window.addEventListener('focus', refreshOne)
     return () => {
+      window.removeEventListener('focus', refreshOne)
       cancelled = true
     }
-  }, [user?.area, user?.canManageLeads, detailCycleId])
+  }, [user?.area, user?.canManageLeads, detailCycleId, detail?.conversation.assigned_user_id])
 
   const selectedId = idParam ? Number(idParam) : null
   const mobileExampleOpen = selectedId == null && showMobileExample

@@ -1,6 +1,19 @@
 import { EducationLeadWorkflowService } from './education-lead-workflow.service';
 
 describe('Education lead cycle creation', () => {
+  it('muestra en el chat titular y cobertura por separado y retira la cobertura al volver', async () => {
+    const service = new EducationLeadWorkflowService({
+      users: { findFirst: async ({ where }: { where: { email: { equals: string } } }) => ({
+        email: where.email.equals, first_name: where.email.equals === 'ana@example.test' ? 'Ana' : 'Luis', last_name: 'Paz',
+      }) },
+      lead_status_definitions: { findFirst: async () => ({ label: 'Contactado' }) },
+    } as never);
+    const active = await service.labelsForOne('ana@example.test', 'contactado', 'luis@example.test');
+    expect(active.advisor_label).toBe('Ana Paz');
+    expect(active.cover_label).toBe('Luis Paz');
+    expect((await service.labelsForOne('ana@example.test', 'contactado')).cover_label).toBeNull();
+  });
+
   it('rechaza imágenes de una conversación no vinculada al ciclo antes de consultar el archivo', async () => {
     const findFirst = jest.fn().mockResolvedValue(null);
     const service = new EducationLeadWorkflowService({

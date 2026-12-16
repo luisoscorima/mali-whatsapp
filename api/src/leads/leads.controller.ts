@@ -647,7 +647,7 @@ export class LeadsController {
     await this.educationWorkflow.assertCanAccessCycle(user, waCycleId);
     const { cycle } = await this.maliOnePayments.cycleSummary(waCycleId);
     if (!cycle) return { ok: true, data: { cycle: null } };
-    const labels = await this.educationWorkflow.labelsForOne(cycle.advisor_email, cycle.stage_slug);
+    const labels = await this.educationWorkflow.labelsForOne(cycle.advisor_email, cycle.stage_slug, cycle.cover_email);
     return { ok: true, data: { cycle: { ...cycle, ...labels } } };
   }
 

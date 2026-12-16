@@ -2,6 +2,16 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-16 — Cobertura de Educación
+
+- El resumen de ONE distingue al titular del asesor que cubre la ausencia. WA resuelve sus nombres por separado. La reasignación al terminar la cobertura la publica ONE por la cola existente.
+
+## 2026-12-16 — Puente asignación chat → ONE (hasta el corte)
+
+- En Educación se reabre el picker de asesor: coordinador/master ve la lista completa; asesor solo se ve a sí mismo (claim si el ciclo está libre).
+- Cada asignación llama a ONE (`POST .../internal/cycles/by-wa/:id/assign`) y proyecta el titular en WA. Sin autoasignar al escribir.
+- Bulk en Educación solo coordinador/master.
+
 ## 2026-12-16 — Participante y corrección por reporte
 
 - `payments/options` valida el acceso al ciclo y delega en ONE el catálogo, la familia y la selección o creación del alumno.

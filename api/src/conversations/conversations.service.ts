@@ -202,6 +202,12 @@ import {
 import { fetchConversationSummary } from './conversation-analytics.util';
 import { EducationLeadWorkflowService } from '../leads/education-lead-workflow.service';
 import { MaliOneChannelEventService } from '../leads/mali-one-channel-event.service';
+import { MaliOnePaymentService } from '../leads/mali-one-payment.service';
+import {
+  canAssignEducationConversations,
+  educationClaimBlocked,
+  isEducationAssignCoordinator,
+} from './education-assign-bridge.util';
 import { PersonResolverService } from '../people/person-resolver.service';
 import { canonicalBusinessArea } from '../config/areas';
 import {
@@ -265,6 +271,7 @@ export class ConversationsService {
     private readonly people: PersonResolverService,
     private readonly outboundQueue: OutboundQueueService,
     private readonly oneChannelEvents: MaliOneChannelEventService,
+    private readonly maliOnePayments: MaliOnePaymentService,
   ) {}
 
   private conversationLookup(area: string, id: number) {
@@ -496,10 +503,15 @@ export class ConversationsService {
     };
   }
 
+  /** Fuera de Educación: permiso assign. En Educación: coordinador/master o asesor (claim). */
   private canAssignConversations(user: AuthUser): boolean {
-    return (
-      !isEducationAttentionArea(user.area) && (user.isBootstrapAdmin || user.isMaster || user.canAssignConversations)
-    );
+    if (user.isBootstrapAdmin || user.isMaster) return true;
+    if (!isEducationAttentionArea(user.area)) return user.canAssignConversations;
+    return canAssignEducationConversations(user);
+  }
+
+  private isEducationAssignCoordinator(user: AuthUser): boolean {
+    return isEducationAssignCoordinator(user);
   }
 
   /**
@@ -2279,19 +2291,35 @@ export class ConversationsService {
         )
       ORDER BY u.email ASC
     `);
-    return {
-      assignees: rows.map((row) => ({
-        id: row.id,
-        email: row.email,
-        label: formatAdvisorLabel(row),
-      })),
-    };
+    const assignees = rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      label: formatAdvisorLabel(row),
+    }));
+    // Asesor en Educación: solo puede verse a sí mismo (claim).
+    if (
+      isEducationAttentionArea(area) &&
+      !this.isEducationAssignCoordinator(user)
+    ) {
+      return {
+        assignees: assignees.filter((row) => row.id === user.id),
+      };
+    }
+    return { assignees };
   }
 
   private async resolveAssigneeLabel(
     area: string,
     assignedUserId: number | null,
   ): Promise<string | null> {
+    const assignee = await this.resolveAssignee(area, assignedUserId);
+    return assignee?.label ?? null;
+  }
+
+  private async resolveAssignee(
+    area: string,
+    assignedUserId: number | null,
+  ): Promise<{ id: number; email: string; label: string } | null> {
     if (isEducationAttentionArea(area) && assignedUserId === null) {
       throw new BadRequestException('Para reasignar, selecciona otro asesor');
     }
@@ -2314,7 +2342,11 @@ export class ConversationsService {
     if (!assignee) {
       throw new BadRequestException('Asesor no disponible en el area');
     }
-    return formatAdvisorLabel(assignee);
+    return {
+      id: assignee.id,
+      email: assignee.email,
+      label: formatAdvisorLabel(assignee),
+    };
   }
 
   private async applyConversationAssignment(
@@ -2351,6 +2383,9 @@ export class ConversationsService {
       throw new BadRequestException('Id invalido');
     }
     const area = user.area;
+    if (isEducationAttentionArea(area)) {
+      return this.assignEducationConversation(user, conversationId, assignedUserId);
+    }
     const conversation = await this.prisma.conversations.findFirst({
       where: this.conversationLookup(area, conversationId),
       select: {
@@ -2397,6 +2432,74 @@ export class ConversationsService {
     };
   }
 
+  /**
+   * Educación: escribe el titular en ONE (persona+programa) y proyecta en WA.
+   * Coordinador reasigna; asesor solo claim si el ciclo está libre.
+   */
+  private async assignEducationConversation(
+    user: AuthUser,
+    conversationId: number,
+    assignedUserId: number | null,
+  ): Promise<AssignConversationResult> {
+    const area = user.area;
+    const assignee = await this.resolveAssignee(area, assignedUserId);
+    if (!assignee) {
+      throw new BadRequestException('Para reasignar, selecciona otro asesor');
+    }
+    const conversation = await this.prisma.conversations.findFirst({
+      where: this.conversationLookup(area, conversationId),
+      select: { id: true, assigned_user_id: true },
+    });
+    if (!conversation) {
+      throw new NotFoundException('Conversacion no encontrada');
+    }
+    const cycle = await this.educationLeads.findOpenLeadForConversation(
+      conversationId,
+      educationWriteArea(area) || area,
+    );
+    if (!cycle?.id) {
+      throw new BadRequestException('No hay ciclo abierto en Educación para asignar');
+    }
+    const claimOnly = !this.isEducationAssignCoordinator(user);
+    const claimBlock = educationClaimBlocked({
+      user,
+      assigneeUserId: assignee.id,
+      cycleAssignedUserId: cycle.assigned_user_id,
+    });
+    if (claimBlock) throw new ForbiddenException(claimBlock);
+
+    await this.maliOnePayments.assignByWaCycle({
+      waCycleId: cycle.id,
+      advisorEmail: assignee.email,
+      actorEmail: user.email,
+      claimOnly,
+    });
+    await this.educationLeads.applyAssigneeFromOne({
+      cycleId: cycle.id,
+      advisorEmail: assignee.email,
+      actorEmail: user.email,
+    });
+
+    await this.auditLog.write({
+      event_type: AuditEvent.CONVERSATION_ASSIGN,
+      message: `Conversación ${conversationId} asignada a ${assignee.label} vía MALI ONE`,
+      actor: auditActor(user),
+      meta: {
+        conversation_id: conversationId,
+        cycle_id: cycle.id,
+        from_user_id: conversation.assigned_user_id,
+        to_user_id: assignee.id,
+        to_user_label: assignee.label,
+        source: claimOnly ? 'education_claim' : 'education_coordinator',
+      },
+    });
+
+    return {
+      assigned_user_id: assignee.id,
+      assigned_user_label: assignee.label,
+    };
+  }
+
   async bulkAssignConversations(
     user: AuthUser,
     contactIds: number[],
@@ -2414,6 +2517,38 @@ export class ConversationsService {
       throw new BadRequestException('Sin contactos');
     }
     const area = user.area;
+    if (isEducationAttentionArea(area)) {
+      if (!this.isEducationAssignCoordinator(user)) {
+        throw new ForbiddenException(
+          'Solo el coordinador puede asignar en masa en Educación',
+        );
+      }
+      const scope = businessReadScope(area);
+      const conversations = await this.prisma.conversations.findMany({
+        where: {
+          area: { in: scope.areas },
+          contact_id: { in: ids },
+          ...conversationAccessWhere(),
+        },
+        select: { id: true },
+      });
+      let updated = 0;
+      for (const conversation of conversations) {
+        try {
+          await this.assignEducationConversation(
+            user,
+            conversation.id,
+            assignedUserId,
+          );
+          updated += 1;
+        } catch (err) {
+          this.logger.warn(
+            `Bulk assign Educación chat ${conversation.id}: ${err instanceof Error ? err.message : err}`,
+          );
+        }
+      }
+      return { updated };
+    }
     const scope = businessReadScope(area);
     const assigneeLabel = await this.resolveAssigneeLabel(area, assignedUserId);
     const conversations = await this.prisma.conversations.findMany({
