@@ -143,6 +143,9 @@ export class MaliOnePaymentService {
     amountAgreed: number;
     withoutTreasuryMethod?: string;
     note?: string;
+    correctedFromId?: string;
+    item?: object;
+    proofImage?: string;
     proofUrl?: string;
     actorEmail?: string;
     /** Completa en ONE los datos que falten del contacto. */
@@ -151,7 +154,11 @@ export class MaliOnePaymentService {
     return this.postPayment('associate', input);
   }
 
-  private async postPayment(action: 'associate' | 'complete', input: object) {
+  options(input: object) {
+    return this.postPayment('options', input);
+  }
+
+  private async postPayment(action: 'options' | 'associate' | 'complete', input: object) {
     const { base, token } = this.assertConfigured();
     const url = `${base}/api/crm-educacion/internal/payments/${action}`;
     try {

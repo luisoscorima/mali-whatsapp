@@ -434,18 +434,7 @@ async function pipeS3Object(
   key: string,
   contentType: string,
 ): Promise<void> {
-  const cfg = getChatMediaS3Config();
-  const { S3Client, GetObjectCommand } = await import('@aws-sdk/client-s3');
-  const client = new S3Client({
-    region: cfg.region,
-    credentials: {
-      accessKeyId: cfg.accessKeyId,
-      secretAccessKey: cfg.secretAccessKey,
-    },
-  });
-  const out = await client.send(
-    new GetObjectCommand({ Bucket: cfg.bucket, Key: key }),
-  );
+  const out = await readChatObject(key);
   if (contentType) {
     res.setHeader('Content-Type', contentType);
   } else if (out.ContentType) {
@@ -521,4 +510,32 @@ export async function streamMessageMediaDownload(
 
   res.setHeader('Content-Type', defaultCt);
   await pipeHttpUrl(res, input.localPreview.url, defaultCt);
+}
+
+async function readChatObject(key: string) {
+  const cfg = getChatMediaS3Config();
+  const { S3Client, GetObjectCommand } = await import('@aws-sdk/client-s3');
+  const client = new S3Client({
+    region: cfg.region,
+    credentials: {
+      accessKeyId: cfg.accessKeyId,
+      secretAccessKey: cfg.secretAccessKey,
+    },
+  });
+  const out = await client.send(
+    new GetObjectCommand({ Bucket: cfg.bucket, Key: key }),
+  );
+  return out;
+}
+
+export async function paymentImage(payload: unknown, conversationId: number) {
+  const key = s3KeyFromPreviewUrl(getLocalPreview(payload)?.url ?? '');
+  const prefix = getChatMediaS3Config().folder.replace(/\/$/, '') + '/chat-media/';
+  if (!key || !['c', 'i'].some(direction => key.startsWith(prefix + direction + conversationId + '-'))) return null;
+  const out = await readChatObject(key);
+  if (!out.Body || !out.ContentLength || out.ContentLength > 8 * 1024 * 1024) {
+    if (out.Body && 'destroy' in out.Body) out.Body.destroy();
+    return null;
+  }
+  return Buffer.from(await out.Body.transformToByteArray()).toString('base64');
 }

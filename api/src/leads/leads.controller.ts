@@ -17,7 +17,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ProvisionedGuard } from '../auth/guards/provisioned.guard';
 import type { ApiResponse, AuthUser } from '../auth/auth.types';
 import { assertCanManageLeads } from '../auth/permission.util';
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsObject, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { parseCategorySlugs } from '../config/category-scope';
 import { LeadsService } from './leads.service';
 import { EducationLeadWorkflowService } from './education-lead-workflow.service';
@@ -36,7 +36,17 @@ class CompletePaymentDataDto {
   @IsOptional() @IsString() @MaxLength(180) email?: string;
 }
 
+class PaymentOptionsDto {
+  @IsInt() @Min(1) waCycleId!: number;
+  @IsOptional() @IsString() person_id?: string;
+  @IsOptional() @IsBoolean() same_as_contact?: boolean;
+  @IsOptional() @IsObject() person?: object;
+}
+
 class AssociatePaymentDto {
+  @IsOptional() @IsString() @MaxLength(120) correctedFromId?: string;
+  @IsOptional() @IsObject() item?: object;
+  @IsOptional() @IsInt() @Min(1) proofMessageId?: number;
   @IsOptional() @IsString() @MaxLength(120) participantId?: string;
   @IsInt() @Min(1) waCycleId!: number;
   @IsOptional() @IsInt() @Min(1) waContactId?: number;
@@ -665,6 +675,13 @@ export class LeadsController {
   }
 
   /** Reportar el pago del ciclo vía MALI ONE. Queda en Pago reportado; la Venta exitosa la cierra Caja. */
+  @Post('payments/options')
+  async paymentOptions(@CurrentUser() user: AuthUser, @Body() body: PaymentOptionsDto) {
+    assertCanManageLeads(user);
+    await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId);
+    return { ok: true, data: await this.maliOnePayments.options({ ...body, actorEmail: user.email }) };
+  }
+
   @Post('payments/associate')
   async associatePayment(
     @CurrentUser() user: AuthUser,
@@ -674,6 +691,9 @@ export class LeadsController {
     await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId, body.waContactId);
     const contact = await this.educationWorkflow.paymentContact(body.waCycleId);
     const payment = await this.maliOnePayments.associate({
+      correctedFromId: body.correctedFromId,
+      item: body.item,
+      proofImage: body.proofMessageId ? await this.educationWorkflow.paymentProof(body.waCycleId, body.proofMessageId) : undefined,
       participantId: body.participantId,
       waCycleId: body.waCycleId,
       waContactId: body.waContactId,

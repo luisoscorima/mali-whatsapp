@@ -20,6 +20,17 @@ describe('role permissions', () => {
     }
   });
 
+  it('gives coordinators template Meta sync, duplicate, and contact create/update', () => {
+    expect(ROLE_PERMISSIONS.coordinador).toEqual(
+      expect.arrayContaining([
+        PERMISSION.TEMPLATES_SYNC,
+        PERMISSION.TEMPLATES_DUPLICATE,
+        PERMISSION.CONTACTS_CREATE,
+        PERMISSION.CONTACTS_UPDATE,
+      ]),
+    );
+  });
+
   it('keeps every permission represented in the admin roles catalog', () => {
     expect(() => assertPermissionCatalogComplete()).not.toThrow();
   });

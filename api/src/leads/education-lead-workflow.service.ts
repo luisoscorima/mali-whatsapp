@@ -1,3 +1,4 @@
+import { paymentImage } from '../conversations/chat-media.util';
 import {
   BadRequestException,
   ForbiddenException,
@@ -1345,6 +1346,18 @@ export class EducationLeadWorkflowService {
   }
 
   /** ONE valida la identidad del participante. WhatsApp solo aporta datos del contacto. */
+  async paymentProof(cycleId: number, messageId: number) {
+    const message = await this.prisma.chat_messages.findFirst({
+      where: { id: messageId, message_type: 'image' }, select: { raw_payload: true, conversation_id: true },
+    });
+    if (!message || !await this.prisma.education_lead_conversation_links.findFirst({
+      where: { cycle_id: cycleId, conversation_id: message.conversation_id, unlinked_at: null },
+    })) throw new BadRequestException('La imagen no pertenece a este ciclo');
+    const image = await paymentImage(message.raw_payload, message.conversation_id);
+    if (!image) throw new BadRequestException('No se pudo guardar la imagen. Máximo 8 MB.');
+    return image;
+  }
+
   async paymentContact(cycleId: number) {
     const cycle = await this.prisma.education_lead_cycles.findUnique({
       where: { id: cycleId },

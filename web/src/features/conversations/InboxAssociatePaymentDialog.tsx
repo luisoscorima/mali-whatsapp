@@ -12,7 +12,22 @@ import {
   DialogTitle,
 } from '@/shared/ui/shadcn/dialog'
 
+type PaymentOptions = {
+  observed: Array<{ id: string; amount: number; code: string; method: string | null; note: string;
+    item: { catalogRef: string; schedule?: string; sede?: string; version?: string; modality?: string } | null }>
+  members: { id: string; name: string }[]
+  contactId: string
+  cursos: { id: string; nombre: string; horario?: string }[]
+  programas: { id: string; nombre: string }[]
+  sedes: { nombre: string; slug: string }[]
+}
+
 type PaymentCycle = {
+  category: string
+  interest_course?: string
+  interest_sede?: string
+  closed_at?: string
+  payment_review_pending?: boolean
   ficha_url: string | null
   payment_data: { participantId: string; participant: string | null; missing: string[] }
 }
@@ -84,6 +99,7 @@ type InboxAssociatePaymentDialogProps = {
   contactId: number
   contactLabel?: string
   /** URL de la imagen del chat a guardar como comprobante en Caja. */
+  proofMessageId?: number
   proofUrl?: string
   onAssociated?: () => void
 }
@@ -166,7 +182,7 @@ export function InboxAssociatePaymentDialog({
   onAssociated,
   contactId,
   contactLabel,
-  proofUrl,
+  proofUrl, proofMessageId,
 }: InboxAssociatePaymentDialogProps) {
   const [cycle, setCycle] = useState<PaymentCycle | null>(null)
   const [editing, setEditing] = useState(false)
@@ -174,17 +190,56 @@ export function InboxAssociatePaymentDialog({
   const [loading, setLoading] = useState(true)
   const [refresh, setRefresh] = useState(0)
   const data = cycle?.payment_data
-  const familyUrl = cycle?.ficha_url ? cycle.ficha_url + '&seccion=familia' : null
+  const [options, setOptions] = useState<PaymentOptions>()
+  const [creating, setCreating] = useState(false)
+  const [correction, setCorrection] = useState('')
+  function selectReport(id: string, values: PaymentOptions, current: PaymentCycle | null) {
+    const report = values.observed.find(r => r.id === id)
+    setCorrection(id)
+    setCode(report?.code ?? '')
+    setAmount(report ? String(report.amount) : '')
+    setWithoutMethod(report?.method ?? '')
+    setNote('')
+    setHits([])
+    setSelectedCode(null)
+    const program = current?.category === 'ep'
+    const course = (program ? values.programas : values.cursos).find(x => x.nombre === current?.interest_course)
+    const item = report?.item
+    setCatalog(item?.catalogRef.split(':')[1] ?? course?.id ?? '')
+    setSchedule(program ? item?.version ?? '' : item?.schedule ?? values.cursos.find(x => x.id === course?.id)?.horario ?? '')
+    setSede(program ? item?.modality ?? '' : item?.sede ?? values.sedes.find(x => [x.slug, x.nombre].includes(current?.interest_sede ?? ''))?.nombre ?? '')
+  }
+  const [catalog, setCatalog] = useState('')
+  const [schedule, setSchedule] = useState('')
+  const [sede, setSede] = useState('')
+  const ep = cycle?.category === 'ep'
+  const choices = (ep ? options?.programas : options?.cursos) ?? []
+  async function changeParticipant(input: object) {
+    setBusy(true)
+    try {
+      const result = await apiClient.post('/api/leads/payments/options', { waCycleId: cycleId, ...input })
+      if (!result.ok) return notify.error(result.error)
+      setCreating(false)
+      setRefresh(value => value + 1)
+    } finally { setBusy(false) }
+  }
 
   useEffect(() => {
     if (!open) return
     let active = true
     setLoading(true)
     setProblem('')
-    void apiClient.get<{ cycle: PaymentCycle | null }>(`/api/leads/one/cycle?waCycleId=${cycleId}`).then(result => {
+    void apiClient.get<{ cycle: PaymentCycle | null }>(`/api/leads/one/cycle?waCycleId=${cycleId}`).then(async result => {
       if (!active) return
       if (!result.ok) { setProblem(result.error); return }
-      setCycle(result.data.cycle)
+      const current = result.data.cycle
+      const response = await apiClient.post<PaymentOptions>('/api/leads/payments/options', { waCycleId: cycleId })
+      if (!active) return
+      if (!response.ok) { setProblem(response.error); return }
+      const values = response.data
+      setOptions(values)
+      selectReport(values.observed[0]?.id ?? '', values, current)
+      setCycle(current)
       setEditing(Boolean(result.data.cycle?.payment_data?.missing.length))
     }).catch(() => {
       if (active) setProblem('No se pudo consultar la ficha de ONE.')
@@ -202,6 +257,7 @@ export function InboxAssociatePaymentDialog({
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!open) {
+      setCreating(false)
       setCycle(null)
       setEditing(false)
       setLoading(true)
@@ -289,7 +345,10 @@ export function InboxAssociatePaymentDialog({
         waContactId: contactId,
         amountAgreed,
         transactionCode: transactionCode || undefined,
-        ...(proofUrl ? { proofUrl } : {}),
+        correctedFromId: correction || undefined,
+        proofMessageId,
+        item: { catalog_ref: (ep ? 'programa:' : 'curso:') + catalog,
+          ...(ep ? { version: schedule, modality: sede } : { schedule, sede }) },
         ...(withoutMethod
           ? { withoutTreasuryMethod: withoutMethod, note: note.trim() || undefined }
           : {}),
@@ -316,24 +375,33 @@ export function InboxAssociatePaymentDialog({
   const selectedHit = hits.find((h) => h.transactionCode === selectedCode)
   const selectedKind = selectedHit ? settlementKindOf(selectedHit) : null
   const selectedBlocked = !withoutMethod && selectedKind === 'negative'
-  const canSubmit =
+  const canSubmit = Boolean(catalog && schedule.trim() && sede && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
     (Boolean(selectedCode) || code.trim().length >= 4)
 
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
-  /** Beneficiario distinto del contacto: datos de identidad se completan en ONE. */
-  const otherParticipant = Boolean(data?.participant)
-  const family = <div className="space-y-1 text-sm">
-    <p className="text-muted">Participante actual · {participant}{!data?.participant && ' (el mismo contacto)'}.
-      {otherParticipant
-        ? ' Si faltan datos o quieres cambiarlo, hazlo en Familia de ONE.'
-        : ' Aquí editas sus datos; si el alumno es otra persona, elígelo en ONE.'}</p>
-    <div className="flex flex-wrap items-center gap-3">
-      {familyUrl && <a className="text-accent underline" href={familyUrl} target="_blank" rel="noreferrer">
-        {otherParticipant ? 'Abrir Familia en ONE' : 'Elegir otro participante en Familia (ONE)'}
-      </a>}
-      <button type="button" className="underline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Actualizar ficha</button>
-    </div>
+  const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
+  const family = <div className="space-y-2 text-sm">
+    <label>Participante
+      <select className={field} disabled={busy || Boolean(cycle?.closed_at || cycle?.payment_review_pending)}
+        value={creating ? 'new' : data?.participantId} onChange={event => {
+          const id = event.target.value
+          setCreating(id === 'new')
+          if (id !== 'new') void changeParticipant(id === options?.contactId ? { same_as_contact: true } : { person_id: id })
+        }}>
+        {options?.members.map(m => <option key={m.id} value={m.id}>{m.name} {m.id === options.contactId && '(mismo contacto)'}</option>)}
+        <option value="new">Crear participante</option>
+      </select>
+    </label>
+    {creating && <form className="space-y-2" onSubmit={event => {
+      event.preventDefault()
+      void changeParticipant({ person: Object.fromEntries(new FormData(event.currentTarget)) })
+    }}>
+      <input className={field} name="name" placeholder="Nombres" required />
+      <input className={field} name="last_name" placeholder="Apellidos" required />
+      <input className={field} name="document_id" placeholder="Documento" pattern="[a-zA-Z0-9]{8,12}" required />
+      <button type="submit" disabled={busy} className="underline">Guardar participante</button>
+    </form>}
   </div>
 
   if (loading || editing || problem) return (
@@ -347,9 +415,8 @@ export function InboxAssociatePaymentDialog({
           {problem && <p role="alert" className="text-sm">{problem}</p>}
           {!loading && editing && data && <>
             {family}
-            {otherParticipant
-              ? <p className="text-sm">Faltan: {data.missing.join(', ')}. Complétalos en Familia de ONE y pulsa Actualizar ficha.</p>
-              : <form id="complete-one-payment" className="space-y-3" onSubmit={event => {
+            <p>Faltan {data.missing.join(', ')}</p>
+            <form id="complete-one-payment" className="space-y-3" onSubmit={event => {
                   event.preventDefault()
                   void complete(event.currentTarget)
                 }}>
@@ -361,17 +428,13 @@ export function InboxAssociatePaymentDialog({
                         pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined}
                         maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} disabled={busy} />
                     </label>)}
-                </form>}
+                </form>
           </>}
         </DialogBody>
         <DialogFooter>
           <DialogClose disabled={busy}>Cancelar</DialogClose>
           {!loading && (editing
-            ? (otherParticipant
-              ? (familyUrl
-                ? <a className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white" href={familyUrl} target="_blank" rel="noreferrer">Abrir Familia</a>
-                : null)
-              : <button type="submit" form="complete-one-payment" disabled={busy}
+            ? (<button type="submit" form="complete-one-payment" disabled={busy}
                   className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white">{busy ? 'Guardando…' : 'Guardar y volver al pago'}</button>)
             : <button type="button" onClick={() => setRefresh(value => value + 1)}>Reintentar</button>)}
         </DialogFooter>
@@ -392,6 +455,31 @@ export function InboxAssociatePaymentDialog({
         </DialogHeader>
         <DialogBody className="space-y-3">
           {family}
+          {options && options.observed.length > 0 && <label className="block text-sm">Observaciones de Caja
+            <select className={field} value={correction} disabled={busy} onChange={event => selectReport(event.target.value, options, cycle)}>
+              {options.observed.map(r => <option key={r.id} value={r.id}>{r.code} · S/ {r.amount} · {r.note}</option>)}
+              <option value="">Reportar otro pago</option>
+            </select>
+            {options.observed.find(r => r.id === correction)?.note}
+          </label>}
+          <label className="block text-sm">{ep ? 'Programa' : 'Curso'}
+            <select className={field} value={catalog} onChange={event => {
+              setCatalog(event.target.value)
+              setSchedule(ep ? '' : options?.cursos.find(x => x.id === event.target.value)?.horario ?? '')
+            }}>
+              <option value="">Elige…</option>
+              {choices.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm">{ep ? 'Versión' : 'Horario'}
+            <input className={field} value={schedule} onChange={event => setSchedule(event.target.value)} />
+          </label>
+          <label className="block text-sm">{ep ? 'Modalidad' : 'Sede'}
+            <select className={field} value={sede} onChange={event => setSede(event.target.value)}>
+              <option value="">Elige…</option>
+              {(ep ? ['presencial', 'virtual', 'hibrida'] : options?.sedes.map(x => x.nombre))?.map(x => <option key={x}>{x}</option>)}
+            </select>
+          </label>
           {proofUrl ? (
             <p className="text-sm">
               Comprobante adjunto ·{' '}
@@ -401,7 +489,7 @@ export function InboxAssociatePaymentDialog({
             </p>
           ) : null}
           <label className="block space-y-1 text-sm">
-            <span className="font-medium">Importe acordado (S/)</span>
+            <span className="font-medium">Importe de este pago (S/)</span>
             <input
               type="number"
               min="0.01"
@@ -423,7 +511,7 @@ export function InboxAssociatePaymentDialog({
                 setWithoutMethod(e.target.checked ? 'efectivo' : '')
               }}
             />
-            No encuentro la operación en Treasury
+            No encuentro la operación en Tesorería
           </label>
           {withoutMethod ? (
             <>
@@ -551,6 +639,7 @@ export function InboxAssociatePaymentDialog({
           )}
         </DialogBody>
         <DialogFooter>
+          <p className="text-sm">{participant} · {choices.find(x => x.id === catalog)?.nombre || 'Elige curso o programa'} · {schedule} · {sede} · S/ {amount}</p>
           <DialogClose disabled={busy}>Cancelar</DialogClose>
           <button
             type="button"
@@ -558,7 +647,7 @@ export function InboxAssociatePaymentDialog({
             className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-60"
             onClick={() => void associate()}
           >
-            {busy ? 'Reportando…' : 'Reportar pago'}
+            {busy ? 'Reportando…' : correction ? 'Reenviar a Caja' : 'Reportar pago'}
           </button>
         </DialogFooter>
       </DialogContent>

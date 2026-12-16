@@ -340,7 +340,7 @@ type OneCycleSummary = {
   ficha_url: string | null
 }
 
-const PROOF_STAGES = new Set(['promesa_de_compra', 'pago_reportado'])
+const PROOF_STAGES = new Set(['promesa_de_compra', 'pago_reportado', 'venta_exitosa'])
 
 const ONE_NEXT_ACTION: Record<string, string> = {
   primer_contacto: 'Primer contacto', reintento: 'Reintento', contacto_acordado: 'Contacto acordado',
@@ -1624,6 +1624,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     cycleId: number
     contactId: number
     contactLabel?: string
+    proofMessageId?: number
     proofUrl?: string
   } | null>(null)
   const [paymentOpen, setPaymentOpen] = useState(false)
@@ -3043,7 +3044,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     return true
   }
 
-  function openAssociatePaymentFromDetail(proofUrl?: string) {
+  function openAssociatePaymentFromDetail(proofUrl?: string, proofMessageId?: number) {
     if (!detail?.conversation.contact_id || !detail.contact?.lead_cycle_id) {
       notify.error('Sin ciclo para asociar pago')
       return
@@ -3061,7 +3062,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
         profileName: detail.conversation.wa_profile_name,
         username: detail.conversation.wa_username,
       }),
-      proofUrl,
+      proofUrl, proofMessageId,
     })
     setPaymentOpen(true)
   }
@@ -3070,7 +3071,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     const absolute = /^https?:\/\//i.test(mediaUrl)
       ? mediaUrl
       : `${window.location.origin}${mediaUrl.startsWith('/') ? '' : '/'}${mediaUrl}`
-    openAssociatePaymentFromDetail(absolute)
+    openAssociatePaymentFromDetail(absolute, Number(_message.id))
   }
 
   async function onLeadStatus(
@@ -5055,6 +5056,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
           cycleId={paymentContext.cycleId}
           contactId={paymentContext.contactId}
           contactLabel={paymentContext.contactLabel}
+          proofMessageId={paymentContext.proofMessageId}
           proofUrl={paymentContext.proofUrl}
           onAssociated={() => {
             setDetailPaymentLinkLabel(null)

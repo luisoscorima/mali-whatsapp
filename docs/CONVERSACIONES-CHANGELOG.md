@@ -2,6 +2,15 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-16 — Imagen del chat y matrícula en el formulario de pago
+
+- Se envía el identificador del mensaje. La API comprueba la vinculación vigente con el ciclo y lee el objeto del almacenamiento de WA. ONE conserva una copia de hasta 8 MB.
+- El formulario permite cambiar o crear participante, completar datos de boleta y reenviar un reporte observado. Adjuntar otra imagen sustituye la copia en el nuevo reporte y conserva la original en el anterior.
+
+## 2026-12-16 — Copy Tesorería en asociar pago (local)
+
+Checkbox visible: «No encuentro la operación en Tesorería» (antes «Treasury»).
+
 ## 2026-12-16 — Adjuntar comprobante desde imagen (local)
 
 - En imágenes del chat, con ciclo ONE en Promesa de compra o Pago reportado: botón «Adjuntar comprobante» abre asociar pago con la URL de la media.

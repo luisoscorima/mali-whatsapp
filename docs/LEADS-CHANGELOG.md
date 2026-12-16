@@ -2,6 +2,11 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-16 — Participante y corrección por reporte
+
+- `payments/options` valida el acceso al ciclo y delega en ONE el catálogo, la familia y la selección o creación del alumno.
+- `payments/associate` envía el detalle vendido, el reporte que se corrige y, si corresponde, la copia del comprobante. ONE conserva la autoridad comercial.
+
 ## 2026-12-16 — Comprobante adjunto al asociar pago (local)
 
 `POST /api/leads/payments/associate` acepta `proofUrl` (URL de la imagen del chat) y la reenvía a MALI ONE para Caja.

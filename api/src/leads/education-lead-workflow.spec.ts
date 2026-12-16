@@ -1,6 +1,16 @@
 import { EducationLeadWorkflowService } from './education-lead-workflow.service';
 
 describe('Education lead cycle creation', () => {
+  it('rechaza imágenes de una conversación no vinculada al ciclo antes de consultar el archivo', async () => {
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const service = new EducationLeadWorkflowService({
+      chat_messages: { findFirst: async () => ({ conversation_id: 8 }) },
+      education_lead_conversation_links: { findFirst },
+    } as never);
+    await expect(service.paymentProof(27, 45)).rejects.toThrow('no pertenece');
+    expect(findFirst).toHaveBeenCalledWith({ where: { cycle_id: 27, conversation_id: 8, unlinked_at: null } });
+  });
+
   it('deja que ONE valide al participante aunque el contacto no tenga DNI', async () => {
     const contact = { name: 'Ana', dni: null };
     const findUnique = jest.fn().mockResolvedValue({ contact });
