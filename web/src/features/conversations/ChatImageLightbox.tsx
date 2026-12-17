@@ -1,4 +1,4 @@
-import { Minus, Plus, X } from 'lucide-react'
+import { Minus, Plus, Receipt, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   Dialog,
@@ -15,9 +15,11 @@ type ChatImageLightboxProps = {
   open: boolean
   src: string
   onOpenChange: (open: boolean) => void
+  /** Con ciclo en Promesa de compra: cierra el visor y abre «Reportar pago» con esta imagen. */
+  onReportPayment?: () => void
 }
 
-export function ChatImageLightbox({ open, src, onOpenChange }: ChatImageLightboxProps) {
+export function ChatImageLightbox({ open, src, onOpenChange, onReportPayment }: ChatImageLightboxProps) {
   const [zoom, setZoom] = useState(MIN_ZOOM)
   const stageRef = useRef<HTMLDivElement>(null)
 
@@ -87,6 +89,11 @@ export function ChatImageLightbox({ open, src, onOpenChange }: ChatImageLightbox
           <button type="button" aria-label="Aumentar zoom" onClick={() => changeZoom(ZOOM_STEP)} disabled={zoom >= MAX_ZOOM}>
             <Plus size={18} />
           </button>
+          {onReportPayment ? (
+            <button type="button" style={{ gridAutoFlow: 'column', gap: 6 }} onClick={() => { setOpen(false); onReportPayment() }}>
+              <Receipt size={18} aria-hidden="true" /> Reportar pago
+            </button>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

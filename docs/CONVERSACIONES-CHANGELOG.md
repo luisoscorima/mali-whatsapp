@@ -2,6 +2,12 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-17 — «Reportar pago» desde imágenes
+
+- Las imágenes del chat muestran «Reportar pago» (antes «Adjuntar comprobante») si el ciclo está en Promesa de compra, Pago reportado o Venta exitosa. Si ONE no responde, vale la etapa del chat.
+- El visor de la imagen también tiene «Reportar pago»: cierra el visor y abre el modal con la imagen al lado del formulario.
+- «Reportar pago» desde el estado permite subir un comprobante opcional (jpeg/png/webp, hasta 8 MB), que se ve al lado del formulario.
+
 ## 2026-12-16 — Cobertura en el encabezado
 
 - La línea de ONE muestra quién cubre el chat y quién es titular. Se refresca al cambiar la asignación o recuperar el foco.

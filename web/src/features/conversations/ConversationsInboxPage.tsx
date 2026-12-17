@@ -4770,8 +4770,9 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                           isHighlighted={resolvedHighlightMsgId === message.id}
                           canInteract={detail.can_reply}
                           onAttachProof={
-                            detailOneCycle?.stage_slug
-                            && PROOF_STAGES.has(detailOneCycle.stage_slug)
+                            // Si ONE aún no responde, vale la etapa sincronizada en el chat.
+                            detailCycleId && user?.canManageLeads
+                            && PROOF_STAGES.has(detailOneCycle?.stage_slug ?? detailSaleSlug)
                               ? attachProofFromImage
                               : undefined
                           }

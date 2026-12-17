@@ -169,13 +169,13 @@ function MediaHoverActions({
             <button
               type="button"
               className="chat-image-action"
-              aria-label="Adjuntar comprobante"
+              aria-label="Reportar pago"
               onClick={onAttachProof}
             >
               <Receipt size={18} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Adjuntar comprobante</TooltipContent>
+          <TooltipContent>Reportar pago</TooltipContent>
         </Tooltip>
       ) : null}
       {canDownload ? (
@@ -352,6 +352,7 @@ export function ChatMessageBubble({
             open={imageOpen}
             src={mediaUrl}
             onOpenChange={setImageOpen}
+            onReportPayment={onAttachProof ? () => onAttachProof(message, mediaUrl) : undefined}
           />
         </div>
       ) : null}

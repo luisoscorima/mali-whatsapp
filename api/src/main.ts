@@ -1,6 +1,7 @@
 import { config } from 'dotenv';
 import path from 'node:path';
 import cookieParser from 'cookie-parser';
+import { json, type NextFunction, type Request, type Response } from 'express';
 import { RequestMethod, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
@@ -17,6 +18,10 @@ async function bootstrap() {
       { path: 'webhook/(.*)', method: RequestMethod.ALL },
     ],
   });
+  // Solo aquí: el comprobante subido viaja en base64 (hasta 8 MB); el resto sigue con el límite por defecto.
+  // Envuelto: Nest omite su parser JSON global si ya ve un middleware llamado «jsonParser».
+  const proofJson = json({ limit: '12mb' });
+  app.use('/api/leads/payments/associate', (req: Request, res: Response, next: NextFunction) => proofJson(req, res, next));
   // Antes de guards Nest: captura tiempo total (auth incluida).
   app.use(perfHttpMiddleware);
   app.use(cookieParser());

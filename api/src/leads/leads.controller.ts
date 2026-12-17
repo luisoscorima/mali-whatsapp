@@ -57,6 +57,8 @@ class AssociatePaymentDto {
   @IsOptional() @IsString() @MaxLength(500) note?: string;
   /** URL pública de la imagen del comprobante en mali-whatsapp. */
   @IsOptional() @IsString() @MaxLength(2000) proofUrl?: string;
+  /** Comprobante subido por el asesor, en base64 (ONE valida tipo y 8 MB). */
+  @IsOptional() @IsString() @MaxLength(11200000) proofImage?: string;
 }
 
 class CreateLeadStatusDto {
@@ -693,7 +695,9 @@ export class LeadsController {
     const payment = await this.maliOnePayments.associate({
       correctedFromId: body.correctedFromId,
       item: body.item,
-      proofImage: body.proofMessageId ? await this.educationWorkflow.paymentProof(body.waCycleId, body.proofMessageId) : undefined,
+      proofImage: body.proofMessageId
+        ? await this.educationWorkflow.paymentProof(body.waCycleId, body.proofMessageId)
+        : body.proofImage,
       participantId: body.participantId,
       waCycleId: body.waCycleId,
       waContactId: body.waContactId,

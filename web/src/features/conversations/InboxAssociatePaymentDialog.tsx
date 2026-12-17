@@ -254,6 +254,8 @@ export function InboxAssociatePaymentDialog({
   const [amount, setAmount] = useState('')
   const [withoutMethod, setWithoutMethod] = useState('')
   const [note, setNote] = useState('')
+  /** Comprobante subido a mano (data URL) cuando no viene de una imagen del chat. */
+  const [upload, setUpload] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!open) {
@@ -265,6 +267,7 @@ export function InboxAssociatePaymentDialog({
       setAmount('')
       setWithoutMethod('')
       setNote('')
+      setUpload('')
       setHits([])
       setSelectedCode(null)
       setProvider('all')
@@ -347,6 +350,7 @@ export function InboxAssociatePaymentDialog({
         transactionCode: transactionCode || undefined,
         correctedFromId: correction || undefined,
         proofMessageId,
+        proofImage: !proofMessageId && upload ? upload.slice(upload.indexOf(',') + 1) : undefined,
         item: { catalog_ref: (ep ? 'programa:' : 'curso:') + catalog,
           ...(ep ? { version: schedule, modality: sede } : { schedule, sede }) },
         ...(withoutMethod
@@ -379,6 +383,7 @@ export function InboxAssociatePaymentDialog({
     Number(amount) > 0 &&
     (Boolean(selectedCode) || code.trim().length >= 4)
 
+  const preview = proofUrl || upload
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
   const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
   const family = <div className="space-y-2 text-sm">
@@ -444,7 +449,7 @@ export function InboxAssociatePaymentDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(96vw,480px)]">
+      <DialogContent className={preview ? 'w-[min(96vw,960px)]' : 'w-[min(96vw,480px)]'}>
         <DialogHeader>
           <DialogTitle>Reportar pago</DialogTitle>
           <DialogDescription>
@@ -453,7 +458,12 @@ export function InboxAssociatePaymentDialog({
             lo valida en MALI ONE.
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="space-y-3">
+        <DialogBody className={preview ? 'grid items-start gap-4 md:grid-cols-2' : ''}>
+          {preview ? (
+            <img src={preview} alt="Comprobante del pago"
+              className="max-h-[70vh] w-full rounded-lg border object-contain md:sticky md:top-0" />
+          ) : null}
+          <div className="space-y-3">
           {family}
           {options && options.observed.length > 0 && <label className="block text-sm">Observaciones de Caja
             <select className={field} value={correction} disabled={busy} onChange={event => selectReport(event.target.value, options, cycle)}>
@@ -487,7 +497,29 @@ export function InboxAssociatePaymentDialog({
                 ver imagen
               </a>
             </p>
-          ) : null}
+          ) : (
+            <label className="block space-y-1 text-sm">
+              <span className="font-medium">Comprobante (opcional)</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="w-full text-sm"
+                disabled={busy}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (!file) return setUpload('')
+                  if (file.size > 8 * 1024 * 1024) {
+                    e.target.value = ''
+                    notify.error('La imagen supera 8 MB.')
+                    return setUpload('')
+                  }
+                  const reader = new FileReader()
+                  reader.onload = () => setUpload(String(reader.result))
+                  reader.readAsDataURL(file)
+                }}
+              />
+            </label>
+          )}
           <label className="block space-y-1 text-sm">
             <span className="font-medium">Importe de este pago (S/)</span>
             <input
@@ -637,6 +669,7 @@ export function InboxAssociatePaymentDialog({
           ) : null}
           </>
           )}
+          </div>
         </DialogBody>
         <DialogFooter>
           <p className="text-sm">{participant} · {choices.find(x => x.id === catalog)?.nombre || 'Elige curso o programa'} · {schedule} · {sede} · S/ {amount}</p>

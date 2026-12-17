@@ -2,6 +2,11 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-17 — Comprobante subido al reportar pago
+
+- `POST /api/leads/payments/associate` acepta `proofImage` (base64) cuando el asesor sube la imagen desde «Reportar pago» del estado. Con `proofMessageId` se sigue usando la imagen del chat. ONE valida tipo (jpeg/png/webp) y 8 MB.
+- Solo esa ruta admite JSON de hasta 12 MB (`api/src/main.ts`); el resto mantiene el límite por defecto.
+
 ## 2026-12-17 — No leídos para ONE más rápido
 
 - `GET /api/crm/education/unread-cycles` parte de los chats no leídos y no de todos los ciclos abiertos: de ~1,2 s a ~10 ms, con el mismo resultado.
