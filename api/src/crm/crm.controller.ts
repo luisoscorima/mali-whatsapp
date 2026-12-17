@@ -42,6 +42,7 @@ import { fetchEducationSlaReport } from '../reports/education-sla-report.util';
 import {
   EDUCATION_QUEUE_PAGE_SIZE,
   educationQueueSnapshotQuery,
+  educationUnreadCyclesQuery,
   type EducationQueueCycleRow,
 } from './education-queue-snapshot';
 
@@ -245,6 +246,15 @@ export class CrmController {
     const hasMore = items.length > EDUCATION_QUEUE_PAGE_SIZE;
     if (hasMore) items.pop();
     return { ok: true, data: { items, next: hasMore ? items.at(-1)?.id ?? null : null } };
+  }
+
+  /** Solo ids de ciclos abiertos con inbox no leído — para Pendientes en MALI ONE. */
+  @Get('education/unread-cycles')
+  async educationUnreadCycles() {
+    const items = await this.prisma.$queryRaw<Array<{ id: number; contact_id: number }>>(
+      educationUnreadCyclesQuery(),
+    );
+    return { ok: true, data: { items } };
   }
 
   /** Historial de la persona del ciclo (todos sus ciclos y chats de la misma área de negocio) para MALI ONE. */

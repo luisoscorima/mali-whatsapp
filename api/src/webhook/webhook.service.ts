@@ -1170,6 +1170,7 @@ export class WebhookService {
           conversationId: conversation.id,
           messageId: waId || String(chatMessage.id),
           chatMessageId: chatMessage.id,
+          occurredAt: messageAt,
           replyToWaMessageId: extractInboundReplyToWaMessageId(
             record as Record<string, unknown>,
           ),
@@ -1235,15 +1236,16 @@ export class WebhookService {
   }
 
   /**
-   * Envía a ONE el inbound Educación solo si hay evidencia inequívoca del ciclo
-   * (reply a seguimiento / opportunityId / waCycleId). Un solo ciclo abierto
-   * sin esa evidencia → ambiguo / Por responder (el asesor clasifica).
+   * Envía a ONE cada inbound de Educación. Sin evidencia del ciclo (reply a seguimiento /
+   * opportunityId / waCycleId) va como ambiguo con el ciclo abierto del chat como candidato:
+   * ONE lo aplica si el candidato es único.
    */
   private async emitEducationInboundToOne(input: {
     area: string;
     conversationId: number;
     messageId: string;
     chatMessageId: number;
+    occurredAt: Date;
     replyToWaMessageId?: string | null;
   }): Promise<void> {
     if (!isEducationAttentionArea(input.area)) return;
@@ -1288,6 +1290,7 @@ export class WebhookService {
           decided.attribution === 'clear'
             ? 'wa.message.inbound'
             : 'wa.message.ambiguous',
+        occurredAt: input.occurredAt,
         payload: {
           waCycleId: decided.waCycleId ?? undefined,
           conversationId: input.conversationId,

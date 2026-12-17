@@ -37,6 +37,29 @@ export interface EducationQueueCycleRow {
   unread: boolean;
 }
 
+/** Ciclos abiertos con chat no leído (enlace activo o misma regla de conversación del ciclo). */
+export function educationUnreadCyclesQuery() {
+  return Prisma.sql`
+    SELECT c.id, c.contact_id
+    FROM education_lead_cycles c
+    WHERE c.area IN ('educacion', 'educacion_ca', 'educacion_ep')
+      AND c.closed_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM conversations v
+        WHERE v.inbox_unread
+          AND (
+            EXISTS (
+              SELECT 1 FROM education_lead_conversation_links link
+              WHERE link.cycle_id = c.id AND link.unlinked_at IS NULL
+                AND link.conversation_id = v.id
+            )
+            OR (${cycleConversationSql('c', 'v')})
+          )
+      )
+    ORDER BY c.id
+  `;
+}
+
 export function educationQueueSnapshotQuery(after: number, limit: number) {
   return Prisma.sql`
     SELECT c.id, c.contact_id,

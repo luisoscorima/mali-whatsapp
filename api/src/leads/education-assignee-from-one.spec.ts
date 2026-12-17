@@ -72,4 +72,16 @@ describe('Asesor decidido en MALI ONE', () => {
       expect(tx.education_lead_cycles.update).not.toHaveBeenCalled();
     }
   });
+
+  it('puente chat: con relaxProgramCheck asigna aunque el grant no cubra el programa', async () => {
+    const { service, tx } = setup(
+      { assigned_user_id: null, closed_at: null },
+      { id: 9, memberships: [{ access_mode: 'programs', programs: [{ program_id: 1 }] }] },
+      2,
+    );
+    await expect(service.applyAssigneeFromOne({
+      cycleId: 5, advisorEmail: 'b@mali.pe', relaxProgramCheck: true,
+    })).resolves.toEqual({ changed: true });
+    expect(tx.education_lead_cycles.update).toHaveBeenCalled();
+  });
 });

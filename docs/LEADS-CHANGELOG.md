@@ -2,6 +2,17 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-17 — Respuestas de clientes que no llegaban a ONE
+
+- La cola de salida rechazaba los eventos con identificador de mensaje largo (`event_id` de 80 caracteres). Migración `20261217100000_commercial_outbox_event_id_length`: 255.
+- El evento lleva la hora real del mensaje.
+- `api/scripts/reenviar-respuestas-one-2026-12.sql` reenvía la última respuesta de cada chat desde el 04/12 (ensayo por defecto; `-v aplicar=1` guarda). Sin ejecutar.
+
+## 2026-12-16 — Endpoint ligero de no leídos (Pendientes ONE)
+
+- `GET /api/crm/education/unread-cycles`: solo ciclos abiertos de Educación con `inbox_unread` (enlace activo o conversación del ciclo). Respuesta `{ items: [{ id, contact_id }] }`.
+- MALI ONE lo usa en Pendientes en lugar del `queue-snapshot` paginado.
+
 ## 2026-12-16 — Cobertura de Educación
 
 - El resumen de ONE distingue al titular del asesor que cubre la ausencia. WA resuelve sus nombres por separado. La reasignación al terminar la cobertura la publica ONE por la cola existente.
@@ -10,6 +21,7 @@ Vigente: [LEADS.md](./LEADS.md).
 
 - En Educación se reabre el picker de asesor: coordinador/master ve la lista completa; asesor solo se ve a sí mismo (claim si el ciclo está libre).
 - Cada asignación llama a ONE (`POST .../internal/cycles/by-wa/:id/assign`) y proyecta el titular en WA. Sin autoasignar al escribir.
+- Elegibilidad relajada en el puente (ONE + proyección WA): no exige grant estricto de programa; basta directorio/correo.
 - Bulk en Educación solo coordinador/master.
 
 ## 2026-12-16 — Participante y corrección por reporte

@@ -2474,11 +2474,19 @@ export class ConversationsService {
       actorEmail: user.email,
       claimOnly,
     });
-    await this.educationLeads.applyAssigneeFromOne({
+    const applied = await this.educationLeads.applyAssigneeFromOne({
       cycleId: cycle.id,
       advisorEmail: assignee.email,
       actorEmail: user.email,
+      relaxProgramCheck: true,
     });
+    if (!applied.changed && applied.reason && applied.reason !== 'sin_cambio') {
+      throw new BadRequestException(
+        applied.reason === 'asesor_no_existe_en_wa'
+          ? 'El asesor no está en mali-whatsapp'
+          : `No se pudo proyectar el asesor en WA (${applied.reason})`,
+      );
+    }
 
     await this.auditLog.write({
       event_type: AuditEvent.CONVERSATION_ASSIGN,

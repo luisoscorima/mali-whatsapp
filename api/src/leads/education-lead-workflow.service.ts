@@ -1454,13 +1454,38 @@ export class EducationLeadWorkflowService {
    * Asesor decidido en MALI ONE (se empareja por correo). Igual valor = sin cambio, así no hay eco.
    * Repara los chats del mismo programa incluso cuando el ciclo ya tiene el asesor correcto.
    */
-  async applyAssigneeFromOne(input: { reviewVersion?: string; cycleId: number; advisorEmail: string | null; actorEmail?: string }) {
+  async applyAssigneeFromOne(input: {
+    reviewVersion?: string;
+    cycleId: number;
+    advisorEmail: string | null;
+    actorEmail?: string;
+    /** Puente chat WA: no exige grant del programa (hasta el corte). */
+    relaxProgramCheck?: boolean;
+  }) {
     const found = await this.prisma.education_lead_cycles.findUnique({
       where: { id: input.cycleId }, select: { contact_id: true, area: true, program_id: true },
     });
     if (!found) throw new NotFoundException('Ciclo no encontrado');
-    const advisor = input.advisorEmail === null ? { id: null, memberships: [] } : await this.prisma.users.findFirst({
-      where: { is_provisioned: true, role_slug: 'asesor_comercial', AND: [{ email: { equals: input.advisorEmail.trim(), mode: 'insensitive' } }, userWorksArea(found.area)] },
+    // Puente: también acepta coordinador/master del directorio si se autoasigna.
+    const advisor = input.advisorEmail === null ? { id: null, memberships: [] as Array<{
+      access_mode: string;
+      programs: Array<{ program_id: number }>;
+    }> } : await this.prisma.users.findFirst({
+      where: {
+        is_provisioned: true,
+        AND: [
+          { email: { equals: input.advisorEmail.trim(), mode: 'insensitive' } },
+          userWorksArea(found.area),
+          input.relaxProgramCheck
+            ? { OR: [
+              { role_slug: 'asesor_comercial' },
+              { role_slug: 'coordinador' },
+              { role_slug: 'master' },
+              { is_master: true },
+            ] }
+            : { role_slug: 'asesor_comercial' },
+        ],
+      },
       select: { id: true, memberships: {
         where: { active: true, business_area: { slug: 'educacion', active: true } },
         select: { access_mode: true, programs: { where: { program: { active: true } }, select: { program_id: true } } },
@@ -1468,7 +1493,7 @@ export class EducationLeadWorkflowService {
     });
     if (!advisor) return { changed: false, reason: 'asesor_no_existe_en_wa' };
     // Un asesor por persona y programa: sin acceso al programa del ciclo no vería sus líneas.
-    if (advisor.id && found.program_id && !advisor.memberships?.some(m => m.access_mode === 'all'
+    if (!input.relaxProgramCheck && advisor.id && found.program_id && !advisor.memberships?.some(m => m.access_mode === 'all'
       || m.programs.some(p => p.program_id === found.program_id))) {
       return { changed: false, reason: 'asesor_sin_acceso_al_programa' };
     }
