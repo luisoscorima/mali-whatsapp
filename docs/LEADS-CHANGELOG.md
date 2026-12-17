@@ -2,6 +2,10 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-17 — No leídos para ONE más rápido
+
+- `GET /api/crm/education/unread-cycles` parte de los chats no leídos y no de todos los ciclos abiertos: de ~1,2 s a ~10 ms, con el mismo resultado.
+
 ## 2026-12-17 — Respuestas de clientes que no llegaban a ONE
 
 - La cola de salida rechazaba los eventos con identificador de mensaje largo (`event_id` de 80 caracteres). Migración `20261217100000_commercial_outbox_event_id_length`: 255.

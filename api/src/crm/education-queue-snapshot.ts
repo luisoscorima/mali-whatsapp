@@ -40,23 +40,20 @@ export interface EducationQueueCycleRow {
 /** Ciclos abiertos con chat no leído (enlace activo o misma regla de conversación del ciclo). */
 export function educationUnreadCyclesQuery() {
   return Prisma.sql`
+    -- Parte de los chats no leídos (decenas), no de los ciclos abiertos (miles).
     SELECT c.id, c.contact_id
-    FROM education_lead_cycles c
-    WHERE c.area IN ('educacion', 'educacion_ca', 'educacion_ep')
-      AND c.closed_at IS NULL
-      AND EXISTS (
-        SELECT 1 FROM conversations v
-        WHERE v.inbox_unread
-          AND (
-            EXISTS (
-              SELECT 1 FROM education_lead_conversation_links link
-              WHERE link.cycle_id = c.id AND link.unlinked_at IS NULL
-                AND link.conversation_id = v.id
-            )
-            OR (${cycleConversationSql('c', 'v')})
-          )
-      )
-    ORDER BY c.id
+    FROM conversations v
+    JOIN education_lead_conversation_links link ON link.conversation_id = v.id AND link.unlinked_at IS NULL
+    JOIN education_lead_cycles c ON c.id = link.cycle_id
+    WHERE v.inbox_unread AND c.closed_at IS NULL AND c.area IN ('educacion', 'educacion_ca', 'educacion_ep')
+    UNION
+    SELECT c.id, c.contact_id
+    FROM conversations v
+    JOIN contacts owner ON owner.id = v.contact_id
+    JOIN education_lead_cycles c ON c.person_id = owner.person_id
+    WHERE v.inbox_unread AND c.closed_at IS NULL AND c.area IN ('educacion', 'educacion_ca', 'educacion_ep')
+      AND ${cycleConversationSql('c', 'v')}
+    ORDER BY id
   `;
 }
 
