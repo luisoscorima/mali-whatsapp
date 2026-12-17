@@ -162,6 +162,8 @@ export type InboxContact = {
   lead_cycle_id?: number | null;
   /** false = ciclo cerrado (p. ej. venta exitosa); no confundir con “sin ciclo”. */
   lead_cycle_open?: boolean;
+  /** Asesor asignado al ciclo: puede reportar su pago sin el permiso de leads. */
+  lead_cycle_assigned_user_id?: number | null;
   segment_slugs: string[];
   /** Fichas activas de la misma persona en otras áreas (aviso operador). */
   other_area_fichas: InboxOtherAreaFicha[];

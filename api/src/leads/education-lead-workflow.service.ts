@@ -9,6 +9,8 @@ import { ownerReview } from './education-owner-review';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
+import { hasPermission } from '../auth/roles/has-permission';
+import { PERMISSION } from '../auth/roles/permission-codes';
 import {
   classifyEducationIntake,
   EDUCATION_LEAD_WINDOW_MS,
@@ -183,6 +185,15 @@ export class EducationLeadWorkflowService {
       advisor_label: advisor ? formatAdvisorLabel(advisor) : advisorEmail,
       stage_label: stage?.label ?? stageSlug,
     };
+  }
+
+  /** Reportar pago y ver el ciclo de ONE: quien gestiona leads o el asesor asignado al ciclo. */
+  async assertCanWorkCycle(user: AuthUser, id: number, contactId?: number): Promise<void> {
+    if (!hasPermission(user, PERMISSION.LEADS_LIST)) {
+      const own = await this.prisma.education_lead_cycles.count({ where: { id, assigned_user_id: user.id } });
+      if (!own) throw new ForbiddenException('Solo el asesor asignado puede reportar el pago de este ciclo');
+    }
+    await this.assertCanAccessCycle(user, id, contactId);
   }
 
   async assertCanAccessCycle(user: AuthUser, id: number, contactId?: number): Promise<void> {
@@ -572,7 +583,9 @@ export class EducationLeadWorkflowService {
     const chatId = conversationId ?? entry.origin?.conversation_id ?? null;
     const [conversation, firstMessage] = chatId
       ? await Promise.all([
-          tx.conversations.findUnique({ where: { id: chatId }, select: { wa_username: true } }),
+          tx.conversations.findUnique({
+            where: { id: chatId }, select: { wa_username: true, whatsapp_line: { select: { phone_number_id: true } } },
+          }),
           tx.chat_messages.findFirst({
             where: { conversation_id: chatId, direction: 'inbound' },
             orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
@@ -585,6 +598,7 @@ export class EducationLeadWorkflowService {
       category: entry.cycle?.program?.slug ?? entry.program?.slug ?? educationProgramOf(area) ?? 'general',
       conversationId: chatId,
       waUsername: conversation?.wa_username ?? null,
+      waPhoneNumberId: conversation?.whatsapp_line?.phone_number_id ?? null,
       firstMessageText: firstMessage?.body_text ?? null,
     }), tx);
   }

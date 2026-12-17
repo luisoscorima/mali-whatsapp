@@ -23,7 +23,7 @@ const entry = (over: Partial<Parameters<typeof educationArrivalEvent>[0]['entry'
 describe('educationArrivalEvent', () => {
   it('arma el evento con id estable, datos del contacto, del origen y del ciclo de mali-whatsapp', () => {
     const event = educationArrivalEvent({
-      entry: entry(), category: 'ca', conversationId: 5, waUsername: null, firstMessageText: 'Hola, quiero info',
+      entry: entry(), category: 'ca', conversationId: 5, waUsername: null, waPhoneNumberId: '1460975343764373', firstMessageText: 'Hola, quiero info',
     });
     expect(event.eventId).toBe('wa-entry-educacion-origin:42');
     expect(event.eventType).toBe('education.lead.arrival');
@@ -33,6 +33,7 @@ describe('educationArrivalEvent', () => {
       phone: '51987654321', wa_user_id: 'PE.123', name: 'Ana', last_name: null,
       ad_headline: 'Gestión Cultural', ad_id: '1202486', course: 'Fotografía', form_name: null,
       first_message_text: 'Hola, quiero info', stage_slug: 'por_contactar', assigned_email: 'kelly@mali.pe',
+      wa_phone_number_id: '1460975343764373',
       occurred_at: '2026-12-10T15:00:00.000Z',
       wa_last_interaction_at: '2026-10-01T12:00:00.000Z', wa_closed_at: null, wa_close_reason: null,
     });
@@ -44,7 +45,7 @@ describe('educationArrivalEvent', () => {
       category: 'general', conversationId: null, waUsername: 'ana.mali', firstMessageText: null,
     });
     expect(event.payload).toMatchObject({
-      classification: 'duplicate', wa_cycle_id: null, wa_username: 'ana.mali', ad_id: null, stage_slug: null, assigned_email: null,
+      classification: 'duplicate', wa_cycle_id: null, wa_username: 'ana.mali', wa_phone_number_id: null, ad_id: null, stage_slug: null, assigned_email: null,
     });
   });
 });

@@ -24,6 +24,17 @@ describe('Education lead cycle creation', () => {
     expect(findFirst).toHaveBeenCalledWith({ where: { cycle_id: 27, conversation_id: 8, unlinked_at: null } });
   });
 
+  it('el asesor sin permiso de leads solo trabaja el pago del ciclo que tiene asignado', async () => {
+    const count = jest.fn().mockResolvedValue(0);
+    const findUnique = jest.fn().mockResolvedValue({ area: 'educacion', contact_id: 3, person_id: 4, program_id: null, program: null });
+    const service = new EducationLeadWorkflowService({ education_lead_cycles: { count, findUnique } } as never);
+    const asesor = { id: 9, area: 'educacion', permissions: [], isMaster: false, isBootstrapAdmin: false } as never;
+    await expect(service.assertCanWorkCycle(asesor, 27)).rejects.toThrow('asesor asignado');
+    expect(count).toHaveBeenCalledWith({ where: { id: 27, assigned_user_id: 9 } });
+    count.mockResolvedValue(1);
+    await expect(service.assertCanWorkCycle(asesor, 27)).resolves.toBeUndefined();
+  });
+
   it('deja que ONE valide al participante aunque el contacto no tenga DNI', async () => {
     const contact = { name: 'Ana', dni: null };
     const findUnique = jest.fn().mockResolvedValue({ contact });

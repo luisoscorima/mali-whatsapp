@@ -340,6 +340,7 @@ export class ConversationsService {
     const cycleSelect = {
       id: true,
       closed_at: true,
+      assigned_user_id: true,
       lead_score: true,
       lead_status: { select: { id: true, slug: true, label: true } },
     } as const;
@@ -358,6 +359,7 @@ export class ConversationsService {
     return {
       lead_cycle_id: cycle.id,
       lead_cycle_open: cycle.closed_at == null,
+      lead_cycle_assigned_user_id: cycle.assigned_user_id,
       lead_score: cycle.lead_score,
       lead_status: cycle.lead_status
         ? { id: cycle.lead_status.id, slug: cycle.lead_status.slug, label: cycle.lead_status.label }
@@ -426,11 +428,13 @@ export class ConversationsService {
     let leadStatus: InboxContact['lead_status'] = null;
     let leadCycleId: number | null = null;
     let leadCycleOpen = false;
+    let leadCycleAssignedUserId: number | null = null;
     if (include && isEducationAttentionArea(canonical)) {
       const cycle = await this.loadEducationLeadCycle(Number(row.person_id), canonical, input.conversationId);
       if (cycle) {
         leadCycleId = cycle.lead_cycle_id;
         leadCycleOpen = cycle.lead_cycle_open;
+        leadCycleAssignedUserId = cycle.lead_cycle_assigned_user_id;
         leadScore = cycle.lead_score;
         leadStatus = cycle.lead_status;
       }
@@ -457,6 +461,7 @@ export class ConversationsService {
       lead_status: leadStatus,
       lead_cycle_id: leadCycleId,
       lead_cycle_open: leadCycleOpen,
+      lead_cycle_assigned_user_id: leadCycleAssignedUserId,
       segment_slugs: include ? row.segment_slugs ?? [] : [],
       other_area_fichas: input.otherAreaFichas,
     };

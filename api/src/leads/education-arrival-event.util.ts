@@ -37,6 +37,8 @@ export function educationArrivalEvent(input: {
   category: string;
   conversationId: number | null;
   waUsername: string | null;
+  /** Línea de WhatsApp por la que llegó (id de Meta): ONE la traduce a sede. */
+  waPhoneNumberId?: string | null;
   firstMessageText: string | null;
 }) {
   const { entry } = input;
@@ -67,6 +69,7 @@ export function educationArrivalEvent(input: {
       document_id: text(entry.contact.dni),
       wa_user_id: text(entry.contact.whatsapp_user_id),
       wa_username: text(input.waUsername),
+      wa_phone_number_id: text(input.waPhoneNumberId),
       name: text(entry.contact.name),
       last_name: text(entry.contact.last_name),
       first_message_text: text(input.firstMessageText),

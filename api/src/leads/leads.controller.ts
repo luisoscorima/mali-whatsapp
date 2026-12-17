@@ -641,12 +641,11 @@ export class LeadsController {
     @CurrentUser() user: AuthUser,
     @Query('waCycleId') waCycleIdRaw?: string,
   ): Promise<ApiResponse<unknown>> {
-    assertCanManageLeads(user);
     const waCycleId = Number(waCycleIdRaw);
     if (!Number.isInteger(waCycleId) || waCycleId < 1) {
       throw new BadRequestException('waCycleId inválido');
     }
-    await this.educationWorkflow.assertCanAccessCycle(user, waCycleId);
+    await this.educationWorkflow.assertCanWorkCycle(user, waCycleId);
     const { cycle } = await this.maliOnePayments.cycleSummary(waCycleId);
     if (!cycle) return { ok: true, data: { cycle: null } };
     const labels = await this.educationWorkflow.labelsForOne(cycle.advisor_email, cycle.stage_slug, cycle.cover_email);
@@ -659,28 +658,25 @@ export class LeadsController {
     @CurrentUser() user: AuthUser,
     @Query('waCycleId') waCycleIdRaw?: string,
   ): Promise<ApiResponse<unknown>> {
-    assertCanManageLeads(user);
     const waCycleId = Number(waCycleIdRaw);
     if (!Number.isInteger(waCycleId) || waCycleId < 1) {
       throw new BadRequestException('waCycleId inválido');
     }
-    await this.educationWorkflow.assertCanAccessCycle(user, waCycleId);
+    await this.educationWorkflow.assertCanWorkCycle(user, waCycleId);
     const data = await this.maliOnePayments.paymentLink(waCycleId);
     return { ok: true, data };
   }
 
   @Post('payments/complete')
   async completePaymentData(@CurrentUser() user: AuthUser, @Body() body: CompletePaymentDataDto) {
-    assertCanManageLeads(user);
-    await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId);
+    await this.educationWorkflow.assertCanWorkCycle(user, body.waCycleId);
     return { ok: true, data: await this.maliOnePayments.complete(body) };
   }
 
   /** Reportar el pago del ciclo vía MALI ONE. Queda en Pago reportado; la Venta exitosa la cierra Caja. */
   @Post('payments/options')
   async paymentOptions(@CurrentUser() user: AuthUser, @Body() body: PaymentOptionsDto) {
-    assertCanManageLeads(user);
-    await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId);
+    await this.educationWorkflow.assertCanWorkCycle(user, body.waCycleId);
     return { ok: true, data: await this.maliOnePayments.options({ ...body, actorEmail: user.email }) };
   }
 
@@ -689,8 +685,7 @@ export class LeadsController {
     @CurrentUser() user: AuthUser,
     @Body() body: AssociatePaymentDto,
   ): Promise<ApiResponse<unknown>> {
-    assertCanManageLeads(user);
-    await this.educationWorkflow.assertCanAccessCycle(user, body.waCycleId, body.waContactId);
+    await this.educationWorkflow.assertCanWorkCycle(user, body.waCycleId, body.waContactId);
     const contact = await this.educationWorkflow.paymentContact(body.waCycleId);
     const payment = await this.maliOnePayments.associate({
       correctedFromId: body.correctedFromId,

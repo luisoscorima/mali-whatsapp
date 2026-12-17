@@ -970,6 +970,7 @@ type InboxDetail = {
     lead_status: { id: number; slug: string; label: string } | null
     lead_cycle_id?: number | null
     lead_cycle_open?: boolean
+    lead_cycle_assigned_user_id?: number | null
     segment_slugs: string[]
     other_area_fichas?: { area: string; contact_id: number }[]
   } | null
@@ -1669,13 +1670,16 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const [listCanScroll, setListCanScroll] = useState(false)
 
   const detailCycleId = detail?.contact?.lead_cycle_id ?? null
+  // Reportar pago y panel de ONE: quien gestiona leads o el asesor asignado al ciclo.
+  const canWorkCycle = Boolean(user?.canManageLeads
+    || (user?.id != null && detail?.contact?.lead_cycle_assigned_user_id === user.id))
   const detailSaleSlug = detail?.contact?.lead_status?.slug ?? ''
   // Desde Promesa de compra se asocia el pago; un cierre de venta sin pago vinculado también lo ofrece.
   const detailIsSaleStatus = ['promesa_de_compra', 'pago_reportado', 'venta_exitosa', 'convertido']
     .includes(detailSaleSlug)
   const detailNeedsAssociatePayment = Boolean(
     canonicalArea(user?.area ?? '') === 'educacion' &&
-      user?.canManageLeads &&
+      canWorkCycle &&
       detailCycleId &&
       detailIsSaleStatus &&
       !detailPaymentLinkLabel,
@@ -1690,7 +1694,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   useEffect(() => {
     if (
       canonicalArea(user?.area ?? '') !== 'educacion' ||
-      !user?.canManageLeads ||
+      !canWorkCycle ||
       !detailCycleId
     ) {
       setDetailPaymentLinkLabel(null)
@@ -1723,12 +1727,12 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     return () => {
       cancelled = true
     }
-  }, [user?.area, user?.canManageLeads, detailCycleId])
+  }, [user?.area, canWorkCycle, detailCycleId])
 
   // Panel de solo lectura: el ciclo según MALI ONE. Si ONE no responde, el chat sigue sin el bloque.
   useEffect(() => {
     setDetailOneCycle(null)
-    if (canonicalArea(user?.area ?? '') !== 'educacion' || !user?.canManageLeads || !detailCycleId) return
+    if (canonicalArea(user?.area ?? '') !== 'educacion' || !canWorkCycle || !detailCycleId) return
     let cancelled = false
     const refreshOne = () => void apiClient
       .get<{ cycle: OneCycleSummary | null }>(`/api/leads/one/cycle?waCycleId=${detailCycleId}`)
@@ -1741,7 +1745,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
       window.removeEventListener('focus', refreshOne)
       cancelled = true
     }
-  }, [user?.area, user?.canManageLeads, detailCycleId, detail?.conversation.assigned_user_id])
+  }, [user?.area, canWorkCycle, detailCycleId, detail?.conversation.assigned_user_id])
 
   const selectedId = idParam ? Number(idParam) : null
   const mobileExampleOpen = selectedId == null && showMobileExample
@@ -4771,7 +4775,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                           canInteract={detail.can_reply}
                           onAttachProof={
                             // Si ONE aún no responde, vale la etapa sincronizada en el chat.
-                            detailCycleId && user?.canManageLeads
+                            detailCycleId && canWorkCycle
                             && PROOF_STAGES.has(detailOneCycle?.stage_slug ?? detailSaleSlug)
                               ? attachProofFromImage
                               : undefined

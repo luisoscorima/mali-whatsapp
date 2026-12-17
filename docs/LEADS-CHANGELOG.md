@@ -2,6 +2,15 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-18 — El asesor asignado reporta el pago de su ciclo
+
+- «Reportar pago» (estado, imagen del chat y visor), el pago vinculado y el panel de ONE ya no exigen el permiso de leads: basta ser el asesor asignado al ciclo (`education_lead_cycles.assigned_user_id`). Quien gestiona leads sigue pudiendo en cualquier ciclo de su área.
+- Rutas: `GET one/cycle`, `GET payments/link`, `POST payments/complete|options|associate` usan `assertCanWorkCycle`. La ficha del chat trae `lead_cycle_assigned_user_id`.
+
+## 2026-12-18 — Línea de WhatsApp en la llegada a ONE
+
+- `education.lead.arrival` trae `wa_phone_number_id`: el id de Meta de la línea por la que escribió el contacto. ONE lo traduce a la sede de interés (cada línea de Norte, Centro y Sur es una sede).
+
 ## 2026-12-17 — Comprobante subido al reportar pago
 
 - `POST /api/leads/payments/associate` acepta `proofImage` (base64) cuando el asesor sube la imagen desde «Reportar pago» del estado. Con `proofMessageId` se sigue usando la imagen del chat. ONE valida tipo (jpeg/png/webp) y 8 MB.
