@@ -2,6 +2,11 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-18 — Aviso de ficha repetida al reportar el pago
+
+- «Reportar pago» avisa si el cliente ya tiene otra ficha en MALI ONE con un ciclo abierto del mismo programa, y no deja reportar hasta que coordinación lo resuelva en ONE (Coordinador → Fichas repetidas). Corregir un pago observado por Caja sigue permitido.
+- Usa `duplicate_notice` de `payments/options` de ONE. Sin esa versión de ONE el formulario funciona como antes.
+
 ## 2026-12-18 — Buscador de captaciones y ciclos
 
 - Busca también por DNI, correo, curso y sede del contacto, con varias palabras en cualquier orden, sin distinguir tildes y con teléfonos escritos con espacios o +51.

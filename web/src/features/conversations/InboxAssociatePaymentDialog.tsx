@@ -19,6 +19,8 @@ type PaymentOptions = PurchaseOptions & {
     item: SoldItem | null; items?: SoldItem[] }>
   members: { id: string; name: string }[]
   contactId: string
+  /** El cliente tiene otra ficha en ONE con un ciclo abierto: coordinación lo resuelve antes de otro reporte. */
+  duplicate_notice?: string | null
 }
 
 type PaymentCycle = {
@@ -398,7 +400,8 @@ export function InboxAssociatePaymentDialog({
   const selectedHit = hits.find((h) => h.transactionCode === selectedCode)
   const selectedKind = selectedHit ? settlementKindOf(selectedHit) : null
   const selectedBlocked = !withoutMethod && selectedKind === 'negative'
-  const canSubmit = Boolean(purchase && !creating && (!proofUrl || proofMessageId)) &&
+  const duplicateNotice = correction ? null : options?.duplicate_notice
+  const canSubmit = !duplicateNotice && Boolean(purchase && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
     (Boolean(selectedCode) || code.trim().length >= 4)
 
@@ -407,6 +410,7 @@ export function InboxAssociatePaymentDialog({
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
   const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
   const family = <div className="space-y-2 text-sm">
+    {duplicateNotice && <p role="alert" className="rounded-lg border border-red-500 p-2">{duplicateNotice}</p>}
     <label>Participante
       <select className={field} disabled={busy || Boolean(cycle?.closed_at || cycle?.payment_review_pending)}
         value={creating ? 'new' : data?.participantId} onChange={event => {
