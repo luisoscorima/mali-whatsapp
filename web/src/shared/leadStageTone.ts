@@ -20,6 +20,9 @@ export function leadStageDot(slug?: string | null): string {
   return DOT[slug ?? ''] ?? 'bg-zinc-300'
 }
 
-/** Pago reportado se marca con «Reportar pago»; Venta exitosa solo la confirma Caja. */
-const NOT_MANUAL = new Set(['pago_reportado', 'venta_exitosa', 'convertido'])
-export const isManualLeadStage = (slug?: string | null) => !NOT_MANUAL.has(slug ?? '')
+/**
+ * Lo único que el asesor marca a mano (MALI ONE `EDUCACION_MANUAL_STAGES`). Por contactar, Contactado, Sin respuesta e
+ * Inactividad son automáticas; Pago reportado sale de «Reportar pago» y Venta exitosa la confirma Caja.
+ */
+const MANUAL = new Set(['evaluando', 'interesado', 'promesa_de_compra', 'no_interesado'])
+export const isManualLeadStage = (slug?: string | null) => MANUAL.has(slug ?? '')

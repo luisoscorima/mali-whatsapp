@@ -28,7 +28,9 @@ type PaymentCycle = {
   closed_at?: string
   payment_review_pending?: boolean
   ficha_url: string | null
-  payment_data: { participantId: string; participant: string | null; missing: string[] }
+  payment_data: { participantId: string; participant: string | null; missing: string[]
+    /** Datos actuales en ONE para prellenar; celular y correo pueden ser del contacto. */
+    values?: Record<string, string | null> }
 }
 /** Mismas listas que MALI ONE (`packages/shared/src/educacion-leads.ts`). */
 const DOCUMENT_TYPES = { dni: 'DNI', ce: 'Carné de extranjería', pasaporte: 'Pasaporte' }
@@ -212,21 +214,23 @@ export function InboxAssociatePaymentDialog({
   }
   const [purchase, setPurchase] = useState<Purchase>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
-  async function changeParticipant(input: { person?: object; [key: string]: unknown }): Promise<void> {
+  /** Devuelve el id del participante elegido o creado; existing = se usó una ficha que ya tenía ese documento. */
+  async function changeParticipant(input: { person?: object; [key: string]: unknown }): Promise<{ id: string; existing: boolean } | null> {
     setBusy(true)
     try {
-      const result = await apiClient.post('/api/leads/payments/options', { waCycleId: cycleId, ...input })
+      const result = await apiClient.post<{ participant_id: string }>('/api/leads/payments/options', { waCycleId: cycleId, ...input })
       if (!result.ok && result.code === 'document_exists') {
         const ok = await confirm({
           title: 'Ese documento ya tiene ficha', description: result.error,
           confirmLabel: 'Usar esa ficha', cancelLabel: 'Corregir documento',
         })
-        if (ok) await changeParticipant({ person: { ...input.person, use_existing: true } })
-        return
+        const chosen = ok ? await changeParticipant({ person: { ...input.person, use_existing: true } }) : null
+        return chosen && { ...chosen, existing: true }
       }
-      if (!result.ok) { notify.error(result.error); return }
+      if (!result.ok) { notify.error(result.error); return null }
       setCreating(false)
       setRefresh(value => value + 1)
+      return { id: result.data.participant_id, existing: false }
     } finally { setBusy(false) }
   }
 
@@ -315,12 +319,22 @@ export function InboxAssociatePaymentDialog({
 
   async function complete(form: HTMLFormElement) {
     if (!data || busy) return
-    const fields = Object.fromEntries(new FormData(form))
+    const { phone, email, ...person } = Object.fromEntries(new FormData(form)) as Record<string, string>
+    let participantId = data.participantId
+    if (creating) {
+      const created = await changeParticipant({ person: {
+        name: person.name, last_name: person.lastName, document_type: person.documentType,
+        document_id: person.documentId, gender: person.gender,
+      } })
+      // Una ficha que ya existía puede tener otros datos pendientes: el formulario se recarga con ella.
+      if (!created || created.existing || !(phone || email)) return
+      participantId = created.id
+    }
     setBusy(true)
     setProblem('')
     try {
       const result = await apiClient.post('/api/leads/payments/complete', {
-        ...fields, waCycleId: cycleId, participantId: data.participantId,
+        ...(creating ? {} : person), phone, email, waCycleId: cycleId, participantId,
       })
       if (!result.ok) { setProblem(result.error); return }
       setRefresh(value => value + 1)
@@ -397,32 +411,39 @@ export function InboxAssociatePaymentDialog({
       <select className={field} disabled={busy || Boolean(cycle?.closed_at || cycle?.payment_review_pending)}
         value={creating ? 'new' : data?.participantId} onChange={event => {
           const id = event.target.value
+          // Un participante nuevo se llena en el mismo formulario de datos, vacío.
           setCreating(id === 'new')
-          if (id !== 'new') void changeParticipant(id === options?.contactId ? { same_as_contact: true } : { person_id: id })
+          if (id === 'new') setEditing(true)
+          else void changeParticipant(id === options?.contactId ? { same_as_contact: true } : { person_id: id })
         }}>
         {options?.members.map(m => <option key={m.id} value={m.id}>{m.name} {m.id === options.contactId && '(mismo contacto)'}</option>)}
-        <option value="new">Crear participante</option>
+        <option value="new">+ Nuevo participante (hijo, familiar u otra persona)</option>
       </select>
     </label>
-    {creating && <form className="space-y-2" onSubmit={event => {
-      event.preventDefault()
-      void changeParticipant({ person: Object.fromEntries(new FormData(event.currentTarget)) })
-    }}>
-      <input className={field} name="name" placeholder="Nombres" required />
-      <input className={field} name="last_name" placeholder="Apellidos" required />
-      <select className={field} name="document_type" aria-label="Tipo de documento" defaultValue="" required>
-        <option value="" disabled>Tipo de documento…</option>
-        {choicesOf(DOCUMENT_TYPES)}
-      </select>
-      <input className={field} name="document_id" placeholder="Documento" pattern="[a-zA-Z0-9]{8,12}" required />
-      <select className={field} name="gender" aria-label="Género" defaultValue="" required>
-        <option value="" disabled>Género…</option>
-        {choicesOf(GENDERS)}
-      </select>
-      <button type="submit" disabled={busy} className="underline">Guardar participante</button>
-    </form>}
     {confirmDialog}
   </div>
+  const values = data?.values ?? {}
+  // Los campos que faltan se marcan en rojo (:invalid); los que ONE ya tiene se ven sin editar.
+  const dataFields = data && paymentFields.map(([name, key, label]) => {
+    const contactField = key === 'phone' || key === 'email'
+    const open = data.missing.includes(name) || (creating && !contactField)
+    const props = {
+      name: open ? key : undefined, required: open, defaultValue: open ? '' : values[key] ?? '',
+      className: `${field} invalid:border-red-500 read-only:opacity-60 disabled:opacity-60`,
+    }
+    return <label key={key} className="block text-sm">
+      {label}{contactField ? ' del contacto' : ''}
+      {selectFields[key]
+        ? <select {...props} disabled={busy || !open}>
+          <option value="" disabled>Elige…</option>
+          {choicesOf(selectFields[key])}
+        </select>
+        : <input {...props} readOnly={!open} disabled={busy}
+          type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
+          pattern={key === 'documentId' && open ? '[a-zA-Z0-9]{8,12}' : undefined}
+          maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} />}
+    </label>
+  })
 
   if (loading || editing || problem) return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -435,23 +456,14 @@ export function InboxAssociatePaymentDialog({
           {problem && <p role="alert" className="text-sm">{problem}</p>}
           {!loading && editing && data && <>
             {family}
-            <p>Faltan {data.missing.join(', ')}</p>
-            <form id="complete-one-payment" className="space-y-3" onSubmit={event => {
-                  event.preventDefault()
-                  void complete(event.currentTarget)
-                }}>
-                  {paymentFields.filter(([name]) => data.missing.includes(name)).map(([, key, label]) =>
-                    <label key={key} className="block text-sm">
-                      {label} del {key === 'phone' || key === 'email' ? 'contacto' : 'participante'}
-                      {selectFields[key] ? <select className={field} name={key} defaultValue="" required disabled={busy}>
-                        <option value="" disabled>Elige…</option>
-                        {choicesOf(selectFields[key])}
-                      </select> : <input className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" name={key} required
-                        type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
-                        pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined}
-                        maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} disabled={busy} />}
-                    </label>)}
-                </form>
+            <p className="text-xs text-muted">Completa lo marcado en rojo: Caja lo necesita para emitir el comprobante.</p>
+            <form id="complete-one-payment" key={creating ? 'new' : data.participantId}
+              className="grid gap-3 sm:grid-cols-2" onSubmit={event => {
+                event.preventDefault()
+                void complete(event.currentTarget)
+              }}>
+              {dataFields}
+            </form>
           </>}
         </DialogBody>
         <DialogFooter>

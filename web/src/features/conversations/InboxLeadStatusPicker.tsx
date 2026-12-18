@@ -135,7 +135,8 @@ export function InboxLeadStatusPicker({
                 type="button"
                 role="option"
                 aria-selected={currentStatusId === status.id}
-                disabled={busy}
+                // La etapa actual automática (Por contactar, Contactado…) se ve, pero no se elige.
+                disabled={busy || !isManualLeadStage(status.slug)}
                 className={`inbox-oneclick-picker__option${currentStatusId === status.id ? ' is-active' : ''}`}
                 onClick={() => void onSelect(status.id)}
               >

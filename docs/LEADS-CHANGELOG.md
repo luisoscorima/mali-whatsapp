@@ -2,6 +2,17 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-18 — Solo 4 estados a mano
+
+- El selector de estado (chat, ficha del contacto y hoja del contacto) ofrece solo Evaluando, Interesado, Promesa de compra y No interesado, además de «Iniciar ciclo» y «Reportar pago». La etapa actual automática (Por contactar, Contactado…) se ve, pero no se elige.
+- Por contactar, Contactado, Sin respuesta e Inactividad las pone MALI ONE; ONE ignora esas etapas si llegan de mali-whatsapp. Publicar junto con MALI ONE.
+
+## 2026-12-18 — Un solo formulario de datos para reportar el pago
+
+- «Datos para reportar el pago» es un único formulario: con un participante que ya existe se prellena con lo que tiene ONE (sin editar) y los campos que faltan quedan vacíos con borde rojo; con «+ Nuevo participante» se muestra vacío y un solo botón lo crea y guarda celular y correo del contacto si faltaban.
+- Ya no se lista «Faltan …» ni hay un segundo formulario para crear participante.
+- Usa `payment_data.values` del resumen del ciclo de ONE: publicar junto con MALI ONE (sin esa versión el formulario sale sin prellenar, pero funciona).
+
 ## 2026-12-18 — «Qué compra» igual que en MALI ONE
 
 - «Reportar pago» muestra el formulario según la línea del ciclo; si el ciclo es general, el asesor la elige.
