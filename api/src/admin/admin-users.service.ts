@@ -254,6 +254,7 @@ export class AdminUsersService {
               role_slug: true,
               lines: { select: { line: { select: { label: true } } } },
               line_exclusions: { select: { line: { select: { label: true } } } },
+              category_exits: { select: { category: true } },
             },
           },
         },
@@ -276,6 +277,8 @@ export class AdminUsersService {
         categories: user.categories,
         include_lines: membership?.lines.map(({ line }) => line.label) ?? [],
         exclude_lines: membership?.line_exclusions.map(({ line }) => line.label) ?? [],
+        // Equipos que dejó: termina lo que tiene en curso, no recibe nada nuevo de ahí.
+        exit_categories: membership?.category_exits.map(({ category }) => category) ?? [],
         editable: Boolean(membership) && !user.is_master,
       }];
     });

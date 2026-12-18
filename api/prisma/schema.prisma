@@ -1141,8 +1141,20 @@ model user_area_memberships {
   line_exclusions  user_line_exclusions[]
   segments         user_segment_grants[]
   segment_exclusions user_segment_exclusions[]
+  category_exits   user_category_exits[]
 
   @@unique([user_id, business_area_id])
+}
+
+/// Categoría que el asesor de Educación dejó: no recibe leads nuevos, pero termina los que tiene abiertos.
+model user_category_exits {
+  membership_id Int
+  /// general | slug del programa
+  category      String                @db.VarChar(40)
+  created_at    DateTime              @default(now()) @db.Timestamptz(6)
+  membership    user_area_memberships @relation(fields: [membership_id], references: [id], onDelete: Cascade)
+
+  @@id([membership_id, category])
 }
 
 model user_program_grants {

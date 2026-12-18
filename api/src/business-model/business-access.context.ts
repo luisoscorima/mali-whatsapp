@@ -18,6 +18,9 @@ export type BusinessAccessScope = {
   lineMode: 'all' | 'restricted';
   programIds: number[];
   lineIds: number[];
+  /** Asesor de Educación que cambió de equipo: líneas de lo que dejó. Solo abre ahí sus ciclos abiertos. */
+  exitLineIds?: number[];
+  exitCategorySlugs?: string[];
   /** null: ve todas las categorías. En Educación restringida, las que tiene marcadas. */
   categorySlugs: string[] | null;
   /**
@@ -49,6 +52,11 @@ export function restrictedAccess(): BusinessAccessScope | undefined {
 export function lineAccess(): BusinessAccessScope | undefined {
   const scope = businessAccessContext.getStore();
   return scope?.lineMode === 'restricted' ? scope : undefined;
+}
+
+/** Líneas donde puede tener chats propios, con las del equipo que dejó. */
+export function chatLineIds(access: BusinessAccessScope): number[] {
+  return [...access.lineIds, ...(access.exitLineIds ?? [])];
 }
 
 export function runWithBusinessAccess<T>(user: AuthUser, fn: () => T): T {

@@ -2,6 +2,14 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-18 — Aviso al no poder cambiar el participante del pago
+
+- En «Asociar pago», si el ciclo tiene un pago en revisión de Caja o está cerrado, debajo de la lista de participante (bloqueada) se explica por qué y que otro alumno o curso se abre en MALI ONE con «Otro curso o alumno», con enlace a ONE (`VITE_MALI_ONE_CRM_URL`).
+
+## 2026-12-18 — Chats del equipo que dejó
+
+- El asesor que cambió de equipo sigue viendo y abriendo, en las líneas de la categoría que dejó, los chats de sus ciclos abiertos (también en tiempo real). La bandeja sin filtro de categoría los muestra; un ciclo cerrado ya no los abre.
+
 ## 2026-12-18 — Filtros incluir/excluir por asesor y estado
 
 - «Filtros» de la bandeja permite incluir o excluir asesores (con «Sin asignar») y estados del lead (con «Sin estado»), igual que segmentos. El de asesor solo lo ve quien puede asignar.

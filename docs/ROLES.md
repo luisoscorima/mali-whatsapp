@@ -48,6 +48,11 @@ El rol y el equipo (categoría CA o EP) de Educación también se cambian desde 
 
 `asesor_comercial` en Educación ve solo los chats y contactos asignados a él o con un ciclo suyo (`ownUserId` en `business-scope.ts`).
 
+Cambio de equipo: si a un asesor se le quita una categoría (por ejemplo CA), queda «en salida» de ella (`user_category_exits`). Sigue
+abriendo, solo en las líneas de esa categoría, los chats de sus ciclos **abiertos**; un ciclo cerrado ya no da acceso y las líneas
+excluidas siguen bloqueadas. Si recupera la categoría, o deja de ser asesor, el registro se borra. MALI ONE recibe esas categorías
+(`exit_categories`) y decide qué pasa a «Para reasignar».
+
 ## Fuera de alcance v1
 
 - Inbox / producto multiárea combinado

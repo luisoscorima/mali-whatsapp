@@ -2,6 +2,12 @@
 
 Vigente: [ROLES.md](./ROLES.md).
 
+## 2026-12-18 — Cambio de equipo del asesor
+
+- Quitar CA o EP a un asesor lo deja «en salida» de esa categoría (tabla `user_category_exits`, migración `20261218210000_user_category_exits`, que registra a kbaumann en salida de CA): termina sus ciclos abiertos ahí y no recibe nada nuevo.
+- El editor de usuarios avisa al quitar CA o EP a un asesor.
+- `education/users` (directorio para ONE) envía `exit_categories`.
+
 ## 2026-12-18 — Cajero, equipos y sincronización con MALI ONE
 
 - Rol `cajero` sin permisos: la API responde 403 y la web muestra un aviso con «Cerrar sesión». Sembrados `maltuna`, `cajero1`, `cajero2` y `cajero3` (@mali.pe).

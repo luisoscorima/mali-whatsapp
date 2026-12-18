@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { businessReadScope } from './areas';
 import {
+  chatLineIds,
   currentBusinessAccess,
   lineAccess,
   restrictedAccess,
@@ -76,14 +77,15 @@ export function segmentAccessPredicate(contactIdSql: Prisma.Sql): Prisma.Sql {
 function ownConversationSql(alias: string): Prisma.Sql {
   const own = currentBusinessAccess()?.ownUserId;
   if (!own) return Prisma.sql`TRUE`;
-  return Prisma.sql`(
-    ${col(alias, 'assigned_user_id')} = ${own}
-    OR EXISTS (
-      SELECT 1 FROM education_lead_conversation_links own_l
-      JOIN education_lead_cycles own_y ON own_y.id = own_l.cycle_id
-      WHERE own_l.conversation_id = ${col(alias, 'id')} AND own_l.unlinked_at IS NULL
-        AND own_y.closed_at IS NULL AND own_y.assigned_user_id = ${own}
-    )
+  return Prisma.sql`(${col(alias, 'assigned_user_id')} = ${own} OR ${ownOpenCycleSql(alias, own)})`;
+}
+
+function ownOpenCycleSql(alias: string, own: number): Prisma.Sql {
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM education_lead_conversation_links own_l
+    JOIN education_lead_cycles own_y ON own_y.id = own_l.cycle_id
+    WHERE own_l.conversation_id = ${col(alias, 'id')} AND own_l.unlinked_at IS NULL
+      AND own_y.closed_at IS NULL AND own_y.assigned_user_id = ${own}
   )`;
 }
 
@@ -101,13 +103,26 @@ function ownContactSql(contactIdSql: Prisma.Sql): Prisma.Sql {
   )`;
 }
 
+const ownOpenCycleWhere = (own: number): Prisma.conversationsWhereInput => ({
+  education_lead_links: { some: { unlinked_at: null, cycle: { closed_at: null, assigned_user_id: own } } },
+});
+
 function ownConversationWhere(own: number): Prisma.conversationsWhereInput {
-  return {
-    OR: [
-      { assigned_user_id: own },
-      { education_lead_links: { some: { unlinked_at: null, cycle: { closed_at: null, assigned_user_id: own } } } },
-    ],
-  };
+  return { OR: [{ assigned_user_id: own }, ownOpenCycleWhere(own)] };
+}
+
+/** Equipo que dejó: termina sus ciclos abiertos en esas líneas. El chat de un ciclo cerrado ya no cuenta. */
+function exitAccess(): { own: number; lineIds: number[] } | undefined {
+  const access = currentBusinessAccess();
+  return access?.ownUserId && access.exitLineIds?.length
+    ? { own: access.ownUserId, lineIds: access.exitLineIds }
+    : undefined;
+}
+
+function exitConversationSql(alias: string): Prisma.Sql {
+  const exit = exitAccess();
+  if (!exit) return Prisma.sql`FALSE`;
+  return Prisma.sql`(${col(alias, 'whatsapp_line_id')} IN (${values(exit.lineIds)}) AND ${ownOpenCycleSql(alias, exit.own)})`;
 }
 
 function ownContactWhere(own: number): Prisma.contactsWhereInput {
@@ -140,7 +155,7 @@ export function segmentAccessContactWhere(onlyOwn = true): Prisma.contactsWhereI
 export function conversationAccessPredicate(alias: string): Prisma.Sql {
   const access = lineAccess();
   const lineSql = access
-    ? Prisma.sql`${col(alias, 'whatsapp_line_id')} IN (${values(access.lineIds)})`
+    ? Prisma.sql`(${col(alias, 'whatsapp_line_id')} IN (${values(access.lineIds)}) OR ${exitConversationSql(alias)})`
     : Prisma.sql`TRUE`;
   const segmentSql = segmentAccessPredicate(col(alias, 'contact_id'));
   return Prisma.sql`(${lineSql} AND ${segmentSql} AND ${ownConversationSql(alias)})`;
@@ -183,7 +198,7 @@ export function contactAccessPredicate(alias: string): Prisma.Sql {
   return Prisma.sql`(
     (
       EXISTS (SELECT 1 FROM contact_programs access_cp WHERE access_cp.contact_id=${col(alias,'id')} AND access_cp.program_id IN (${values(access.programIds)}))
-      OR EXISTS (SELECT 1 FROM conversations access_c WHERE access_c.contact_id=${col(alias,'id')} AND access_c.whatsapp_line_id IN (${values(access.lineIds)}))
+      OR EXISTS (SELECT 1 FROM conversations access_c WHERE access_c.contact_id=${col(alias,'id')} AND access_c.whatsapp_line_id IN (${values(chatLineIds(access))}))
       ${general}
     )
     AND ${segmentSql}
@@ -197,7 +212,7 @@ export function contactAccessWhere(): Prisma.contactsWhereInput {
         business_area_id: access.businessAreaId,
         OR: [
           { contact_programs: { some: { program_id: { in: access.programIds } } } },
-          { conversations: { some: { whatsapp_line_id: { in: access.lineIds } } } },
+          { conversations: { some: { whatsapp_line_id: { in: chatLineIds(access) } } } },
           ...(access.categorySlugs?.includes('general') ? [generalContactWhere] : []),
         ],
       }
@@ -277,9 +292,11 @@ export function lineCategoryPredicate(alias: string, slugs: string[]): Prisma.Sq
 export function inboxConversationPredicate(alias: string, area: string, categories: string[] | null): Prisma.Sql {
   if (!categories) return conversationAreaPredicate(alias, area);
   const scope = businessReadScope(area);
+  // Sin filtro llegan todas sus categorías: entonces también salen los chats del equipo que dejó.
+  const all = currentBusinessAccess()?.categorySlugs?.every((slug) => categories.includes(slug));
   return Prisma.sql`(
     ${col(alias, 'area')} IN (${Prisma.join(scope.areas)})
-    AND ${conversationCategoryPredicate(alias, categories)}
+    AND (${conversationCategoryPredicate(alias, categories)} OR ${all ? exitConversationSql(alias) : Prisma.sql`FALSE`})
     AND ${conversationAccessPredicate(alias)}
   )`;
 }
@@ -327,7 +344,9 @@ export function conversationAccessWhere(): Prisma.conversationsWhereInput {
   const access = lineAccess();
   const own = currentBusinessAccess()?.ownUserId;
   const segmentWhere = segmentAccessContactWhere(false);
-  const where: Prisma.conversationsWhereInput = access
+  const exit = exitAccess();
+  // Sin claves OR: quien llama mezcla este filtro con el suyo.
+  const where: Prisma.conversationsWhereInput = access && !exit
     ? { whatsapp_line_id: { in: access.lineIds } }
     : {};
   if (segmentWhere) {
@@ -338,6 +357,10 @@ export function conversationAccessWhere(): Prisma.conversationsWhereInput {
     }
   }
   if (own) where.AND = [...((where.AND as Prisma.conversationsWhereInput[]) ?? []), ownConversationWhere(own)];
+  if (access && exit) where.AND = [...((where.AND as Prisma.conversationsWhereInput[]) ?? []), { OR: [
+    { whatsapp_line_id: { in: access.lineIds } },
+    { whatsapp_line_id: { in: exit.lineIds }, ...ownOpenCycleWhere(exit.own) },
+  ] }];
   return where;
 }
 

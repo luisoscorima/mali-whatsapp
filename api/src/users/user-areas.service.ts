@@ -54,6 +54,7 @@ export type AccessMembership = {
   line_exclusions: { line_id: number }[];
   segments: MembershipSegment[];
   segment_exclusions: MembershipSegment[];
+  category_exits?: { category: string }[];
 };
 
 export type AccessBundle = {
@@ -389,6 +390,9 @@ export class UserAreasService {
       where: { user_id: userId, business_area: { slug: { notIn: slugs } } },
     });
     const roleSlug = user.role_slug || 'asesor_comercial';
+    if (educationArea) {
+      await this.syncCategoryExits(tx, userId, educationArea.id, roleSlug, selected, activePrograms.map((p) => p.slug));
+    }
     const educationOpen = selected.includes('general') && programs.length === activePrograms.length;
     for (const area of areas) {
       const education = area.slug === 'educacion';
@@ -479,6 +483,38 @@ export class UserAreasService {
     }
   }
 
+  /** Lo que un asesor deja queda «en salida»; lo que recupera, o todo si deja de ser asesor, se borra. */
+  private async syncCategoryExits(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    businessAreaId: number,
+    roleSlug: string,
+    selected: string[],
+    activePrograms: string[],
+  ): Promise<void> {
+    const before = await tx.user_area_memberships.findFirst({
+      where: { user_id: userId, business_area_id: businessAreaId, active: true },
+      select: {
+        id: true, role_slug: true, access_mode: true, include_general: true,
+        programs: { select: { program: { select: { slug: true, active: true } } } },
+      },
+    });
+    if (!before) return;
+    const advisor = roleSlug === 'asesor_comercial';
+    await tx.user_category_exits.deleteMany({
+      where: { membership_id: before.id, ...(advisor ? { category: { in: selected } } : {}) },
+    });
+    if (!advisor || before.role_slug !== 'asesor_comercial') return;
+    const had = explicitEducationCategories(before) ?? ['general', ...activePrograms];
+    const left = had.filter((slug) => !selected.includes(slug));
+    if (left.length) {
+      await tx.user_category_exits.createMany({
+        data: left.map((category) => ({ membership_id: before.id, category })),
+        skipDuplicates: true,
+      });
+    }
+  }
+
   private async assertOverlaysForArea(
     tx: Prisma.TransactionClient,
     businessAreaId: number,
@@ -555,6 +591,7 @@ export class UserAreasService {
           line_exclusions: true,
           segments: { select: { segment } },
           segment_exclusions: { select: { segment } },
+          category_exits: { select: { category: true } },
         },
       }),
     ]);
@@ -783,6 +820,23 @@ export class UserAreasService {
       }
     }
 
+    const exitCategorySlugs = (membership.category_exits ?? [])
+      .map((row) => row.category)
+      .filter((slug) => categorySlugs && !categorySlugs.includes(slug));
+    const exitLines = exitCategorySlugs.length
+      ? await this.prisma.whatsapp_lines.findMany({
+          where: {
+            business_area_id: membership.business_area_id,
+            OR: [
+              { program: { slug: { in: exitCategorySlugs } } },
+              ...(exitCategorySlugs.includes('general') ? [{ program_id: null }] : []),
+            ],
+            ...excludeFilter,
+          },
+          select: { id: true },
+        })
+      : [];
+
     // Contactos: categorías marcadas + las de las líneas incluidas.
     const programIds = [
       ...new Set([
@@ -810,6 +864,9 @@ export class UserAreasService {
         categorySlugs,
         segmentInclude: segmentInclude.length ? segmentInclude : null,
         segmentExclude,
+        ...(exitCategorySlugs.length
+          ? { exitCategorySlugs, exitLineIds: exitLines.map((l) => l.id) }
+          : {}),
       },
     };
   }

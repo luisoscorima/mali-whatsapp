@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { cycleConversationSql } from '../leads/education-lead-lifecycle.util';
+import { cycleConversationSql, cycleLastConversationSql } from '../leads/education-lead-lifecycle.util';
 
 export const EDUCATION_QUEUE_PAGE_SIZE = 2500;
 
@@ -7,6 +7,8 @@ export interface EducationQueueCycleRow {
   id: number;
   contact_id: number;
   conversation_id: number | null;
+  /** Línea de ese chat: ONE solo ofrece asesores que pueden abrirla. */
+  wa_phone_number_id: string | null;
   category: string;
   advisor_email: string | null;
   advisor_name: string | null;
@@ -60,13 +62,8 @@ export function educationUnreadCyclesQuery() {
 export function educationQueueSnapshotQuery(after: number, limit: number) {
   return Prisma.sql`
     SELECT c.id, c.contact_id,
-      COALESCE(
-        (SELECT link.conversation_id FROM education_lead_conversation_links link
-         WHERE link.cycle_id = c.id AND link.unlinked_at IS NULL
-         ORDER BY link.linked_at DESC, link.id DESC LIMIT 1),
-        (SELECT v.id FROM conversations v WHERE ${cycleConversationSql('c', 'v')}
-         ORDER BY v.last_message_at DESC, v.id DESC LIMIT 1)
-      ) AS conversation_id,
+      conv.id AS conversation_id,
+      wl.phone_number_id AS wa_phone_number_id,
       COALESCE(p.slug, CASE c.area WHEN 'educacion_ca' THEN 'ca' WHEN 'educacion_ep' THEN 'ep' ELSE 'general' END) AS category,
       u.email AS advisor_email,
       NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS advisor_name,
@@ -101,6 +98,9 @@ export function educationQueueSnapshotQuery(after: number, limit: number) {
     LEFT JOIN users u ON u.id = c.assigned_user_id
     LEFT JOIN business_programs p ON p.id = c.program_id
     LEFT JOIN lead_status_definitions s ON s.id = c.lead_status_id
+    LEFT JOIN LATERAL (SELECT ${cycleLastConversationSql()} AS id) conv ON TRUE
+    LEFT JOIN conversations cv ON cv.id = conv.id
+    LEFT JOIN whatsapp_lines wl ON wl.id = cv.whatsapp_line_id
     LEFT JOIN LATERAL (
       SELECT e.source_label, e.channel, o.payload
       FROM education_lead_entries e

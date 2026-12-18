@@ -409,6 +409,8 @@ export function InboxAssociatePaymentDialog({
   const observed = options?.observed.find(r => r.id === correction)
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
   const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
+  const crmUrl = import.meta.env.VITE_MALI_ONE_CRM_URL?.trim()
+  const oneUrl = crmUrl && /^https?:\/\//i.test(crmUrl) ? crmUrl : null
   const family = <div className="space-y-2 text-sm">
     {duplicateNotice && <p role="alert" className="rounded-lg border border-red-500 p-2">{duplicateNotice}</p>}
     <label>Participante
@@ -424,6 +426,11 @@ export function InboxAssociatePaymentDialog({
         <option value="new">+ Nuevo participante (hijo, familiar u otra persona)</option>
       </select>
     </label>
+    {(cycle?.closed_at || cycle?.payment_review_pending) && <p role="status" className="text-xs text-muted">
+      {cycle.closed_at ? 'Este ciclo está cerrado' : 'Este ciclo tiene un pago en revisión de Caja'}: no se cambia su participante.
+      Para otro alumno o curso, usa «Otro curso o alumno» en la ficha de MALI ONE.{' '}
+      {oneUrl && <a href={oneUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-accent underline">Abrir MALI ONE</a>}
+    </p>}
     {confirmDialog}
   </div>
   const values = data?.values ?? {}

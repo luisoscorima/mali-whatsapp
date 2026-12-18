@@ -268,7 +268,8 @@ Revisión: `PATCH .../entries/:id/review` (`open_new` / `keep_existing` / `dismi
 MALI ONE decide el titular por persona y programa. Un cambio de CA conserva EP, incluso para un asesor con ambos accesos.
 El ciclo nuevo nace sin titular y limpia la asignación anterior de sus chats. Solo el endpoint de sincronización
 `PATCH /api/crm/education/cycles/:id/assignee` acepta la decisión de ONE (opcional `review_version` de
-`POST /api/crm/education/cycles/owner-review`). Valida el programa y refleja el titular en todas
+`POST /api/crm/education/cycles/owner-review`). Exige que el asesor pueda abrir la línea del último chat del ciclo (o, sin
+chat, la categoría); acepta las líneas del equipo que dejó y a quien tiene la línea incluida a mano. Refleja el titular en todas
 las líneas del mismo programa. Un correo nulo explícito libera la asignación. Leer, responder y cubrir no transfieren el ciclo.
 
 ---

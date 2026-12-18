@@ -2,9 +2,15 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-18 — Asesor desde ONE según la línea del chat
+
+- `PATCH crm/education/cycles/:id/assignee` (y «Tomar lead») exige que el asesor pueda abrir la línea del último chat del ciclo, también con `relaxProgramCheck` (motivo `asesor_sin_acceso_a_la_linea`). Acepta las líneas del equipo que dejó (devolver un lead tras una cobertura) y a quien tiene la línea incluida a mano aunque sea coordinador (ezurita en La Molina). Sin chat, revisa la categoría como antes.
+- El mismo asesor responde `sin_cambio` antes de revisar permisos.
+- `management-catalogs` envía por asesor `lines` (phone_number_id que puede abrir, con las del equipo que dejó; `null` = todas), `included_lines` y `exit_categories`. `queue-snapshot` envía `wa_phone_number_id` del chat del ciclo. Publicar antes que ONE.
+
 ## 2026-12-18 — Aviso de ficha repetida al reportar el pago
 
-- «Reportar pago» avisa si el cliente ya tiene otra ficha en MALI ONE con un ciclo abierto del mismo programa, y no deja reportar hasta que coordinación lo resuelva en ONE (Coordinador → Fichas repetidas). Corregir un pago observado por Caja sigue permitido.
+- «Reportar pago» avisa si el cliente ya tiene otra ficha en MALI ONE con un ciclo abierto del mismo programa, y no deja reportar hasta que coordinación lo resuelva en ONE (Coordinador → Conflictos). Corregir un pago observado por Caja sigue permitido.
 - Usa `duplicate_notice` de `payments/options` de ONE. Sin esa versión de ONE el formulario funciona como antes.
 
 ## 2026-12-18 — Buscador de captaciones y ciclos

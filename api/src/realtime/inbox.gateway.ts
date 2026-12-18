@@ -16,7 +16,7 @@ import type { AuthUser, JwtPayload } from '../auth/auth.types';
 import { hasPermission } from '../auth/roles/has-permission';
 import { PERMISSION } from '../auth/roles/permission-codes';
 import { AppConfigService } from '../config/app-config.service';
-import { runWithBusinessAccess } from '../business-model/business-access.context';
+import { chatLineIds, runWithBusinessAccess } from '../business-model/business-access.context';
 import { visibleConversationWhere } from '../config/business-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { formatAdvisorLabel } from '../users/advisor-label.util';
@@ -56,7 +56,7 @@ export function inboxRoomsForUser(user: AuthUser): string[] {
   const access = user.isMaster ? undefined : user.businessAccess;
   const rooms =
     access?.lineMode === 'restricted'
-      ? access.lineIds.map((id) => `line:${id}`)
+      ? chatLineIds(access).map((id) => `line:${id}`)
       : [`area:${user.area}`];
   // Por sala no se puede saber si la fila pasa el ACL de segmentos: a esos
   // sockets se les avisa para que recarguen por la API, ya filtrada.

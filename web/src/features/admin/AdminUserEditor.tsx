@@ -251,6 +251,7 @@ export function AdminUserEditor({
   const [roleSlug, setRoleSlug] = useState('asesor_comercial')
   const [isMaster, setIsMaster] = useState(false)
   const [selectedCategories, setSelectedCategories] = useState<string[] | null>(null)
+  const [originalCategories, setOriginalCategories] = useState<string[]>([])
   const [categoryOptions, setCategoryOptions] = useState<AreaOption[] | 'error' | null>(null)
   const [includeLineIds, setIncludeLineIds] = useState<number[]>([])
   const [excludeLineIds, setExcludeLineIds] = useState<number[]>([])
@@ -298,6 +299,7 @@ export function AdminUserEditor({
             : 'asesor_comercial',
       )
       setSelectedCategories(areas.includes('educacion') ? user.categories : null)
+      setOriginalCategories(user.categories)
       setIncludeLineIds(user.include_line_ids ?? [])
       setExcludeLineIds(user.exclude_line_ids ?? [])
       setIncludeSegmentIds(user.include_segment_ids ?? [])
@@ -382,6 +384,11 @@ export function AdminUserEditor({
     educationSelected &&
     (!Array.isArray(categoryOptions) ||
       (availableCategories.length > 0 && !categories.length && !includeLineIds.length))
+
+  // Asesor que deja CA o EP: termina lo que tiene en curso y lo demás pasa a «Para reasignar» en MALI ONE.
+  const leftTeams = roleSlug === 'asesor_comercial'
+    ? ['ca', 'ep'].filter((slug) => originalCategories.includes(slug) && !categories.includes(slug))
+    : []
 
   function toggleCategory(slug: string) {
     setSelectedCategories(
@@ -551,6 +558,12 @@ export function AdminUserEditor({
                       Elige categorías y/o líneas sueltas. Puedes dar una sola línea sin marcar categoría.
                     </p>
                     <AccessCheckboxList options={availableCategories} selected={categories} onToggle={toggleCategory} />
+                    {leftTeams.length ? (
+                      <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+                        Deja {leftTeams.map((slug) => slug.toUpperCase()).join(' y ')}: termina sus leads en curso, no recibe
+                        nuevos de ahí y sus leads por contactar pasan a «Para reasignar» en MALI ONE.
+                      </p>
+                    ) : null}
                   </fieldset>
                 ) : null}
 

@@ -39,11 +39,12 @@ import {
   conversationAccessWhere,
   segmentAccessContactWhere,
 } from '../config/business-scope';
-import { currentBusinessAccess } from '../business-model/business-access.context';
+import { chatLineIds, currentBusinessAccess } from '../business-model/business-access.context';
 import { MaliOneOpportunityLinkService } from './mali-one-opportunity-link.service';
+import { UserAreasService } from '../users/user-areas.service';
 import { MaliOneChannelEventService } from './mali-one-channel-event.service';
 import { educationArrivalEvent } from './education-arrival-event.util';
-import { endLeadConversationLinks, projectLeadAssignee, withLeadCreateSavepoint } from './education-lead-lifecycle.util';
+import { cycleLastConversationSql, endLeadConversationLinks, projectLeadAssignee, withLeadCreateSavepoint } from './education-lead-lifecycle.util';
 import { cursoFromOriginPayload } from './lead-curso.util';
 import { formatAdvisorLabel } from '../users/advisor-label.util';
 import {
@@ -128,6 +129,7 @@ export class EducationLeadWorkflowService {
     private readonly prisma: PrismaService,
     private readonly oneOpportunityLink?: MaliOneOpportunityLinkService,
     private readonly oneEvents?: MaliOneChannelEventService,
+    private readonly userAreas?: UserAreasService,
   ) {}
 
   private areas(area?: string): string[] {
@@ -178,14 +180,14 @@ export class EducationLeadWorkflowService {
     }
     if (access?.mode === 'restricted') {
       const category = categorySlugOfCycle(cycle);
-      if (access.categorySlugs && !access.categorySlugs.includes(category)) {
+      if (access.categorySlugs && ![...access.categorySlugs, ...(access.exitCategorySlugs ?? [])].includes(category)) {
         throw new ForbiddenException('No autorizado para esta categoría');
       }
     }
     if (
       access?.lineMode === 'restricted' &&
       lineId !== undefined &&
-      (lineId === null || !access.lineIds.includes(lineId))
+      (lineId === null || !chatLineIds(access).includes(lineId))
     ) {
       throw new ForbiddenException('No autorizado para esta línea');
     }
@@ -809,6 +811,7 @@ export class EducationLeadWorkflowService {
           memberships: { where: { active: true }, include: {
             business_area: { select: { slug: true } },
             programs: { include: { program: { select: { slug: true, active: true } } } },
+            lines: { select: { line: { select: { phone_number_id: true } } } },
           } } },
         orderBy: { id: 'asc' },
       }),
@@ -818,7 +821,13 @@ export class EducationLeadWorkflowService {
         select: { id: true, area: true, label: true, slug: true, is_default: true },
       }),
     ]);
-    return { advisors: users.map((user) => ({
+    const lines = new Map((await this.prisma.whatsapp_lines.findMany({ select: { id: true, phone_number_id: true } }))
+      .map((line) => [line.id, line.phone_number_id]));
+    const scopes = await Promise.all(users.map((user) => user.is_master || !this.userAreas
+      || !user.memberships.some((m) => m.business_area.slug === 'educacion')
+      ? null
+      : this.userAreas.resolveBusinessAccess(user.id, 'educacion').then((a) => a.scope, () => null)));
+    return { advisors: users.map((user, index) => ({
       // ONE empareja por correo (historial de etapas, asesor de Anura).
       id: user.id, label: formatAdvisorLabel(user), email: user.email.toLowerCase(),
       // ONE reparte con esto («Asignar automáticamente», fase 5), con la misma regla que userWorksArea al aceptar el asesor.
@@ -827,6 +836,13 @@ export class EducationLeadWorkflowService {
       programs: [...new Set(user.memberships.filter((m) => m.business_area.slug === 'educacion')
         .flatMap((m) => m.programs.filter((grant) => grant.program.active).map((grant) => grant.program.slug)))],
       areas: user.is_master ? EDUCATION_AREAS : educationAreasOf(user),
+      // Líneas (phone_number_id) donde puede abrir chats, con las del equipo que dejó; null: todas.
+      lines: scopes[index]?.lineMode === 'restricted'
+        ? chatLineIds(scopes[index]!).flatMap((id) => lines.get(id) ?? []) : null,
+      // Incluidas a mano: la atiende aunque no sea asesor comercial ni tenga programas (La Molina → ezurita).
+      included_lines: user.memberships.filter((m) => m.business_area.slug === 'educacion')
+        .flatMap((m) => m.lines.map((grant) => grant.line.phone_number_id)),
+      exit_categories: scopes[index]?.exitCategorySlugs ?? [],
     })), statuses };
   }
 
@@ -1538,6 +1554,37 @@ export class EducationLeadWorkflowService {
   }
 
   /**
+   * Por qué no puede recibir el ciclo, o null. Manda la línea de su último chat (también las del equipo que dejó,
+   * para devolverle un lead tras una cobertura); sin chat, la categoría. Asesor comercial o quien tiene esa línea
+   * incluida a mano (un coordinador que atiende una sede).
+   */
+  private async advisorCannotTake(
+    advisor: { id: number; role_slug: string | null; is_master: boolean },
+    cycle: { id: number; area: string; program_id: number | null; program: { slug: string } | null },
+    relax: boolean,
+  ): Promise<string | null> {
+    const [last] = await this.prisma.$queryRaw<Array<{ line_id: number | null }>>`
+      SELECT v.whatsapp_line_id AS line_id FROM education_lead_cycles c
+      JOIN conversations v ON v.id = ${cycleLastConversationSql()}
+      WHERE c.id = ${cycle.id}`;
+    const lineId = last?.line_id ?? null;
+    const bundle = await this.userAreas!.loadAccessBundle(advisor.id);
+    const membership = bundle.memberships.find((m) => m.business_area.slug === 'educacion');
+    const included = lineId !== null && !!membership?.lines.some((grant) => grant.line_id === lineId);
+    const roleOk = advisor.role_slug === 'asesor_comercial' || included
+      || (relax && (advisor.is_master || ['coordinador', 'master'].includes(advisor.role_slug ?? '')));
+    if (!roleOk) return 'asesor_no_existe_en_wa';
+    if (!membership) return relax && advisor.is_master ? null : 'asesor_no_existe_en_wa';
+    const { scope } = await this.userAreas!.businessAccessFromBundle(bundle, cycle.area);
+    if (lineId !== null) {
+      return scope.lineMode === 'all' || chatLineIds(scope).includes(lineId) ? null : 'asesor_sin_acceso_a_la_linea';
+    }
+    const category = categorySlugOfCycle(cycle);
+    const categories = scope.categorySlugs && [...scope.categorySlugs, ...(scope.exitCategorySlugs ?? [])];
+    return relax || !categories || categories.includes(category) ? null : 'asesor_sin_acceso_al_programa';
+  }
+
+  /**
    * Asesor decidido en MALI ONE (se empareja por correo). Igual valor = sin cambio, así no hay eco.
    * Repara los chats del mismo programa incluso cuando el ciclo ya tiene el asesor correcto.
    */
@@ -1550,40 +1597,16 @@ export class EducationLeadWorkflowService {
     relaxProgramCheck?: boolean;
   }) {
     const found = await this.prisma.education_lead_cycles.findUnique({
-      where: { id: input.cycleId }, select: { contact_id: true, area: true, program_id: true },
+      where: { id: input.cycleId },
+      select: { contact_id: true, area: true, program_id: true, program: { select: { slug: true } } },
     });
     if (!found) throw new NotFoundException('Ciclo no encontrado');
-    // Puente: también acepta coordinador/master del directorio si se autoasigna.
-    const advisor = input.advisorEmail === null ? { id: null, memberships: [] as Array<{
-      access_mode: string;
-      programs: Array<{ program_id: number }>;
-    }> } : await this.prisma.users.findFirst({
-      where: {
-        is_provisioned: true,
-        AND: [
-          { email: { equals: input.advisorEmail.trim(), mode: 'insensitive' } },
-          userWorksArea(found.area),
-          input.relaxProgramCheck
-            ? { OR: [
-              { role_slug: 'asesor_comercial' },
-              { role_slug: 'coordinador' },
-              { role_slug: 'master' },
-              { is_master: true },
-            ] }
-            : { role_slug: 'asesor_comercial' },
-        ],
-      },
-      select: { id: true, memberships: {
-        where: { active: true, business_area: { slug: 'educacion', active: true } },
-        select: { access_mode: true, programs: { where: { program: { active: true } }, select: { program_id: true } } },
-      } },
+    const advisor = input.advisorEmail === null ? null : await this.prisma.users.findFirst({
+      where: { is_provisioned: true, email: { equals: input.advisorEmail.trim(), mode: 'insensitive' } },
+      select: { id: true, role_slug: true, is_master: true },
     });
-    if (!advisor) return { changed: false, reason: 'asesor_no_existe_en_wa' };
-    // Un asesor por persona y programa: sin acceso al programa del ciclo no vería sus líneas.
-    if (!input.relaxProgramCheck && advisor.id && found.program_id && !advisor.memberships?.some(m => m.access_mode === 'all'
-      || m.programs.some(p => p.program_id === found.program_id))) {
-      return { changed: false, reason: 'asesor_sin_acceso_al_programa' };
-    }
+    if (input.advisorEmail !== null && !advisor) return { changed: false, reason: 'asesor_no_existe_en_wa' };
+    const advisorId = advisor?.id ?? null;
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260924::integer, ${found.contact_id}::integer)`;
       const cycle = await tx.education_lead_cycles.findUniqueOrThrow({
@@ -1598,18 +1621,21 @@ export class EducationLeadWorkflowService {
           return { changed: false, reason: 'revision_desactualizada' };
         }
       }
-      if (cycle.assigned_user_id === advisor.id) {
-        await projectLeadAssignee(tx, cycle.id, advisor.id, now);
+      if (cycle.assigned_user_id === advisorId) {
+        await projectLeadAssignee(tx, cycle.id, advisorId, now);
         return { changed: false, reason: 'sin_cambio' };
       }
+      // El permiso va después de «sin cambio»: el mismo asesor no se rechaza aunque ya no tenga el programa.
+      const rejected = advisor && await this.advisorCannotTake(advisor, { id: cycle.id, ...found }, !!input.relaxProgramCheck);
+      if (rejected) return { changed: false, reason: rejected };
       await tx.education_lead_cycles.update({
         where: { id: cycle.id },
         data: {
-          assigned_user_id: advisor.id, ...(input.reviewVersion ? {} : { requires_review: false }),
-          first_assigned_at: cycle.first_assigned_at ?? (advisor.id ? now : null), updated_at: now,
+          assigned_user_id: advisorId, ...(input.reviewVersion ? {} : { requires_review: false }),
+          first_assigned_at: cycle.first_assigned_at ?? (advisorId ? now : null), updated_at: now,
         },
       });
-      await projectLeadAssignee(tx, cycle.id, advisor.id, now);
+      await projectLeadAssignee(tx, cycle.id, advisorId, now);
       await tx.audit_logs.create({ data: {
         event_type: 'education.lead.management',
         message: `Asesor desde MALI ONE en el ciclo ${cycle.id}`,
@@ -1617,7 +1643,7 @@ export class EducationLeadWorkflowService {
         area: cycle.area,
         meta: {
           contact_id: cycle.contact_id, cycle_id: cycle.id, management_area: cycle.area,
-          from_assigned_user_id: cycle.assigned_user_id, to_assigned_user_id: advisor.id, source: 'mali_one',
+          from_assigned_user_id: cycle.assigned_user_id, to_assigned_user_id: advisorId, source: 'mali_one',
         },
       } });
       return { changed: true };

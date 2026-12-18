@@ -13,6 +13,17 @@ export function cycleConversationSql(cycle: 'c' | 'lead', conv: 'v'): Prisma.Sql
         AND line.program_id IS NOT DISTINCT FROM ${cycle}.program_id))`);
 }
 
+/** Último chat del ciclo `c`: su enlace vigente más reciente o, sin enlace, el chat más reciente de su categoría. */
+export function cycleLastConversationSql(): Prisma.Sql {
+  return Prisma.sql`COALESCE(
+    (SELECT link.conversation_id FROM education_lead_conversation_links link
+     WHERE link.cycle_id = c.id AND link.unlinked_at IS NULL
+     ORDER BY link.linked_at DESC, link.id DESC LIMIT 1),
+    (SELECT v.id FROM conversations v WHERE ${cycleConversationSql('c', 'v')}
+     ORDER BY v.last_message_at DESC, v.id DESC LIMIT 1)
+  )`;
+}
+
 /** Project commercial ownership only to this person's chats in the lead category. */
 export async function projectLeadAssignee(
   tx: Prisma.TransactionClient,
