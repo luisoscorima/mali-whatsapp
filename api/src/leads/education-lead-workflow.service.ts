@@ -98,6 +98,30 @@ function educationAreasOf(user: {
   ])].filter((area) => EDUCATION_AREAS.includes(area) || area === 'educacion');
 }
 
+/**
+ * Contacto que tiene todas las palabras entre nombre, apellido, teléfono, correo, DNI, usuario y sus atributos de curso y sede.
+ * Sin tildes ni mayúsculas (`search_text`). Un número escrito con espacios, guiones o + cuenta como una sola palabra;
+ * con 9 dígitos o más valen los últimos 9.
+ */
+export function contactSearchWhere(q: string): Prisma.contactsWhereInput {
+  const text = q.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const digits = text.replace(/\D/g, '');
+  const words = digits && /^[\d\s+().-]+$/.test(text) ? [digits.slice(-9)] : text.split(/\s+/).filter(Boolean);
+  return { AND: words.map((word) => ({ OR: [
+    { search_text: { contains: word } },
+    { contact_attributes: { some: { search_text: { contains: word } } } },
+  ] })) };
+}
+
+// shortcut: con más coincidencias se filtra por texto en cada conteo (más lento); Postgres admite 32.767 parámetros por consulta.
+const MAX_SEARCH_IDS = 5000;
+
+/** Ids que coinciden, buscados una vez para no repetir la búsqueda de texto en cada conteo; null si son demasiados. */
+export async function searchIds(find: (take: number) => Promise<Array<{ id: number }>>): Promise<number[] | null> {
+  const rows = await find(MAX_SEARCH_IDS + 1);
+  return rows.length > MAX_SEARCH_IDS ? null : rows.map((row) => row.id);
+}
+
 @Injectable()
 export class EducationLeadWorkflowService {
   constructor(
@@ -649,15 +673,16 @@ export class EducationLeadWorkflowService {
     if (scope.onlyGeneral) and.push({ program_id: null });
     else if (scope.program) and.push(this.programOrLegacyFilter(scope.program));
     if (q) {
-      and.push({ OR: [
-        { contact: { is: { name: { contains: q, mode: 'insensitive' } } } },
-        { contact: { is: { last_name: { contains: q, mode: 'insensitive' } } } },
-        { contact: { is: { phone: { contains: q } } } },
-        { contact: { is: { whatsapp_user_id: { contains: q, mode: 'insensitive' } } } },
+      const match: Prisma.education_lead_entriesWhereInput = { OR: [
+        { contact: { is: contactSearchWhere(q) } },
         { contact: { is: { conversations: { some: { wa_username: { contains: q.replace(/^@/, ''), mode: 'insensitive' } } } } } },
         { origin: { is: { whatsapp_user_id: { contains: q, mode: 'insensitive' } } } },
         { source_label: { contains: q, mode: 'insensitive' } },
-      ] });
+      ] };
+      const ids = await searchIds((take) => this.prisma.education_lead_entries.findMany({
+        where: { area: { in: areas }, AND: [...and, match] }, select: { id: true }, take,
+      }));
+      and.push(ids ? { id: { in: ids } } : match);
     }
     const base: Prisma.education_lead_entriesWhereInput = {
       area: { in: areas },
@@ -1620,20 +1645,20 @@ export class EducationLeadWorkflowService {
     else scoped.push({ area: { in: scope.areas } });
     if (params.channel) scoped.push({ entries: { some: { channel: params.channel } } });
     if (q) {
-      scoped.push({
+      const match: Prisma.education_lead_cyclesWhereInput = {
         OR: [
-          { contact: { is: { name: { contains: q, mode: 'insensitive' } } } },
-          { contact: { is: { last_name: { contains: q, mode: 'insensitive' } } } },
-          { contact: { is: { phone: { contains: q } } } },
-          { contact: { is: { whatsapp_user_id: { contains: q, mode: 'insensitive' } } } },
+          { contact: { is: contactSearchWhere(q) } },
           { contact: { is: { conversations: { some: {
             ...conversationScope,
             wa_username: { contains: q.replace(/^@/, ''), mode: 'insensitive' },
           } } } } },
-          { contact: { is: { email: { contains: q, mode: 'insensitive' } } } },
           { entries: { some: { source_label: { contains: q, mode: 'insensitive' } } } },
         ],
-      });
+      };
+      const ids = await searchIds((take) => this.prisma.education_lead_cycles.findMany({
+        where: { AND: [...scoped, match] }, select: { id: true }, take,
+      }));
+      scoped.push(ids ? { id: { in: ids } } : match);
     }
     const formLikeChannels = ['meta_lead_form', 'tiktok', 'widget'];
     const stateWhere: Record<string, Prisma.education_lead_cyclesWhereInput> = {

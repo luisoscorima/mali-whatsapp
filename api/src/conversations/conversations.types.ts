@@ -90,6 +90,10 @@ export type InboxListResult = {
     segment_slugs: string[];
     include_none: boolean;
     exclude_segment_slugs: string[];
+    assignee_ids: number[];
+    exclude_assignee_ids: number[];
+    status_ids: number[];
+    exclude_status_ids: number[];
     categories: string[];
     line_id: number | null;
   };

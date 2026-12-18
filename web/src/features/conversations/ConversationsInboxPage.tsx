@@ -58,7 +58,7 @@ import { InboxAssigneePicker, type ConversationAssignee } from './InboxAssigneeP
 import { InboxAssignableSegmentsPicker } from './InboxAssignableSegmentsPicker'
 import { InboxAssignSheet } from './InboxAssignSheet'
 import { InboxChatActionsDialog } from './InboxChatActionsDialog'
-import { InboxLeadStatusPicker } from './InboxLeadStatusPicker'
+import { InboxLeadStatusPicker, type LeadStatusOption } from './InboxLeadStatusPicker'
 import { InboxLeadStatusSheet } from './InboxLeadStatusSheet'
 import { groupAssignableSegments } from './assignableSegmentsUi'
 import { InboxAssociatePaymentDialog } from './InboxAssociatePaymentDialog'
@@ -883,6 +883,10 @@ type InboxListResult = {
     exclude_segment_slugs: string[]
     categories: string[]
     line_id: number | null
+    assignee_ids?: number[]
+    exclude_assignee_ids?: number[]
+    status_ids?: number[]
+    exclude_status_ids?: number[]
   }
 }
 
@@ -1148,6 +1152,14 @@ function inboxSearchMayScanMessages(q: string, qm: boolean): boolean {
   return trimmed.length >= 4
 }
 
+/** Asesor y estado del lead, a incluir o excluir; 0 = sin asignar / sin estado. */
+const INBOX_ID_FILTER_KEYS = ['assignee', 'exclude_assignee', 'status', 'exclude_status'] as const
+const INBOX_PAIRED_PARAM = {
+  segment: 'exclude_segment', exclude_segment: 'segment',
+  assignee: 'exclude_assignee', exclude_assignee: 'assignee',
+  status: 'exclude_status', exclude_status: 'status',
+} as const
+
 function inboxApiQuery(searchParams: URLSearchParams, extra?: { msg?: number }): string {
   const qs = new URLSearchParams()
   const q = searchParams.get('q')
@@ -1167,6 +1179,7 @@ function inboxApiQuery(searchParams: URLSearchParams, extra?: { msg?: number }):
   if (!hasFrom && !hasTo && range !== 'default') qs.set('range', range)
   searchParams.getAll('segment').forEach((slug) => qs.append('segment', slug))
   searchParams.getAll('exclude_segment').forEach((slug) => qs.append('exclude_segment', slug))
+  for (const key of INBOX_ID_FILTER_KEYS) searchParams.getAll(key).forEach((id) => qs.append(key, id))
   searchParams.getAll('category').forEach((slug) => qs.append('category', slug))
   const line = Number(searchParams.get('line') ?? '')
   if (Number.isInteger(line) && line > 0) qs.set('line', String(line))
@@ -1230,7 +1243,8 @@ function inboxFilterKeyFromParams(searchParams: URLSearchParams): string {
   const line = parseInboxLineParam(searchParams.get('line')) ?? ''
   const segments = inboxSegmentKey(searchParams.getAll('segment'))
   const excluded = inboxSegmentKey(searchParams.getAll('exclude_segment'))
-  return `${q}\n${qm}\n${chat}\n${windowMax}\n${line}\n${inboxDateKeyFromParams(searchParams)}\n${segments}\n${excluded}`
+  const ids = INBOX_ID_FILTER_KEYS.map((key) => inboxSegmentKey(searchParams.getAll(key))).join('\n')
+  return `${q}\n${qm}\n${chat}\n${windowMax}\n${line}\n${inboxDateKeyFromParams(searchParams)}\n${segments}\n${excluded}\n${ids}`
 }
 
 function inboxFilterKeyFromResult(filters: InboxListResult['filters']): string {
@@ -1239,7 +1253,9 @@ function inboxFilterKeyFromResult(filters: InboxListResult['filters']): string {
   const windowMax = filters.window_max ?? ''
   const line = filters.line_id ?? ''
   const qm = filters.q && filters.qm ? '1' : ''
-  return `${filters.q}\n${qm}\n${filters.chat}\n${windowMax}\n${line}\n${inboxDateKeyFromResult(filters)}\n${inboxSegmentKey(segments)}\n${inboxSegmentKey(filters.exclude_segment_slugs ?? [])}`
+  const ids = [filters.assignee_ids, filters.exclude_assignee_ids, filters.status_ids, filters.exclude_status_ids]
+    .map((values) => inboxSegmentKey((values ?? []).map(String))).join('\n')
+  return `${filters.q}\n${qm}\n${filters.chat}\n${windowMax}\n${line}\n${inboxDateKeyFromResult(filters)}\n${inboxSegmentKey(segments)}\n${inboxSegmentKey(filters.exclude_segment_slugs ?? [])}\n${ids}`
 }
 
 function inboxInitials(contactName: string, phone: string | null): string {
@@ -1821,6 +1837,13 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
       : inboxDateRangeParam(searchParams)
   const selectedSegments = inboxSegmentTokens(searchParams.getAll('segment'))
   const excludedSegments = inboxSegmentTokens(searchParams.getAll('exclude_segment'))
+  const idFilters = {
+    assignee: inboxSegmentTokens(searchParams.getAll('assignee')),
+    exclude_assignee: inboxSegmentTokens(searchParams.getAll('exclude_assignee')),
+    status: inboxSegmentTokens(searchParams.getAll('status')),
+    exclude_status: inboxSegmentTokens(searchParams.getAll('exclude_status')),
+  }
+  const idFilterCount = INBOX_ID_FILTER_KEYS.reduce((sum, key) => sum + idFilters[key].length, 0)
   const page = Math.max(1, Number(searchParams.get('page') ?? '1') || 1)
   const activeFilterKey = useMemo(
     () => inboxFilterKeyFromParams(searchParams),
@@ -2009,6 +2032,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     lineFilter != null ||
     selectedSegments.length > 0 ||
     excludedSegments.length > 0 ||
+    idFilterCount > 0 ||
     Boolean(searchQuery) ||
     dateRange !== 'default'
   const canSaveView =
@@ -2017,6 +2041,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     lineFilter != null ||
     selectedSegments.length > 0 ||
     excludedSegments.length > 0 ||
+    idFilterCount > 0 ||
     Boolean(searchQuery) ||
     dateRange === '7d' ||
     dateRange === '30d' ||
@@ -2027,7 +2052,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
 
   function clearListFilters() {
     const next = new URLSearchParams(searchParams)
-    for (const key of ['q', 'qm', 'chat', 'window_max', 'line', 'from', 'to', 'range', 'segment', 'exclude_segment', 'page', 'msg']) next.delete(key)
+    for (const key of ['q', 'qm', 'chat', 'window_max', 'line', 'from', 'to', 'range', 'segment', 'exclude_segment', ...INBOX_ID_FILTER_KEYS, 'page', 'msg']) next.delete(key)
     setSearchInput('')
     setSearchParams(next)
   }
@@ -2039,6 +2064,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     next.delete('line')
     next.delete('segment')
     next.delete('exclude_segment')
+    for (const key of INBOX_ID_FILTER_KEYS) next.delete(key)
     next.delete('from')
     next.delete('to')
     next.delete('range')
@@ -2822,10 +2848,11 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     setSearchParams(next)
   }
 
-  function toggleSegmentParam(key: 'segment' | 'exclude_segment', slug: string) {
+  /** Incluir y excluir son excluyentes: marcar uno quita el mismo valor del otro. */
+  function toggleSegmentParam(key: keyof typeof INBOX_PAIRED_PARAM, slug: string) {
     const next = new URLSearchParams(searchParams)
     next.delete('page')
-    const otherKey = key === 'segment' ? 'exclude_segment' : 'segment'
+    const otherKey = INBOX_PAIRED_PARAM[key]
     const current = inboxSegmentTokens(next.getAll(key))
     const adding = !current.includes(slug)
     next.delete(key)
@@ -2845,6 +2872,14 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
 
   function toggleExcludedSegment(slug: string) {
     toggleSegmentParam('exclude_segment', slug)
+  }
+
+  /** Una sola actualización de la URL: dos seguidas con el mismo searchParams se pisan. */
+  function clearParams(...keys: string[]) {
+    const next = new URLSearchParams(searchParams)
+    for (const key of keys) next.delete(key)
+    next.delete('page')
+    setSearchParams(next)
   }
 
   function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -3574,6 +3609,30 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const canAssign =
     detail?.can_assign_conversations ?? list?.can_assign_conversations ?? false
 
+  // Opciones de los filtros de asesor y estado (0 = sin asignar / sin estado).
+  const [filterAssignees, setFilterAssignees] = useState<ConversationAssignee[]>([])
+  const [filterStatuses, setFilterStatuses] = useState<LeadStatusOption[]>([])
+  useEffect(() => {
+    if (!canAssign) return
+    void apiClient.get<{ assignees: ConversationAssignee[] }>('/api/conversations/assignees')
+      .then((result) => { if (result.ok) setFilterAssignees(result.data.assignees) })
+  }, [canAssign])
+  useEffect(() => {
+    void apiClient.get<LeadStatusOption[]>('/api/leads/statuses')
+      .then((result) => { if (result.ok) setFilterStatuses(result.data) })
+  }, [])
+  const assigneeOptions = useMemo(() => [
+    { slug: '0', label: 'Sin asignar', color_key: 'slate' },
+    ...filterAssignees.map((item) => ({ slug: String(item.id), label: item.label, color_key: 'slate' })),
+  ], [filterAssignees])
+  const statusOptions = useMemo(() => [
+    { slug: '0', label: 'Sin estado', color_key: 'slate' },
+    ...filterStatuses.map((item) => ({ slug: String(item.id), label: item.label, color_key: 'slate' })),
+  ], [filterStatuses])
+  const idFilterLabel = (key: 'assignee' | 'status', id: string) =>
+    (key === 'assignee' ? assigneeOptions : statusOptions).find((item) => item.slug === id)?.label
+      ?? (key === 'assignee' ? 'Asesor ' : 'Estado ') + id
+
   const canSwitchLine =
     Boolean(detail?.conversation.contact_id) &&
     userHasPermission(user, PERMISSION.CONVERSATIONS_MANAGE) &&
@@ -3843,7 +3902,8 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     (windowMaxFilter != null ? 1 : 0) +
     (lineFilter != null ? 1 : 0) +
     (dateRangeChip ? 1 : 0) +
-    excludedSegments.length
+    excludedSegments.length +
+    idFilterCount
   const searching = searchInput.trim().length > 0
   const activeDetail = detail && detail.conversation.id === selectedId ? detail : null
   const currentItems = listMatchesFilters && list ? list.items : []
@@ -3967,22 +4027,31 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
             segments={segmentFilterOptions}
             selectedSlugs={selectedSegments}
             onToggle={toggleSegment}
-            onClearAll={() => {
-              const next = new URLSearchParams(searchParams)
-              next.delete('segment')
-              next.delete('page')
-              setSearchParams(next)
-            }}
+            onClearAll={() => clearParams('segment', 'exclude_segment')}
             excludedSlugs={excludedSegments}
             onToggleExclude={toggleExcludedSegment}
-            onClearExclude={() => {
-              const next = new URLSearchParams(searchParams)
-              next.delete('exclude_segment')
-              next.delete('page')
-              setSearchParams(next)
-            }}
             ariaLabel="Incluir o excluir segmentos"
           />
+              </fieldset>
+              {canAssign ? (
+                <fieldset className="inbox-filter-group space-y-2"><legend>Asesor</legend>
+                  <SegmentFilterSelect
+                    noun="Asesores" segments={assigneeOptions} showNoneOption={false}
+                    selectedSlugs={idFilters.assignee} onToggle={(id) => toggleSegmentParam('assignee', id)}
+                    excludedSlugs={idFilters.exclude_assignee} onToggleExclude={(id) => toggleSegmentParam('exclude_assignee', id)}
+                    onClearAll={() => clearParams('assignee', 'exclude_assignee')}
+                    ariaLabel="Incluir o excluir asesores"
+                  />
+                </fieldset>
+              ) : null}
+              <fieldset className="inbox-filter-group space-y-2"><legend>Estado del lead</legend>
+                <SegmentFilterSelect
+                  noun="Estados" segments={statusOptions} showNoneOption={false}
+                  selectedSlugs={idFilters.status} onToggle={(id) => toggleSegmentParam('status', id)}
+                  excludedSlugs={idFilters.exclude_status} onToggleExclude={(id) => toggleSegmentParam('exclude_status', id)}
+                  onClearAll={() => clearParams('status', 'exclude_status')}
+                  ariaLabel="Incluir o excluir estados"
+                />
               </fieldset>
               <fieldset className="inbox-filter-group space-y-2"><legend>Tiempo · Último mensaje</legend>
                 <InboxDateRangeFilter
@@ -4036,6 +4105,10 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
         <div className="inbox-active-filters" aria-label="Filtros activos">
           {chatFilter === 'human' ? <button type="button" className="inbox-filter-chip" onClick={() => setChatFilter('all')} aria-label="Quitar filtro Atención humana">Atención humana <X size={14} /></button> : null}
           {selectedSegments.map(slug => <button key={slug} type="button" className="inbox-filter-chip" onClick={() => toggleSegment(slug)} aria-label={'Quitar segmento ' + selectedSegmentLabel(slug)}>{selectedSegmentLabel(slug)} <X size={14} /></button>)}
+          {(['assignee', 'status'] as const).flatMap(key => [
+            ...idFilters[key].map(id => <button key={key + id} type="button" className="inbox-filter-chip" onClick={() => toggleSegmentParam(key, id)} aria-label={'Quitar filtro ' + idFilterLabel(key, id)}>{idFilterLabel(key, id)} <X size={14} /></button>),
+            ...idFilters[`exclude_${key}`].map(id => <button key={'exclude-' + key + id} type="button" className="inbox-filter-chip" onClick={() => toggleSegmentParam(`exclude_${key}`, id)} aria-label={'Quitar exclusión ' + idFilterLabel(key, id)}>Excluir {idFilterLabel(key, id)} <X size={14} /></button>),
+          ])}
           {excludedSegments.map(slug => <button key={'exclude-' + slug} type="button" className="inbox-filter-chip" onClick={() => toggleExcludedSegment(slug)} aria-label={'Quitar exclusión ' + selectedSegmentLabel(slug)}>Excluir {selectedSegmentLabel(slug)} <X size={14} /></button>)}
           {lineFilter != null ? (
             <button

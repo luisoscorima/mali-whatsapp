@@ -27,6 +27,8 @@ type SegmentFilterSelectProps = {
   className?: string
   emptyLabel?: string
   ariaLabel?: string
+  /** Qué se filtra (botón y buscador); por defecto «Segmentos». Asesores y estados reutilizan esta lista. */
+  noun?: string
 }
 
 function triggerLabel(
@@ -35,15 +37,16 @@ function triggerLabel(
   variant: 'filter' | 'form',
   compact: boolean,
   excludeCount: number,
+  noun: string,
 ): string {
   if (selectedSlugs.length === 0) {
     if (excludeCount > 0) {
       const excl = excludeCount === 1 ? '1 excl.' : `${excludeCount} excl.`
       if (variant === 'form') return excl
-      return compact ? excl : `Segmentos: ${excl}`
+      return compact ? excl : `${noun}: ${excl}`
     }
-    if (variant === 'form') return 'Elegir segmentos…'
-    return compact ? 'Segmentos' : 'Segmentos: Todos'
+    if (variant === 'form') return `Elegir ${noun.toLowerCase()}…`
+    return compact ? noun : `${noun}: Todos`
   }
   const noneActive = selectedSlugs.includes(SEGMENT_NONE)
   const active = segments.filter((s) => selectedSlugs.includes(s.slug))
@@ -51,7 +54,7 @@ function triggerLabel(
     ...active.map((s) => s.group ? s.group + ' · ' + s.label : s.label),
     ...(noneActive ? ['Sin segmento'] : []),
   ]
-  const prefix = variant === 'form' || compact ? '' : 'Segmentos: '
+  const prefix = variant === 'form' || compact ? '' : `${noun}: `
   const base = parts.length <= 2 ? `${prefix}${parts.join(', ')}` : `${prefix}${parts.length} seleccionados`
   if (excludeCount <= 0) return base
   return `${base} · ${excludeCount} excl.`
@@ -72,6 +75,7 @@ export function SegmentFilterSelect({
   className = '',
   emptyLabel,
   ariaLabel,
+  noun = 'Segmentos',
 }: SegmentFilterSelectProps) {
   const { theme } = useTheme()
   const [open, setOpen] = useState(false)
@@ -81,7 +85,7 @@ export function SegmentFilterSelect({
   const hasSelection = selectedSlugs.length > 0 || excludeCount > 0
   const label = !hasSelection && emptyLabel
     ? emptyLabel
-    : triggerLabel(segments, selectedSlugs, variant, compact, excludeCount)
+    : triggerLabel(segments, selectedSlugs, variant, compact, excludeCount, noun)
   const noneActive = selectedSlugs.includes(SEGMENT_NONE)
   const clearLabel = variant === 'form' ? 'Ninguno' : 'Todos'
   const effectiveShowNone = variant === 'form' ? false : showNoneOption
@@ -141,7 +145,7 @@ export function SegmentFilterSelect({
             }
             title={
               !emptyLabel && variant === 'filter' && hasSelection
-                ? 'Unión: resultados en cualquiera de los segmentos seleccionados'
+                ? `Unión: resultados en cualquiera de los ${noun.toLowerCase()} seleccionados`
                 : label
             }
           >
@@ -158,7 +162,7 @@ export function SegmentFilterSelect({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar segmento…"
+            placeholder={`Buscar en ${noun.toLowerCase()}…`}
             className="inbox-search-input mb-2"
             autoFocus
           />
@@ -175,14 +179,15 @@ export function SegmentFilterSelect({
               {clearLabel}
             </button>
           </div>
-          {dual ? (
-            <div className="mb-1 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-2 text-xs font-medium text-muted">
-              <span className="sr-only">Segmento</span>
-              <span className="min-w-11 text-center">Incluir</span>
-              <span className="min-w-11 text-center">Excluir</span>
-            </div>
-          ) : null}
-          <ul className="max-h-56 overflow-y-auto text-sm" aria-label="Segmentos">
+          <ul className="max-h-56 overflow-y-auto text-sm" aria-label={noun}>
+            {dual ? (
+              // Encabezado dentro de la lista: mismo ancho que las filas aunque aparezca la barra de scroll.
+              <li aria-hidden className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 bg-surface-strong px-2 pb-1 text-xs font-medium text-muted">
+                <span />
+                <span className="min-w-11 text-center">Incluir</span>
+                <span className="min-w-11 text-center">Excluir</span>
+              </li>
+            ) : null}
             {showNoneInList ? (
               <li>
                 {dual ? (

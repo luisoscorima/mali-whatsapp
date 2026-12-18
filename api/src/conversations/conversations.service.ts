@@ -123,6 +123,7 @@ import {
 import {
   buildContactSegmentSql,
   parseInboxSegmentFilter,
+  parseInboxIdFilter,
   parseInboxExcludeSegmentFilter,
   type InboxSegmentFilter,
   buildConversationSegmentSql,
@@ -1297,6 +1298,8 @@ export class ConversationsService {
     const excluded = parseInboxExcludeSegmentFilter(excludeRaw, segmentOptions, categories);
     segmentFilter.excludeIds = excluded.ids;
     segmentFilter.excludeSlugs = excluded.slugs;
+    segmentFilter.assignees = parseInboxIdFilter(query.assignee, query.exclude_assignee);
+    segmentFilter.statuses = parseInboxIdFilter(query.status, query.exclude_status);
     const requestedLineId = parseInboxLineFilter(
       Array.isArray(query.line) ? query.line[0] : query.line,
     );
@@ -1418,6 +1421,10 @@ export class ConversationsService {
         ],
         categories: categories ?? [],
         line_id: lineId,
+        assignee_ids: segmentFilter.assignees?.include ?? [],
+        exclude_assignee_ids: segmentFilter.assignees?.exclude ?? [],
+        status_ids: segmentFilter.statuses?.include ?? [],
+        exclude_status_ids: segmentFilter.statuses?.exclude ?? [],
       },
     };
   }

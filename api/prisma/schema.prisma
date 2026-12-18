@@ -296,6 +296,8 @@ model contact_attributes {
   updated_at DateTime           @default(now()) @db.Timestamptz(6)
   contacts   contacts           @relation(fields: [contact_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   program    business_programs? @relation(fields: [program_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  /// Para el buscador: lo calcula Postgres (minúsculas, sin tildes). No se escribe.
+  search_text String? @default(dbgenerated())
 
   @@index([contact_id], map: "idx_contact_attributes_contact")
   @@index([attr_key, attr_value], map: "idx_contact_attributes_key_value")
@@ -355,6 +357,8 @@ model contacts {
   meta_leadgen_leads     meta_leadgen_leads[]
   tiktok_leads           tiktok_leads[]
   lead_status            lead_status_definitions? @relation(fields: [lead_status_id], references: [id], onUpdate: NoAction, onDelete: SetNull)
+  /// Para el buscador: lo calcula Postgres (minúsculas, sin tildes). No se escribe.
+  search_text String? @default(dbgenerated())
 
   @@unique([area, whatsapp_user_id])
   @@index([area], map: "idx_contacts_area")

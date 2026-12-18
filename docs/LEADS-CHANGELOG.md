@@ -2,6 +2,12 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-18 — Buscador de captaciones y ciclos
+
+- Busca también por DNI, correo, curso y sede del contacto, con varias palabras en cualquier orden, sin distinguir tildes y con teléfonos escritos con espacios o +51.
+- Columna calculada `search_text` en `contacts` y `contact_attributes` (migración `20261218200000_contact_search_text`). La mantiene Postgres; no se escribe. Lo usa el Historial de captaciones de MALI ONE.
+- La búsqueda se resuelve una sola vez (`searchIds`) y los conteos usan esos ids: de 400–600 ms a 110–230 ms en local. Con más de 5.000 coincidencias filtra por texto en cada conteo.
+
 ## 2026-12-18 — Solo 4 estados a mano
 
 - El selector de estado (chat, ficha del contacto y hoja del contacto) ofrece solo Evaluando, Interesado, Promesa de compra y No interesado, además de «Iniciar ciclo» y «Reportar pago». La etapa actual automática (Por contactar, Contactado…) se ve, pero no se elige.

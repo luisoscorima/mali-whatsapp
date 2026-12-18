@@ -20,7 +20,7 @@ Histórico: [CONVERSACIONES-CHANGELOG.md](./CONVERSACIONES-CHANGELOG.md). Relaci
 ## Pantallas
 
 - `/conversations` · `/conversations/:id` — lista + hilo
-- Filtros: asignado / sin asignar, búsqueda, chips de segmento y anuncio
+- Filtros: asignado / sin asignar, búsqueda, chips de segmento y anuncio; incluir o excluir segmentos, asesores y estados del lead
 - Acciones: asignar, enviar plantilla (`templates.send_from_chat`), programar mensaje, notas rápidas, marcar no leído, adjuntos/descarga, export (permiso), bot ↔ humano
 
 ### Organización de la bandeja

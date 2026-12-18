@@ -2,6 +2,12 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-18 — Filtros incluir/excluir por asesor y estado
+
+- «Filtros» de la bandeja permite incluir o excluir asesores (con «Sin asignar») y estados del lead (con «Sin estado»), igual que segmentos. El de asesor solo lo ve quien puede asignar.
+- En Educación el estado es el del ciclo abierto del programa de la línea, el mismo que muestra la lista. Parámetros: `assignee`, `exclude_assignee`, `status`, `exclude_status` (0 = sin asignar o sin estado).
+- «Incluir» y «Excluir» vuelven a quedar alineados con sus casillas. «Todos» limpia las dos columnas.
+
 ## 2026-12-18 — El asesor de Educación ve solo sus chats
 
 - Lista, búsqueda, detalle, contactos, alertas y avisos en vivo se limitan a los chats asignados o con un ciclo suyo. Los demás roles no cambian.

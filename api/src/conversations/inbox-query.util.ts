@@ -252,7 +252,50 @@ export type InboxSegmentFilter = SegmentListFilter & {
   categories?: string[] | null;
   excludeIds?: number[];
   excludeSlugs?: string[];
+  /** Asesor del chat; 0 = sin asignar. */
+  assignees?: InboxIdFilter;
+  /** Estado del lead (en Educación, el del ciclo abierto del programa de la línea); 0 = sin estado. */
+  statuses?: InboxIdFilter;
 };
+
+export type InboxIdFilter = { include: number[]; exclude: number[] };
+
+/** Ids a incluir o excluir (repetidos o separados por coma). Un id en las dos listas queda solo incluido. */
+export function parseInboxIdFilter(
+  include: string | string[] | undefined,
+  exclude: string | string[] | undefined,
+): InboxIdFilter | undefined {
+  const ids = (raw: string | string[] | undefined) =>
+    [...new Set(parseSegmentQueryParam(raw).flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean))]
+      .slice(0, 100)
+      .map((value) => {
+        if (!/^(0|[1-9][0-9]{0,8})$/.test(value)) throw new BadRequestException('Filtro de asesor o estado inválido');
+        return Number(value);
+      });
+  const included = ids(include);
+  const excluded = ids(exclude).filter((id) => !included.includes(id));
+  return included.length || excluded.length ? { include: included, exclude: excluded } : undefined;
+}
+
+/** Misma regla que el estado que muestra la lista de chats. */
+const INBOX_LEAD_STATUS_SQL = Prisma.sql`(CASE WHEN ct.area IN ('educacion', 'educacion_ca', 'educacion_ep') THEN (
+    SELECT elc.lead_status_id FROM education_lead_cycles elc
+    WHERE elc.person_id = ct.person_id AND elc.closed_at IS NULL
+      AND elc.program_id IS NOT DISTINCT FROM (SELECT wl.program_id FROM whatsapp_lines wl WHERE wl.id = c.whatsapp_line_id)
+      AND (elc.program_id IS NOT NULL OR elc.area = 'educacion')
+    ORDER BY elc.started_at DESC, elc.id DESC LIMIT 1
+  ) ELSE ct.lead_status_id END)`;
+
+function idFilterSql(expr: Prisma.Sql, filter: InboxIdFilter | undefined): Prisma.Sql {
+  if (!filter) return Prisma.empty;
+  const include = filter.include.length
+    ? Prisma.sql` AND COALESCE(${expr}, 0) = ANY(${filter.include}::int[])`
+    : Prisma.empty;
+  const exclude = filter.exclude.length
+    ? Prisma.sql` AND COALESCE(${expr}, 0) <> ALL(${filter.exclude}::int[])`
+    : Prisma.empty;
+  return Prisma.sql`${include}${exclude}`;
+}
 
 export function parseInboxSegmentFilter(
   raw: string[],
@@ -368,7 +411,7 @@ function buildSegmentSql(
 export function buildConversationSegmentSql(
   filter: InboxSegmentFilter,
 ): Prisma.Sql {
-  return buildSegmentSql(filter, true);
+  return Prisma.sql`${buildSegmentSql(filter, true)}${idFilterSql(Prisma.sql`c.assigned_user_id`, filter.assignees)}${idFilterSql(INBOX_LEAD_STATUS_SQL, filter.statuses)}`;
 }
 export function buildContactSegmentSql(filter: InboxSegmentFilter): Prisma.Sql {
   return buildSegmentSql(filter, false);
