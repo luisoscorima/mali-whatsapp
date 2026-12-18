@@ -43,6 +43,30 @@ describe('Education lead cycle creation', () => {
     expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 27 } }));
   });
 
+  it('recibe de ONE los datos del cliente: nombre confirmado, correo y DNI solo si faltan, nunca el celular', async () => {
+    const update = jest.fn();
+    const contact = { id: 3, area: 'educacion', name: 'Anita 🌸', last_name: '', email: 'ya@tiene.pe', dni: '11111111' };
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const tx = {
+      education_lead_cycles: { findUnique: async () => ({ area: 'educacion', contact }) },
+      contacts: { findFirst, update, findUnique: async () => null },
+      contact_attributes: { findFirst: async () => null, create: jest.fn(), upsert: jest.fn(), updateMany: async () => ({ count: 1 }) },
+      audit_logs: { create: jest.fn() },
+    };
+    const service = new EducationLeadWorkflowService({ $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } as never);
+    const input = { name: 'Ana', last_name: 'Paz', email: 'ANA@mail.pe', dni: '72921560' };
+    await expect(service.applyContactFromOne(27, input)).resolves.toEqual({ changed: true });
+    expect(update.mock.calls[0][0]).toEqual({ where: { id: 3 }, data: { name: 'Ana', last_name: 'Paz', updated_at: expect.any(Date) } });
+    // Correo y DNI de otro contacto: no se copian ni fallan.
+    Object.assign(contact, { name: 'Ana', last_name: 'Paz', email: null, dni: null });
+    findFirst.mockResolvedValue({ id: 99 });
+    await expect(service.applyContactFromOne(27, input)).resolves.toEqual({ changed: false, reason: 'sin_cambio' });
+    contact.dni = '11111111';
+    findFirst.mockResolvedValue(null);
+    await service.applyContactFromOne(27, input);
+    expect(update.mock.calls[1][0].data).toEqual({ email: 'ana@mail.pe', updated_at: expect.any(Date) });
+  });
+
   const now = new Date('2026-09-23T12:00:00Z');
   const origin = {
     id: 7, area: 'educacion_ep', contact_id: 10, channel: 'meta_lead_form',

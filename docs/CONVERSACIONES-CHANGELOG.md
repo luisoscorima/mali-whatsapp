@@ -2,6 +2,10 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-18 — El asesor de Educación ve solo sus chats
+
+- Lista, búsqueda, detalle, contactos, alertas y avisos en vivo se limitan a los chats asignados o con un ciclo suyo. Los demás roles no cambian.
+
 ## 2026-12-17 — «Reportar pago» desde imágenes
 
 - Las imágenes del chat muestran «Reportar pago» (antes «Adjuntar comprobante») si el ciclo está en Promesa de compra, Pago reportado o Venta exitosa. Si ONE no responde, vale la etapa del chat.

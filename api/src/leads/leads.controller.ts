@@ -17,7 +17,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ProvisionedGuard } from '../auth/guards/provisioned.guard';
 import type { ApiResponse, AuthUser } from '../auth/auth.types';
 import { assertCanManageLeads } from '../auth/permission.util';
-import { IsObject, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsObject, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { parseCategorySlugs } from '../config/category-scope';
 import { LeadsService } from './leads.service';
 import { EducationLeadWorkflowService } from './education-lead-workflow.service';
@@ -34,6 +34,8 @@ class CompletePaymentDataDto {
   @IsOptional() @IsString() @MaxLength(20) documentId?: string;
   @IsOptional() @IsString() @MaxLength(20) phone?: string;
   @IsOptional() @IsString() @MaxLength(180) email?: string;
+  @IsOptional() @IsString() @MaxLength(20) documentType?: string;
+  @IsOptional() @IsString() @MaxLength(20) gender?: string;
 }
 
 class PaymentOptionsDto {
@@ -41,11 +43,15 @@ class PaymentOptionsDto {
   @IsOptional() @IsString() person_id?: string;
   @IsOptional() @IsBoolean() same_as_contact?: boolean;
   @IsOptional() @IsObject() person?: object;
+  /** Horarios de Cursos de Arte de esa sede (copia de SIGE en MALI ONE). */
+  @IsOptional() @IsString() @MaxLength(64) sede_id?: string;
 }
 
 class AssociatePaymentDto {
   @IsOptional() @IsString() @MaxLength(120) correctedFromId?: string;
   @IsOptional() @IsObject() item?: object;
+  /** Varios horarios de una sede en un mismo pago. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsObject({ each: true }) lines?: object[];
   @IsOptional() @IsInt() @Min(1) proofMessageId?: number;
   @IsOptional() @IsString() @MaxLength(120) participantId?: string;
   @IsInt() @Min(1) waCycleId!: number;
@@ -690,6 +696,7 @@ export class LeadsController {
     const payment = await this.maliOnePayments.associate({
       correctedFromId: body.correctedFromId,
       item: body.item,
+      lines: body.lines,
       proofImage: body.proofMessageId
         ? await this.educationWorkflow.paymentProof(body.waCycleId, body.proofMessageId)
         : body.proofImage,

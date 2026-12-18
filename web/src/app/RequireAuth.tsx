@@ -38,5 +38,18 @@ export function RequireAuth() {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />
   }
 
+  if (user.roleSlug === 'cajero') {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+        <p>Tu rol es Cajero. Trabajas en MALI ONE, en CRM Educación.</p>
+        <button type="button" className="underline" onClick={() => {
+          void apiClient.logout().finally(() => window.location.assign('/login'))
+        }}>
+          Cerrar sesión
+        </button>
+      </main>
+    )
+  }
+
   return <Outlet context={{ user, setUser }} />
 }

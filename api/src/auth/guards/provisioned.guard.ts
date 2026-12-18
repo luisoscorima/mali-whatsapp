@@ -14,6 +14,12 @@ export class ProvisionedGuard implements CanActivate {
     if (!user) {
       return true;
     }
+    // Sin permisos no basta: hay rutas que solo piden cuenta con acceso.
+    if (user.roleSlug === 'cajero') {
+      throw new ForbiddenException(
+        'El rol Cajero trabaja en MALI ONE > CRM Educación, no en MALI WhatsApp.',
+      );
+    }
     if (user.isMaster || user.isProvisioned) {
       return true;
     }

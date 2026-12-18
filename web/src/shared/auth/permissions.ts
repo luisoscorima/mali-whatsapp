@@ -37,7 +37,8 @@ export function userHasPermission(
 ): boolean {
   if (!user) return false
   if (user.isMaster || user.isBootstrapAdmin) return true
-  if (Array.isArray(user.permissions) && user.permissions.length > 0) {
+  // Con rol, la lista manda aunque esté vacía (Cajero).
+  if (Array.isArray(user.permissions) && (user.permissions.length > 0 || user.roleSlug)) {
     return user.permissions.includes(code)
   }
   // Sesión antigua sin permissions[]: aproximar con flags legacy
@@ -112,5 +113,6 @@ export const ROLE_OPTIONS = [
   { slug: 'gestor', label: 'Gestor' },
   { slug: 'supervisor', label: 'Supervisor' },
   { slug: 'coordinador', label: 'Coordinador' },
+  { slug: 'cajero', label: 'Cajero' },
   { slug: 'master', label: 'Master (TI)' },
 ] as const

@@ -27,6 +27,8 @@ export type BusinessAccessScope = {
   segmentInclude: SegmentAccessRef[] | null;
   /** Contactos con cualquiera de estos segmentos quedan ocultos. */
   segmentExclude: SegmentAccessRef[];
+  /** Asesor de Educación: solo sus chats y clientes asignados. */
+  ownUserId?: number;
 };
 
 export const businessAccessContext = new AsyncLocalStorage<

@@ -2,6 +2,18 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-18 — «Qué compra» igual que en MALI ONE
+
+- «Reportar pago» muestra el formulario según la línea del ciclo; si el ciclo es general, el asesor la elige.
+- Cursos de Arte: sede, períodos (varios), curso y horarios (varios) de la copia de SIGE en MALI ONE. Extensión Profesional: programa, curso, versión (o inicio en Cursos Libres) y modalidad.
+- `payments/options` acepta `sede_id` y `payments/associate` acepta `lines`. Necesita la versión de MALI ONE con esos campos: publicar junto con MALI ONE.
+
+## 2026-12-18 — Datos del alumno y del contacto al reportar pago
+
+- «Reportar pago» pide tipo de documento y género del alumno, como MALI ONE. Si el documento ya tiene ficha en ONE, pregunta antes de usarla.
+- `PATCH /api/crm/education/cycles/:id/contact`: cuando el cliente es el alumno, ONE actualiza nombre y apellido del contacto; correo y DNI solo si están vacíos (ninguno se copia si ya es de otro contacto). No toca celular, `opt_in` ni `opt_in_email`. El nombre anterior queda en `audit_logs` (`contact.updated_from_one`).
+- Publicar junto con MALI ONE.
+
 ## 2026-12-18 — El asesor asignado reporta el pago de su ciclo
 
 - «Reportar pago» (estado, imagen del chat y visor), el pago vinculado y el panel de ONE ya no exigen el permiso de leads: basta ser el asesor asignado al ciclo (`education_lead_cycles.assigned_user_id`). Quien gestiona leads sigue pudiendo en cualquier ciclo de su área.

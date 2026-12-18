@@ -160,6 +160,8 @@ KPI de primera respuesta para la vitrina MALI ONE. Query: `area` (`all` / `educa
 
 ### Gestión de leads Educación
 
+- `GET /api/crm/education/users`: usuarios de todas las áreas con rol, categorías y líneas de Educación. `editable` = pertenece a Educación y no es Master.
+- `PATCH /api/crm/education/users/:id`: `{ role_slug?, team?: "ca"|"ep", actor_email }`. El actor debe ser coordinador o Master, y no puede cambiarse a sí mismo. `team` cambia CA por EP y conserva general y zonas.
 - `GET /api/crm/education/management-catalogs`: usuarios habilitados por área y estados activos por área.
 - `PATCH /api/crm/education/contacts/:id/management?area=educacion[_ca|_ep]`: `{ assigned_user_id?: number, lead_status_id?: number|null, lead_id?: number, actor_email?: string }`. Actualiza el ciclo indicado (o el actual si no se envía `lead_id`) y refleja la asignación en el chat, si existe. Enviar el mismo `assigned_user_id` confirma el asesor retenido tras un reingreso; otro ID lo reasigna directamente. `assigned_user_id: null` se rechaza.
 - **RQ0017 — candado a venta exitosa:** si el nuevo estado es `venta_exitosa` o `convertido`, la ficha debe tener nombre y apellido usables, DNI, email, teléfono o identidad WhatsApp, y categoría (program_id del ciclo o área CA/EP). Si falta algo → `400` con cuerpo `{ code: "missing_fields", message, missing_fields: ["dni"|"email"|"nombre"|"apellido"|"telefono"|"categoria", ...] }`. El ciclo **no** cambia de estado. Completar la ficha (`PATCH` contacto) y reintentar.

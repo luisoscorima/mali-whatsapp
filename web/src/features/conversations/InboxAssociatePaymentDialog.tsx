@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
 import { notify } from '@/shared/notify'
+import { InboxPurchaseFields, type Purchase, type PurchaseOptions, type SoldItem } from './InboxPurchaseFields'
+import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import {
   Dialog,
   DialogBody,
@@ -12,14 +14,11 @@ import {
   DialogTitle,
 } from '@/shared/ui/shadcn/dialog'
 
-type PaymentOptions = {
+type PaymentOptions = PurchaseOptions & {
   observed: Array<{ id: string; amount: number; code: string; method: string | null; note: string;
-    item: { catalogRef: string; schedule?: string; sede?: string; version?: string; modality?: string } | null }>
+    item: SoldItem | null; items?: SoldItem[] }>
   members: { id: string; name: string }[]
   contactId: string
-  cursos: { id: string; nombre: string; horario?: string }[]
-  programas: { id: string; nombre: string }[]
-  sedes: { nombre: string; slug: string }[]
 }
 
 type PaymentCycle = {
@@ -31,8 +30,16 @@ type PaymentCycle = {
   ficha_url: string | null
   payment_data: { participantId: string; participant: string | null; missing: string[] }
 }
+/** Mismas listas que MALI ONE (`packages/shared/src/educacion-leads.ts`). */
+const DOCUMENT_TYPES = { dni: 'DNI', ce: 'Carné de extranjería', pasaporte: 'Pasaporte' }
+const GENDERS = { femenino: 'Femenino', masculino: 'Masculino', otro: 'Otro' }
+const selectFields: Record<string, Record<string, string>> = { documentType: DOCUMENT_TYPES, gender: GENDERS }
+const choicesOf = (values: Record<string, string>) =>
+  Object.entries(values).map(([id, label]) => <option key={id} value={id}>{label}</option>)
+
 const paymentFields = [
   ['nombre', 'name', 'Nombres'], ['apellido', 'lastName', 'Apellidos'],
+  ['tipo de documento', 'documentType', 'Tipo de documento'], ['género', 'gender', 'Género'],
   ['documento', 'documentId', 'Documento'], ['celular', 'phone', 'Celular'], ['correo', 'email', 'Correo'],
 ] as const
 
@@ -193,7 +200,7 @@ export function InboxAssociatePaymentDialog({
   const [options, setOptions] = useState<PaymentOptions>()
   const [creating, setCreating] = useState(false)
   const [correction, setCorrection] = useState('')
-  function selectReport(id: string, values: PaymentOptions, current: PaymentCycle | null) {
+  function selectReport(id: string, values: PaymentOptions) {
     const report = values.observed.find(r => r.id === id)
     setCorrection(id)
     setCode(report?.code ?? '')
@@ -202,23 +209,22 @@ export function InboxAssociatePaymentDialog({
     setNote('')
     setHits([])
     setSelectedCode(null)
-    const program = current?.category === 'ep'
-    const course = (program ? values.programas : values.cursos).find(x => x.nombre === current?.interest_course)
-    const item = report?.item
-    setCatalog(item?.catalogRef.split(':')[1] ?? course?.id ?? '')
-    setSchedule(program ? item?.version ?? '' : item?.schedule ?? values.cursos.find(x => x.id === course?.id)?.horario ?? '')
-    setSede(program ? item?.modality ?? '' : item?.sede ?? values.sedes.find(x => [x.slug, x.nombre].includes(current?.interest_sede ?? ''))?.nombre ?? '')
   }
-  const [catalog, setCatalog] = useState('')
-  const [schedule, setSchedule] = useState('')
-  const [sede, setSede] = useState('')
-  const ep = cycle?.category === 'ep'
-  const choices = (ep ? options?.programas : options?.cursos) ?? []
-  async function changeParticipant(input: object) {
+  const [purchase, setPurchase] = useState<Purchase>(null)
+  const { confirm, confirmDialog } = useConfirmDialog()
+  async function changeParticipant(input: { person?: object; [key: string]: unknown }): Promise<void> {
     setBusy(true)
     try {
       const result = await apiClient.post('/api/leads/payments/options', { waCycleId: cycleId, ...input })
-      if (!result.ok) return notify.error(result.error)
+      if (!result.ok && result.code === 'document_exists') {
+        const ok = await confirm({
+          title: 'Ese documento ya tiene ficha', description: result.error,
+          confirmLabel: 'Usar esa ficha', cancelLabel: 'Corregir documento',
+        })
+        if (ok) await changeParticipant({ person: { ...input.person, use_existing: true } })
+        return
+      }
+      if (!result.ok) { notify.error(result.error); return }
       setCreating(false)
       setRefresh(value => value + 1)
     } finally { setBusy(false) }
@@ -238,7 +244,7 @@ export function InboxAssociatePaymentDialog({
       if (!response.ok) { setProblem(response.error); return }
       const values = response.data
       setOptions(values)
-      selectReport(values.observed[0]?.id ?? '', values, current)
+      selectReport(values.observed[0]?.id ?? '', values)
       setCycle(current)
       setEditing(Boolean(result.data.cycle?.payment_data?.missing.length))
     }).catch(() => {
@@ -351,8 +357,7 @@ export function InboxAssociatePaymentDialog({
         correctedFromId: correction || undefined,
         proofMessageId,
         proofImage: !proofMessageId && upload ? upload.slice(upload.indexOf(',') + 1) : undefined,
-        item: { catalog_ref: (ep ? 'programa:' : 'curso:') + catalog,
-          ...(ep ? { version: schedule, modality: sede } : { schedule, sede }) },
+        ...purchase?.body,
         ...(withoutMethod
           ? { withoutTreasuryMethod: withoutMethod, note: note.trim() || undefined }
           : {}),
@@ -379,11 +384,12 @@ export function InboxAssociatePaymentDialog({
   const selectedHit = hits.find((h) => h.transactionCode === selectedCode)
   const selectedKind = selectedHit ? settlementKindOf(selectedHit) : null
   const selectedBlocked = !withoutMethod && selectedKind === 'negative'
-  const canSubmit = Boolean(catalog && schedule.trim() && sede && !creating && (!proofUrl || proofMessageId)) &&
+  const canSubmit = Boolean(purchase && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
     (Boolean(selectedCode) || code.trim().length >= 4)
 
   const preview = proofUrl || upload
+  const observed = options?.observed.find(r => r.id === correction)
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
   const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
   const family = <div className="space-y-2 text-sm">
@@ -404,9 +410,18 @@ export function InboxAssociatePaymentDialog({
     }}>
       <input className={field} name="name" placeholder="Nombres" required />
       <input className={field} name="last_name" placeholder="Apellidos" required />
+      <select className={field} name="document_type" aria-label="Tipo de documento" defaultValue="" required>
+        <option value="" disabled>Tipo de documento…</option>
+        {choicesOf(DOCUMENT_TYPES)}
+      </select>
       <input className={field} name="document_id" placeholder="Documento" pattern="[a-zA-Z0-9]{8,12}" required />
+      <select className={field} name="gender" aria-label="Género" defaultValue="" required>
+        <option value="" disabled>Género…</option>
+        {choicesOf(GENDERS)}
+      </select>
       <button type="submit" disabled={busy} className="underline">Guardar participante</button>
     </form>}
+    {confirmDialog}
   </div>
 
   if (loading || editing || problem) return (
@@ -425,13 +440,16 @@ export function InboxAssociatePaymentDialog({
                   event.preventDefault()
                   void complete(event.currentTarget)
                 }}>
-                  {paymentFields.filter(([field]) => data.missing.includes(field)).map(([, key, label]) =>
+                  {paymentFields.filter(([name]) => data.missing.includes(name)).map(([, key, label]) =>
                     <label key={key} className="block text-sm">
                       {label} del {key === 'phone' || key === 'email' ? 'contacto' : 'participante'}
-                      <input className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" name={key} required
+                      {selectFields[key] ? <select className={field} name={key} defaultValue="" required disabled={busy}>
+                        <option value="" disabled>Elige…</option>
+                        {choicesOf(selectFields[key])}
+                      </select> : <input className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2" name={key} required
                         type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
                         pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined}
-                        maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} disabled={busy} />
+                        maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} disabled={busy} />}
                     </label>)}
                 </form>
           </>}
@@ -466,30 +484,15 @@ export function InboxAssociatePaymentDialog({
           <div className="space-y-3">
           {family}
           {options && options.observed.length > 0 && <label className="block text-sm">Observaciones de Caja
-            <select className={field} value={correction} disabled={busy} onChange={event => selectReport(event.target.value, options, cycle)}>
+            <select className={field} value={correction} disabled={busy} onChange={event => selectReport(event.target.value, options)}>
               {options.observed.map(r => <option key={r.id} value={r.id}>{r.code} · S/ {r.amount} · {r.note}</option>)}
               <option value="">Reportar otro pago</option>
             </select>
             {options.observed.find(r => r.id === correction)?.note}
           </label>}
-          <label className="block text-sm">{ep ? 'Programa' : 'Curso'}
-            <select className={field} value={catalog} onChange={event => {
-              setCatalog(event.target.value)
-              setSchedule(ep ? '' : options?.cursos.find(x => x.id === event.target.value)?.horario ?? '')
-            }}>
-              <option value="">Elige…</option>
-              {choices.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-            </select>
-          </label>
-          <label className="block text-sm">{ep ? 'Versión' : 'Horario'}
-            <input className={field} value={schedule} onChange={event => setSchedule(event.target.value)} />
-          </label>
-          <label className="block text-sm">{ep ? 'Modalidad' : 'Sede'}
-            <select className={field} value={sede} onChange={event => setSede(event.target.value)}>
-              <option value="">Elige…</option>
-              {(ep ? ['presencial', 'virtual', 'hibrida'] : options?.sedes.map(x => x.nombre))?.map(x => <option key={x}>{x}</option>)}
-            </select>
-          </label>
+          {options && cycle && <InboxPurchaseFields key={correction} cycleId={cycleId} category={cycle.category} options={options}
+            interestCourse={cycle.interest_course} interestSede={cycle.interest_sede} disabled={busy} onChange={setPurchase}
+            reported={observed?.items ?? (observed?.item ? [observed.item] : [])} />}
           {proofUrl ? (
             <p className="text-sm">
               Comprobante adjunto ·{' '}
@@ -672,7 +675,7 @@ export function InboxAssociatePaymentDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <p className="text-sm">{participant} · {choices.find(x => x.id === catalog)?.nombre || 'Elige curso o programa'} · {schedule} · {sede} · S/ {amount}</p>
+          <p className="text-sm">{participant} · {purchase?.label || 'Elige curso o programa'} · S/ {amount}</p>
           <DialogClose disabled={busy}>Cancelar</DialogClose>
           <button
             type="button"

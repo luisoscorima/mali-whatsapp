@@ -1,4 +1,5 @@
-import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, ValidateIf, Matches, MaxLength, Min } from 'class-validator';
+import { ROLE_SLUGS } from '../../auth/roles';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, ValidateIf, Matches, MaxLength, Min } from 'class-validator';
 
 /** Etapa decidida en MALI ONE para un ciclo de Educación. */
 export class CrmEducationStageDto {
@@ -25,6 +26,21 @@ export class CrmEducationAssigneeDto {
   @IsString()
   @MaxLength(180)
   actor_email?: string;
+}
+
+/** Cliente que también es el alumno, con datos confirmados en MALI ONE. */
+export class CrmEducationContactDto {
+  @IsOptional() @IsString() @MaxLength(150) name?: string | null;
+  @IsOptional() @IsString() @MaxLength(150) last_name?: string | null;
+  @IsOptional() @IsString() @MaxLength(255) email?: string | null;
+  @IsOptional() @IsString() @MaxLength(32) dni?: string | null;
+}
+
+/** Rol y equipo decididos en MALI ONE > CRM Educación. */
+export class CrmEducationUserDto {
+  @IsOptional() @IsIn([...ROLE_SLUGS]) role_slug?: string;
+  @IsOptional() @IsIn(['ca', 'ep']) team?: 'ca' | 'ep';
+  @IsString() @MaxLength(120) actor_email!: string;
 }
 
 export class CrmEducationCycleIdsDto {

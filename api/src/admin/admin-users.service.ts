@@ -28,6 +28,7 @@ import {
   explicitEducationCategories,
   UserAreasService,
 } from '../users/user-areas.service';
+import { formatAdvisorLabel } from '../users/advisor-label.util';
 import type {
   AdminOnlineUsersResult,
   AdminUserDetail,
@@ -235,6 +236,81 @@ export class AdminUsersService {
       areas.delete(row.business_area.slug);
       return { ...mapUserRow(row), extra_areas: [...areas], categories: [...categories] };
     });
+  }
+
+  /** Personas para MALI ONE > CRM Educación: rol, equipo y acceso en Educación. ONE autoriza con esta copia. */
+  async educationDirectory() {
+    const [users, rows] = await Promise.all([
+      this.list(),
+      this.prisma.users.findMany({
+        select: {
+          id: true,
+          first_name: true,
+          last_name: true,
+          is_provisioned: true,
+          memberships: {
+            where: { active: true, business_area: { slug: 'educacion', active: true } },
+            select: {
+              role_slug: true,
+              lines: { select: { line: { select: { label: true } } } },
+              line_exclusions: { select: { line: { select: { label: true } } } },
+            },
+          },
+        },
+      }),
+    ]);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return users.flatMap((user) => {
+      const row = byId.get(user.id);
+      if (!row) return [];
+      const membership = row.memberships[0];
+      const role = user.is_master ? 'master' : membership?.role_slug ?? user.role_slug;
+      return [{
+        id: user.id,
+        email: user.email.toLowerCase(),
+        name: formatAdvisorLabel({ ...row, email: user.email }),
+        // Sin acceso concedido en mali-whatsapp tampoco hay rol.
+        role: row.is_provisioned || user.is_master ? role : null,
+        area: user.area,
+        extra_areas: user.extra_areas,
+        categories: user.categories,
+        include_lines: membership?.lines.map(({ line }) => line.label) ?? [],
+        exclude_lines: membership?.line_exclusions.map(({ line }) => line.label) ?? [],
+        editable: Boolean(membership) && !user.is_master,
+      }];
+    });
+  }
+
+  /** MALI ONE mueve a alguien de Educación de rol o de equipo (CA o EP). General y zonas no cambian. */
+  async updateFromOne(id: number, input: {
+    role_slug?: string;
+    team?: 'ca' | 'ep';
+    actor_email: string;
+  }) {
+    const directory = await this.educationDirectory();
+    const actor = directory.find(
+      (user) => user.email === normalizeEmail(input.actor_email),
+    );
+    if (!actor || !['coordinador', 'master'].includes(actor.role ?? '')) {
+      throw new ForbiddenException('Solo coordinación cambia roles y equipos');
+    }
+    const target = directory.find((user) => user.id === id);
+    if (!target) throw new NotFoundException('Usuario no encontrado');
+    if (!target.editable) {
+      throw new ForbiddenException('Este usuario se administra en mali-whatsapp');
+    }
+    if (actor.id === id) throw new ForbiddenException('No puedes cambiar tu propio rol o equipo');
+    if (input.role_slug === 'master') throw new ForbiddenException('El rol Master se da en mali-whatsapp');
+    const current = await this.getById(id);
+    await this.update({ id: actor.id, email: actor.email, area: actor.area } as AuthUser, id, {
+      area: current.area,
+      extra_areas: current.extra_areas,
+      role_slug: input.role_slug ?? target.role,
+      categories: input.team
+        ? [...current.categories.filter((slug) => slug !== 'ca' && slug !== 'ep'), input.team]
+        : undefined,
+    } as UpdateAdminUserDto);
+    return (await this.educationDirectory()).find((user) => user.id === id);
   }
 
   async getById(id: number): Promise<AdminUserDetail> {

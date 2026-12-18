@@ -10,6 +10,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { AdminUsersService } from '../admin/admin-users.service';
 import { CrmServiceTokenGuard } from './crm-service-token.guard';
 import { CrmService } from './crm.service';
 import {
@@ -25,7 +26,7 @@ import { CrmEnsureAttributeDefinitionsDto } from './dto/crm-ensure-attribute-def
 import { CrmIngestOriginDto } from './dto/crm-ingest-origin.dto';
 import { CrmPatchContactDto } from './dto/crm-patch-contact.dto';
 import { ownerReview } from '../leads/education-owner-review';
-import { CrmEducationAssigneeDto, CrmEducationCycleIdsDto, CrmEducationStageDto } from './dto/crm-education-stage.dto';
+import { CrmEducationAssigneeDto, CrmEducationContactDto, CrmEducationCycleIdsDto, CrmEducationStageDto, CrmEducationUserDto } from './dto/crm-education-stage.dto';
 import { CrmSyncContactDto } from './dto/crm-sync-contact.dto';
 import { CrmSendTemplateDto } from './dto/crm-send-template.dto';
 import { LeadsService } from '../leads/leads.service';
@@ -126,6 +127,7 @@ export class CrmController {
     private readonly leads: LeadsService,
     private readonly educationWorkflow: EducationLeadWorkflowService,
     private readonly prisma: PrismaService,
+    private readonly adminUsers: AdminUsersService,
   ) {}
 
   /** Fase 4: reenvía a MALI ONE las llegadas históricas por tandas. Sin apply=1 solo cuenta. */
@@ -339,6 +341,17 @@ export class CrmController {
     return { ok: true, data: await this.educationWorkflow.catalogs(readOnly === '1') };
   }
 
+  /** Personas con su rol y equipo: MALI ONE autoriza el CRM Educación con esta lista. */
+  @Get('education/users')
+  async educationUsers() {
+    return { ok: true, data: await this.adminUsers.educationDirectory() };
+  }
+
+  @Patch('education/users/:id')
+  async educationUpdateUser(@Param('id', ParseIntPipe) id: number, @Body() body: CrmEducationUserDto) {
+    return { ok: true, data: await this.adminUsers.updateFromOne(id, body) };
+  }
+
   @Get('education/statuses')
   async educationStatuses() {
     const statuses = await this.leads.listStatuses('educacion', {
@@ -380,6 +393,12 @@ export class CrmController {
         cycleId: id, stageSlug: body.stage_slug, actorEmail: body.actor_email,
       }),
     };
+  }
+
+  /** Datos confirmados del cliente cuando él mismo es el alumno (cola de sincronización ONE → WA). */
+  @Patch('education/cycles/:id/contact')
+  async educationCycleContact(@Param('id', ParseIntPipe) id: number, @Body() body: CrmEducationContactDto) {
+    return { ok: true, data: await this.educationWorkflow.applyContactFromOne(id, body) };
   }
 
   /** Asesor decidido en MALI ONE (cola de sincronización ONE → WA). */

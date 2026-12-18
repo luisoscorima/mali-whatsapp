@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ownerReview } from './education-owner-review';
+import { upsertContactAttributeAuthoritative } from '../contacts/contact-attribute.util';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
@@ -38,6 +39,7 @@ import {
   conversationAccessWhere,
   segmentAccessContactWhere,
 } from '../config/business-scope';
+import { currentBusinessAccess } from '../business-model/business-access.context';
 import { MaliOneOpportunityLinkService } from './mali-one-opportunity-link.service';
 import { MaliOneChannelEventService } from './mali-one-channel-event.service';
 import { educationArrivalEvent } from './education-arrival-event.util';
@@ -1465,6 +1467,52 @@ export class EducationLeadWorkflowService {
   }
 
   /**
+   * El cliente es el alumno y ONE confirmó sus datos al reportar el pago: actualiza nombre y apellido;
+   * correo y DNI solo llenan vacíos. El celular y los permisos de envío no se tocan.
+   */
+  async applyContactFromOne(cycleId: number, input: {
+    name?: string | null; last_name?: string | null; email?: string | null; dni?: string | null;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const cycle = await tx.education_lead_cycles.findUnique({
+        where: { id: cycleId },
+        select: { area: true, contact: { select: { id: true, area: true, name: true, last_name: true, email: true, dni: true } } },
+      });
+      if (!cycle) throw new NotFoundException('Ciclo no encontrado');
+      const { contact } = cycle;
+      const name = input.name?.trim();
+      const lastName = input.last_name?.trim();
+      const email = input.email?.trim().toLowerCase();
+      const dni = input.dni?.trim();
+      // Correo y DNI son únicos por área: si ya son de otro contacto no se copian (fallaría y ONE reintentaría sin fin).
+      const freeEmail = email && !contact.email?.trim() && !(await tx.contacts.findFirst({
+        where: { area: contact.area, email, id: { not: contact.id } }, select: { id: true },
+      }));
+      const freeDni = dni && !contact.dni?.trim() && !(await tx.contacts.findFirst({
+        where: { area: contact.area, dni, id: { not: contact.id } }, select: { id: true },
+      }));
+      const data = {
+        ...(name && name !== contact.name ? { name } : {}),
+        ...(lastName && lastName !== contact.last_name ? { last_name: lastName } : {}),
+        ...(freeEmail ? { email } : {}),
+        ...(freeDni ? { dni } : {}),
+      };
+      if (!Object.keys(data).length) return { changed: false, reason: 'sin_cambio' };
+      await tx.contacts.update({ where: { id: contact.id }, data: { ...data, updated_at: new Date() } });
+      if (data.dni) await upsertContactAttributeAuthoritative(tx, contact.id, 'dni', data.dni);
+      await tx.audit_logs.create({ data: {
+        event_type: 'contact.updated_from_one',
+        message: `Datos del cliente confirmados en MALI ONE (ciclo ${cycleId})`,
+        actor_email: 'MALI ONE',
+        area: cycle.area,
+        // Nombre anterior, para poder deshacerlo.
+        meta: { contact_id: contact.id, cycle_id: cycleId, fields: Object.keys(data), previous_name: contact.name, previous_last_name: contact.last_name },
+      } });
+      return { changed: true };
+    });
+  }
+
+  /**
    * Asesor decidido en MALI ONE (se empareja por correo). Igual valor = sin cambio, así no hay eco.
    * Repara los chats del mismo programa incluso cuando el ciclo ya tiene el asesor correcto.
    */
@@ -1765,6 +1813,7 @@ export class EducationLeadWorkflowService {
         cycle: {
           closed_at: null,
           ...(segmentWhere ? { contact: { is: segmentWhere } } : {}),
+          ...(currentBusinessAccess()?.ownUserId ? { assigned_user_id: user.id } : {}),
         },
         ...categoryFilter,
       },

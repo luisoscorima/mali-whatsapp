@@ -39,7 +39,14 @@ Ver `PermissionCode` en `api/src/auth/roles/permission-codes.ts`.
 | `gestor` | Gestor |
 | `supervisor` | Supervisor |
 | `coordinador` | Coordinador |
+| `cajero` | Cajero — sin permisos en WhatsApp; trabaja en MALI ONE > CRM Educación > Caja |
 | `master` | Master (TI) — suele ir con `is_master` |
+
+## MALI ONE
+
+El rol y el equipo (categoría CA o EP) de Educación también se cambian desde MALI ONE > CRM Educación > «Asesores disponibles». Se guardan aquí, y ONE los copia cada minuto.
+
+`asesor_comercial` en Educación ve solo los chats y contactos asignados a él o con un ciclo suyo (`ownUserId` en `business-scope.ts`).
 
 ## Fuera de alcance v1
 

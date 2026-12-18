@@ -60,7 +60,9 @@ export function inboxRoomsForUser(user: AuthUser): string[] {
       : [`area:${user.area}`];
   // Por sala no se puede saber si la fila pasa el ACL de segmentos: a esos
   // sockets se les avisa para que recarguen por la API, ya filtrada.
+  // Igual con el asesor que solo ve sus chats.
   const segmentAcl =
+    Boolean(access?.ownUserId) ||
     Boolean(access?.segmentInclude?.length) ||
     Boolean(access?.segmentExclude.length);
   return segmentAcl ? rooms.map((room) => ACL_ROOM_PREFIX + room) : rooms;

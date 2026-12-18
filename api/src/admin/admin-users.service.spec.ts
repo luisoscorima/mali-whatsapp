@@ -60,3 +60,47 @@ describe('AdminUsersService directory filters', () => {
     expect(findMany).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('AdminUsersService cambios desde MALI ONE', () => {
+  const person = (id: number, role: string | null, more: object = {}) => ({
+    id, email: `u${id}@mali.pe`, name: `u${id}`, role, area: 'educacion', extra_areas: [],
+    categories: ['general', 'ca', 'sur'], include_lines: [], exclude_lines: [], editable: true, ...more,
+  });
+  function build() {
+    const service = new AdminUsersService({} as never, {} as never, {} as never, {} as never);
+    jest.spyOn(service, 'educationDirectory').mockResolvedValue([
+      person(1, 'coordinador'), person(2, 'asesor_comercial'), person(3, 'master', { editable: false }),
+    ] as never);
+    jest.spyOn(service, 'getById').mockResolvedValue({
+      area: 'educacion', extra_areas: ['pam'], categories: ['general', 'ca', 'sur'],
+    } as never);
+    const update = jest.spyOn(service, 'update').mockResolvedValue({} as never);
+    return { service, update };
+  }
+
+  it('mover de equipo cambia CA por EP y conserva general, zonas, rol y áreas', async () => {
+    const { service, update } = build();
+    await service.updateFromOne(2, { team: 'ep', actor_email: 'U1@mali.pe' });
+    expect(update.mock.calls[0][2]).toEqual({
+      area: 'educacion', extra_areas: ['pam'], role_slug: 'asesor_comercial', categories: ['general', 'sur', 'ep'],
+    });
+  });
+
+  it('cambiar el rol no toca las categorías', async () => {
+    const { service, update } = build();
+    await service.updateFromOne(2, { role_slug: 'cajero', actor_email: 'u1@mali.pe' });
+    expect(update.mock.calls[0][2]).toMatchObject({ role_slug: 'cajero', categories: undefined });
+  });
+
+  it.each([
+    ['un asesor no cambia a nadie', 1, { role_slug: 'cajero', actor_email: 'u2@mali.pe' }],
+    ['nadie cambia su propio rol', 1, { role_slug: 'cajero', actor_email: 'u1@mali.pe' }],
+    ['un master no se toca', 3, { role_slug: 'cajero', actor_email: 'u1@mali.pe' }],
+    ['no se da el rol Master', 2, { role_slug: 'master', actor_email: 'u1@mali.pe' }],
+    ['correo desconocido', 2, { role_slug: 'cajero', actor_email: 'x@mali.pe' }],
+  ])('%s', async (_name, id, input) => {
+    const { service, update } = build();
+    await expect(service.updateFromOne(id, input)).rejects.toThrow();
+    expect(update).not.toHaveBeenCalled();
+  });
+});

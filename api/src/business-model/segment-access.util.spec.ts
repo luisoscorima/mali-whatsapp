@@ -4,7 +4,7 @@ import {
   type BusinessAccessScope,
   type SegmentAccessRef,
 } from './business-access.context';
-import { conversationAccessWhere, segmentAccessContactWhere } from '../config/business-scope';
+import { conversationAccessPredicate, conversationAccessWhere, segmentAccessContactWhere } from '../config/business-scope';
 import {
   auditContactSegmentAccessSql,
   contactHasGrantedSegmentSql,
@@ -40,6 +40,30 @@ function scope(partial: {
 function withAccess<T>(access: BusinessAccessScope | undefined, fn: () => T): T {
   return businessAccessContext.run(access, fn);
 }
+
+describe('asesor de Educación', () => {
+  const own = { ...scope({}), ownUserId: 7 };
+
+  it('solo abre chats asignados a él o con un ciclo abierto suyo', () => {
+    expect(withAccess(own, conversationAccessWhere).AND).toEqual([
+      { OR: [
+        { assigned_user_id: 7 },
+        { education_lead_links: { some: { unlinked_at: null, cycle: { closed_at: null, assigned_user_id: 7 } } } },
+      ] },
+    ]);
+    expect(withAccess(own, () => conversationAccessPredicate('c')).sql).toContain('c.assigned_user_id = ');
+    expect(withAccess(own, segmentAccessContactWhere)).toEqual({ OR: [
+      { conversations: { some: { assigned_user_id: 7 } } },
+      { education_lead_cycles: { some: { assigned_user_id: 7 } } },
+      { conversations: { none: {} }, education_lead_cycles: { none: {} } },
+    ] });
+  });
+
+  it('los demás roles no se recortan por asignación', () => {
+    expect(withAccess(scope({}), conversationAccessWhere).AND).toBeUndefined();
+    expect(withAccess(scope({}), () => conversationAccessPredicate('c')).sql).not.toContain('assigned_user_id');
+  });
+});
 
 describe('ACL de segmentos', () => {
   const vip = ref(1, 'vip');

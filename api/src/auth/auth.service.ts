@@ -540,7 +540,14 @@ export class AuthService {
       allowedAreas = resolved.allowedAreas;
       area = resolved.area;
       access = resolved.access
-        ? { roleSlug: resolved.access.roleSlug, scope: resolved.access.scope }
+        ? {
+            roleSlug: resolved.access.roleSlug,
+            scope:
+              resolved.access.roleSlug === 'asesor_comercial' &&
+              resolved.access.scope.canonicalArea === 'educacion'
+                ? { ...resolved.access.scope, ownUserId: row.id }
+                : resolved.access.scope,
+          }
         : undefined;
     }
 

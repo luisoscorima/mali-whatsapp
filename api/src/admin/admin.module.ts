@@ -24,5 +24,6 @@ import { WhatsAppAdminAccessGuard } from '../whatsapp-admin/whatsapp-admin-acces
     WhatsAppAdminAccessGuard,
     WhatsAppAdminService,
   ],
+  exports: [AdminUsersService],
 })
 export class AdminModule {}

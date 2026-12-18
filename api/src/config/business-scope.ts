@@ -72,10 +72,59 @@ export function segmentAccessPredicate(contactIdSql: Prisma.Sql): Prisma.Sql {
   return segmentAccessSql(currentBusinessAccess(), contactIdSql);
 }
 
-export function segmentAccessContactWhere(): Prisma.contactsWhereInput | undefined {
+/** Asesor de Educación: el chat es suyo o lleva un ciclo abierto suyo. */
+function ownConversationSql(alias: string): Prisma.Sql {
+  const own = currentBusinessAccess()?.ownUserId;
+  if (!own) return Prisma.sql`TRUE`;
+  return Prisma.sql`(
+    ${col(alias, 'assigned_user_id')} = ${own}
+    OR EXISTS (
+      SELECT 1 FROM education_lead_conversation_links own_l
+      JOIN education_lead_cycles own_y ON own_y.id = own_l.cycle_id
+      WHERE own_l.conversation_id = ${col(alias, 'id')} AND own_l.unlinked_at IS NULL
+        AND own_y.closed_at IS NULL AND own_y.assigned_user_id = ${own}
+    )
+  )`;
+}
+
+/** Asesor de Educación: contacto con un chat o ciclo suyo, o recién creado (sin chat ni ciclo de nadie). */
+function ownContactSql(contactIdSql: Prisma.Sql): Prisma.Sql {
+  const own = currentBusinessAccess()?.ownUserId;
+  if (!own) return Prisma.sql`TRUE`;
+  return Prisma.sql`(
+    EXISTS (SELECT 1 FROM conversations own_c WHERE own_c.contact_id = ${contactIdSql} AND own_c.assigned_user_id = ${own})
+    OR EXISTS (SELECT 1 FROM education_lead_cycles own_y WHERE own_y.contact_id = ${contactIdSql} AND own_y.assigned_user_id = ${own})
+    OR (
+      NOT EXISTS (SELECT 1 FROM conversations own_c WHERE own_c.contact_id = ${contactIdSql})
+      AND NOT EXISTS (SELECT 1 FROM education_lead_cycles own_y WHERE own_y.contact_id = ${contactIdSql})
+    )
+  )`;
+}
+
+function ownConversationWhere(own: number): Prisma.conversationsWhereInput {
+  return {
+    OR: [
+      { assigned_user_id: own },
+      { education_lead_links: { some: { unlinked_at: null, cycle: { closed_at: null, assigned_user_id: own } } } },
+    ],
+  };
+}
+
+function ownContactWhere(own: number): Prisma.contactsWhereInput {
+  return {
+    OR: [
+      { conversations: { some: { assigned_user_id: own } } },
+      { education_lead_cycles: { some: { assigned_user_id: own } } },
+      { conversations: { none: {} }, education_lead_cycles: { none: {} } },
+    ],
+  };
+}
+
+export function segmentAccessContactWhere(onlyOwn = true): Prisma.contactsWhereInput | undefined {
   const access = currentBusinessAccess();
   if (!access) return undefined;
   const and: Prisma.contactsWhereInput[] = [];
+  if (onlyOwn && access.ownUserId) and.push(ownContactWhere(access.ownUserId));
   if (access.segmentInclude?.length) {
     and.push({ contact_segments: { some: segmentRefWhere(access.businessAreaId, access.segmentInclude) } });
   }
@@ -94,7 +143,7 @@ export function conversationAccessPredicate(alias: string): Prisma.Sql {
     ? Prisma.sql`${col(alias, 'whatsapp_line_id')} IN (${values(access.lineIds)})`
     : Prisma.sql`TRUE`;
   const segmentSql = segmentAccessPredicate(col(alias, 'contact_id'));
-  return Prisma.sql`(${lineSql} AND ${segmentSql})`;
+  return Prisma.sql`(${lineSql} AND ${segmentSql} AND ${ownConversationSql(alias)})`;
 }
 
 export function generalContactPredicate(alias: string): Prisma.Sql {
@@ -124,7 +173,7 @@ const generalContactWhere: Prisma.contactsWhereInput = {
 
 export function contactAccessPredicate(alias: string): Prisma.Sql {
   const access = restrictedAccess();
-  const segmentSql = segmentAccessPredicate(col(alias, 'id'));
+  const segmentSql = Prisma.sql`(${segmentAccessPredicate(col(alias, 'id'))} AND ${ownContactSql(col(alias, 'id'))})`;
   if (!access) {
     return segmentSql;
   }
@@ -276,7 +325,8 @@ export function areaFamilySql(alias: string, area: string): Prisma.Sql {
 }
 export function conversationAccessWhere(): Prisma.conversationsWhereInput {
   const access = lineAccess();
-  const segmentWhere = segmentAccessContactWhere();
+  const own = currentBusinessAccess()?.ownUserId;
+  const segmentWhere = segmentAccessContactWhere(false);
   const where: Prisma.conversationsWhereInput = access
     ? { whatsapp_line_id: { in: access.lineIds } }
     : {};
@@ -287,6 +337,7 @@ export function conversationAccessWhere(): Prisma.conversationsWhereInput {
       where.AND = [{ OR: [{ contact_id: null }, { contacts: { is: segmentWhere } }] }];
     }
   }
+  if (own) where.AND = [...((where.AND as Prisma.conversationsWhereInput[]) ?? []), ownConversationWhere(own)];
   return where;
 }
 

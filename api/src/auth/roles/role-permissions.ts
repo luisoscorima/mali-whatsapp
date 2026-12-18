@@ -10,6 +10,7 @@ export const ROLE_SLUGS = [
   'gestor',
   'supervisor',
   'coordinador',
+  'cajero',
   'master',
 ] as const;
 
@@ -21,6 +22,7 @@ export const ROLE_LABELS: Record<RoleSlug, string> = {
   gestor: 'Gestor',
   supervisor: 'Supervisor',
   coordinador: 'Coordinador',
+  cajero: 'Cajero',
   master: 'Master (TI)',
 };
 
@@ -144,6 +146,8 @@ export const ROLE_PERMISSIONS: Record<RoleSlug, readonly PermissionCode[]> = {
   gestor: GESTOR,
   supervisor: SUPERVISOR,
   coordinador: COORDINADOR,
+  // Trabaja solo en MALI ONE (vista Caja): sin permisos en mali-whatsapp.
+  cajero: [],
   master: ALL_PERMISSION_CODES,
 };
 
