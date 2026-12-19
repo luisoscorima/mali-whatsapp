@@ -2,6 +2,10 @@
 
 Vigente: [ROLES.md](./ROLES.md).
 
+## 2026-12-19 — A MALI ONE solo va la gente de Educación
+
+- `GET /api/crm/education/users` (lista con la que MALI ONE da entrada al CRM Educación) manda solo a quien tiene membresía activa en Educación, más los master. Antes mandaba a todos con su rol general: los coordinadores de PAM y Patronato entraban a ONE como coordinadores de Educación.
+
 ## 2026-12-18 — Cambio de equipo del asesor
 
 - Quitar CA o EP a un asesor lo deja «en salida» de esa categoría (tabla `user_category_exits`, migración `20261218210000_user_category_exits`, que registra a kbaumann en salida de CA): termina sus ciclos abiertos ahí y no recibe nada nuevo.

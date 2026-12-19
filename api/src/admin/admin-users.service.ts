@@ -263,8 +263,9 @@ export class AdminUsersService {
     const byId = new Map(rows.map((row) => [row.id, row]));
     return users.flatMap((user) => {
       const row = byId.get(user.id);
-      if (!row) return [];
-      const membership = row.memberships[0];
+      const membership = row?.memberships[0];
+      // CRM Educación de ONE: solo quien tiene Educación (y los master de TI); PAM, Patronato y demás áreas no entran.
+      if (!row || (!membership && !user.is_master)) return [];
       const role = user.is_master ? 'master' : membership?.role_slug ?? user.role_slug;
       return [{
         id: user.id,

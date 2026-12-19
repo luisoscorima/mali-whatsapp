@@ -2,6 +2,12 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-19 — Borrador de «Asociar pago» en la sesión
+
+- Lo llenado en «Asociar pago» (qué compra completo, importe, operación, búsqueda en Tesorería, medio y nota) queda en la sesión del navegador por ciclo y vuelve al reabrir, con aviso y «Descartar borrador». Reutiliza el guardado de borradores del chat (`inboxDraftStorage`): se borra al cerrar la pestaña o la sesión, y al reportar el pago.
+- La imagen subida no se guarda. Qué compra solo vuelve si estaba completo; un curso de SIGE sin vacantes no vuelve. Un borrador de un pago observado solo vuelve si esa observación sigue abierta.
+- Sin botón Guardar en la base: ese está en «Reportar pago» de MALI ONE.
+
 ## 2026-12-18 — Aviso al no poder cambiar el participante del pago
 
 - En «Asociar pago», si el ciclo tiene un pago en revisión de Caja o está cerrado, debajo de la lista de participante (bloqueada) se explica por qué y que otro alumno o curso se abre en MALI ONE con «Otro curso o alumno», con enlace a ONE (`VITE_MALI_ONE_CRM_URL`).

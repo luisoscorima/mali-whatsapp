@@ -104,3 +104,26 @@ describe('AdminUsersService cambios desde MALI ONE', () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe('AdminUsersService.educationDirectory', () => {
+  it('solo manda a ONE a quien tiene Educación, más los master', async () => {
+    const membership = { role_slug: 'asesor_comercial', lines: [], line_exclusions: [], category_exits: [] };
+    const users = [
+      { id: 1, email: 'Edu@mali.pe', area: 'educacion', extra_areas: [], categories: ['ca'], role_slug: 'asesor_comercial', is_master: false },
+      { id: 2, email: 'pam@mali.pe', area: 'pam', extra_areas: [], categories: [], role_slug: 'coordinador', is_master: false },
+      { id: 3, email: 'ti@mali.pe', area: 'ti', extra_areas: [], categories: [], role_slug: 'master', is_master: true },
+    ];
+    const prisma = { users: { findMany: jest.fn().mockResolvedValue([
+      { id: 1, first_name: 'Edu', last_name: null, is_provisioned: true, memberships: [membership] },
+      { id: 2, first_name: 'Pam', last_name: null, is_provisioned: true, memberships: [] },
+      { id: 3, first_name: 'Ti', last_name: null, is_provisioned: true, memberships: [] },
+    ]) } };
+    const service = new AdminUsersService(prisma as never, {} as never, {} as never, {} as never);
+    jest.spyOn(service, 'list').mockResolvedValue(users as never);
+    const rows = await service.educationDirectory();
+    expect(rows.map((row) => [row.email, row.role, row.editable])).toEqual([
+      ['edu@mali.pe', 'asesor_comercial', true],
+      ['ti@mali.pe', 'master', false],
+    ]);
+  });
+});

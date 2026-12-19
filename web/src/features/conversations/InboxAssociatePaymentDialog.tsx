@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiClient } from '@/shared/api'
+import { readInboxDraft, writeInboxDraft } from '@/shared/api/inboxDraftStorage'
 import { notify } from '@/shared/notify'
 import { InboxPurchaseFields, type Purchase, type PurchaseOptions, type SoldItem } from './InboxPurchaseFields'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
@@ -185,6 +186,16 @@ function TreasuryStatusChip({ status }: { status: string }) {
   )
 }
 
+/** Borrador del reporte en la sesión del navegador (sin la imagen); se borra al cerrar sesión. */
+type PaymentDraft = {
+  correction: string; provider: string; code: string; hits: PaymentHit[]; selectedCode: string | null
+  amount: string; withoutMethod: string; note: string; items: SoldItem[] | null
+}
+const draftKey = (cycleId: number) => `pago:${cycleId}`
+function readPaymentDraft(cycleId: number): PaymentDraft | null {
+  try { return JSON.parse(readInboxDraft(draftKey(cycleId)) || 'null') as PaymentDraft | null } catch { return null }
+}
+
 /** Modal asesor: reportar el pago del ciclo. Queda en Pago reportado; la Venta exitosa la cierra Caja en ONE. */
 export function InboxAssociatePaymentDialog({
   open,
@@ -215,6 +226,12 @@ export function InboxAssociatePaymentDialog({
     setSelectedCode(null)
   }
   const [purchase, setPurchase] = useState<Purchase>(null)
+  /** Qué compra del borrador (vuelve a elegirse al montar InboxPurchaseFields) y si se recuperó uno. */
+  const [draftItems, setDraftItems] = useState<SoldItem[] | null>(null)
+  const [restored, setRestored] = useState(false)
+  const [resetKey, setResetKey] = useState(0)
+  /** Apagado mientras carga: así no se guarda encima del borrador lo que había antes. */
+  const autosave = useRef(false)
   const { confirm, confirmDialog } = useConfirmDialog()
   /** Devuelve el id del participante elegido o creado; existing = se usó una ficha que ya tenía ese documento. */
   async function changeParticipant(input: { person?: object; [key: string]: unknown }): Promise<{ id: string; existing: boolean } | null> {
@@ -241,6 +258,7 @@ export function InboxAssociatePaymentDialog({
     let active = true
     setLoading(true)
     setProblem('')
+    autosave.current = false
     void apiClient.get<{ cycle: PaymentCycle | null }>(`/api/leads/one/cycle?waCycleId=${cycleId}`).then(async result => {
       if (!active) return
       if (!result.ok) { setProblem(result.error); return }
@@ -251,6 +269,15 @@ export function InboxAssociatePaymentDialog({
       const values = response.data
       setOptions(values)
       selectReport(values.observed[0]?.id ?? '', values)
+      setDraftItems(null)
+      // Borrador de esta sesión: vuelve si su pago observado sigue (o era otro pago).
+      const draft = readPaymentDraft(cycleId)
+      if (draft && (!draft.correction || values.observed.some(r => r.id === draft.correction))) {
+        setCorrection(draft.correction); setProvider(draft.provider); setCode(draft.code); setHits(draft.hits)
+        setSelectedCode(draft.selectedCode); setAmount(draft.amount); setWithoutMethod(draft.withoutMethod)
+        setNote(draft.note); setDraftItems(draft.items); setRestored(true)
+      }
+      autosave.current = true
       setCycle(current)
       setEditing(Boolean(result.data.cycle?.payment_data?.missing.length))
     }).catch(() => {
@@ -271,6 +298,9 @@ export function InboxAssociatePaymentDialog({
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!open) {
+      autosave.current = false
+      setRestored(false)
+      setDraftItems(null)
       setCreating(false)
       setCycle(null)
       setEditing(false)
@@ -286,6 +316,25 @@ export function InboxAssociatePaymentDialog({
       setBusy(false)
     }
   }, [open])
+
+  useEffect(() => {
+    if (!open || !autosave.current) return
+    // Mientras Qué compra se vuelve a armar (horarios cargando), se conserva lo del borrador.
+    const items = purchase?.items ?? draftItems
+    const filled = code.trim() || amount.trim() || note.trim() || items?.length
+    writeInboxDraft(draftKey(cycleId), filled ? JSON.stringify({
+      correction, provider, code, hits, selectedCode, amount, withoutMethod, note, items,
+    } satisfies PaymentDraft) : '')
+  }, [open, cycleId, correction, provider, code, hits, selectedCode, amount, withoutMethod, note, purchase, draftItems])
+  useEffect(() => { if (purchase) setDraftItems(null) }, [purchase])
+
+  function discardDraft() {
+    writeInboxDraft(draftKey(cycleId), '')
+    if (options) selectReport(options.observed[0]?.id ?? '', options)
+    setDraftItems(null)
+    setRestored(false)
+    setResetKey(value => value + 1)
+  }
 
   async function lookup() {
     const q = code.trim()
@@ -388,6 +437,8 @@ export function InboxAssociatePaymentDialog({
         return
       }
       notify.success('Pago reportado. Caja lo validará para cerrar la venta.')
+      autosave.current = false
+      writeInboxDraft(draftKey(cycleId), '')
       onOpenChange(false)
       onAssociated?.()
     } catch (err) {
@@ -506,16 +557,20 @@ export function InboxAssociatePaymentDialog({
           ) : null}
           <div className="space-y-3">
           {family}
+          {restored && <p role="status" className="text-xs text-muted">
+            Se recuperó lo que llenaste en esta sesión (la imagen no se guarda).{' '}
+            <button type="button" className="font-medium text-accent underline" disabled={busy} onClick={discardDraft}>Descartar borrador</button>
+          </p>}
           {options && options.observed.length > 0 && <label className="block text-sm">Observaciones de Caja
-            <select className={field} value={correction} disabled={busy} onChange={event => selectReport(event.target.value, options)}>
+            <select className={field} value={correction} disabled={busy} onChange={event => { setDraftItems(null); selectReport(event.target.value, options) }}>
               {options.observed.map(r => <option key={r.id} value={r.id}>{r.code} · S/ {r.amount} · {r.note}</option>)}
               <option value="">Reportar otro pago</option>
             </select>
             {options.observed.find(r => r.id === correction)?.note}
           </label>}
-          {options && cycle && <InboxPurchaseFields key={correction} cycleId={cycleId} category={cycle.category} options={options}
+          {options && cycle && <InboxPurchaseFields key={`${correction}:${resetKey}`} cycleId={cycleId} category={cycle.category} options={options}
             interestCourse={cycle.interest_course} interestSede={cycle.interest_sede} disabled={busy} onChange={setPurchase}
-            reported={observed?.items ?? (observed?.item ? [observed.item] : [])} />}
+            reported={draftItems ?? observed?.items ?? (observed?.item ? [observed.item] : [])} />}
           {proofUrl ? (
             <p className="text-sm">
               Comprobante adjunto ·{' '}

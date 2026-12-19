@@ -13,8 +13,8 @@ type Offer = {
   id: string; cursoId: string | null; curso: string; periodo: string; edad: string | null; horario: string
   fechaInicio: string; fechaFin: string; libres: number
 }
-/** Lo elegido, listo para enviar a MALI ONE; null mientras falte algo. */
-export type Purchase = { label: string; body: { lines: object[] } | { item: object } } | null
+/** Lo elegido, listo para enviar a MALI ONE; null mientras falte algo. `items` lo vuelve a elegir (prop `reported`). */
+export type Purchase = { label: string; body: { lines: object[] } | { item: object }; items: SoldItem[] } | null
 
 const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
 const scheduleOf = (row: Offer) => [row.edad, row.horario, row.periodo].filter(Boolean).join(' · ')
@@ -99,13 +99,16 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   let purchase: Purchase = null
   if (line === 'ep' && program && version.trim() && modality) {
     const name = program.ref.startsWith('programa:') ? program.grupos[0] : program.nombre
-    purchase = { label: [name, version.trim(), modality].join(' · '), body: { item: { catalog_ref: ref, version: version.trim(), modality } } }
+    purchase = { label: [name, version.trim(), modality].join(' · '), body: { item: { catalog_ref: ref, version: version.trim(), modality } },
+      items: [{ catalogRef: ref, version: version.trim(), modality }] }
   } else if (line === 'ca' && cart.length) {
-    purchase = { label: [...cart.map(row => row.curso), sede].join(' · '), body: { lines: cart.map(row => ({ offer_id: row.id })) } }
+    purchase = { label: [...cart.map(row => row.curso), sede].join(' · '), body: { lines: cart.map(row => ({ offer_id: row.id })) },
+      items: cart.map(row => ({ catalogRef: `curso:${row.cursoId}`, schedule: scheduleOf(row), sede })) }
   } else if (manual && manualCourse && schedule.trim()) {
     purchase = {
       label: [manualCourse.nombre, schedule.trim(), sede].join(' · '),
       body: { item: { catalog_ref: ref, schedule: schedule.trim(), sede } },
+      items: [{ catalogRef: ref, schedule: schedule.trim(), sede }],
     }
   }
   const key = JSON.stringify(purchase)
