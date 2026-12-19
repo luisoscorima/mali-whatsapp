@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
 
@@ -24,7 +25,7 @@ const MODALITIES = [['presencial', 'Presencial'], ['virtual', 'Virtual'], ['hibr
 function Pick({ label, value, onChange, options, disabled }: {
   label: string; value: string; onChange: (value: string) => void; options: string[][]; disabled?: boolean
 }) {
-  return <label className="block text-sm">{label}
+  return <label className="block text-sm">{label} *
     <select className={field} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
       <option value="">Elige…</option>
       {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -123,7 +124,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
         onChange={value => { setPicked(value); if (!program?.grupos.includes(value)) setRef('') }} />
       <Pick label="Curso" value={ref} onChange={setRef} disabled={!group}
         options={rows.filter(row => row.grupos.includes(group)).map(row => [row.ref, row.nombre])} />
-      <label className="block text-sm">{program?.linea === 'ACL' ? 'Inicio (MMAA)' : 'Versión'}
+      <label className="block text-sm">{program?.linea === 'ACL' ? 'Inicio (MMAA)' : 'Versión'} *
         <input className={field} value={version} maxLength={80} placeholder={program?.linea === 'ACL' ? 'Ej. 0926' : 'Ej. 54'}
           onChange={event => setVersion(event.target.value)} />
       </label>
@@ -167,8 +168,8 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
       {cart.length > 0 && <ul className="space-y-1 text-sm" aria-label="En este pago">
         {cart.map(row => <li key={row.id} className="flex items-center justify-between gap-2">
           <span>{row.curso} · {scheduleOf(row)}</span>
-          <button type="button" className="underline" aria-label={`Quitar ${row.curso}`}
-            onClick={() => setCart(cart.filter(item => item.id !== row.id))}>Quitar</button>
+          <button type="button" className="rounded-md border border-line p-1.5 text-red-600" aria-label={`Quitar ${row.curso}`}
+            onClick={() => setCart(cart.filter(item => item.id !== row.id))}><Trash2 size={16} /></button>
         </li>)}
       </ul>}
       {manual && <>
@@ -177,7 +178,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
           setRef(value)
           setSchedule(options.cursos.find(row => `curso:${row.id}` === value)?.horario ?? '')
         }} options={options.cursos.map(row => [`curso:${row.id}`, row.nombre])} />
-        <label className="block text-sm">Horario
+        <label className="block text-sm">Horario *
           <input className={field} value={schedule} maxLength={120} onChange={event => setSchedule(event.target.value)} />
         </label>
       </>}

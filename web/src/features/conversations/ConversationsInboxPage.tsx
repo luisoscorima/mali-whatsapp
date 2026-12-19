@@ -23,7 +23,7 @@ import {
 } from '@/shared/auth/permissions'
 import {
   ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock, ClockAlert, EllipsisVertical, ExternalLink,
-  Hourglass, Info, LockKeyhole, MessageCircle, PanelRight, Pencil, Star, Tags, Timer, Type, UserRound, UserRoundPlus, X,
+  Gauge, Hourglass, LockKeyhole, MessageCircle, PanelRight, Pencil, Star, Tags, Timer, Type, UserRound, UserRoundPlus, X,
 } from 'lucide-react'
 import type { PaletteAction } from '@/shared/ui/shell/CommandPalette'
 import { ChatReadingContext } from '@/shared/theme/chatReading'
@@ -761,6 +761,7 @@ function ProfileBlock({
       <div className="inbox-chat-header-meta">
         <ConversationBadges
           status={detail.conversation.status}
+          showBot
           assignedUserLabel={detail.conversation.assigned_user_label}
           hideAssignee
           archived={Boolean(detail.conversation.archived)}
@@ -1644,6 +1645,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     contactId: number
     contactLabel?: string
     proofMessageId?: number
+    referenceText?: string
     proofUrl?: string
   } | null>(null)
   const [paymentOpen, setPaymentOpen] = useState(false)
@@ -1693,6 +1695,8 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   // Desde Promesa de compra se asocia el pago; un cierre de venta sin pago vinculado también lo ofrece.
   const detailIsSaleStatus = ['promesa_de_compra', 'pago_reportado', 'venta_exitosa', 'convertido']
     .includes(detailSaleSlug)
+  const canReportFromMessage = canonicalArea(user?.area ?? '') === 'educacion' && canWorkCycle
+    && Boolean(detailCycleId) && PROOF_STAGES.has(detailOneCycle?.stage_slug ?? detailSaleSlug)
   const detailNeedsAssociatePayment = Boolean(
     canonicalArea(user?.area ?? '') === 'educacion' &&
       canWorkCycle &&
@@ -3088,7 +3092,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     return true
   }
 
-  function openAssociatePaymentFromDetail(proofUrl?: string, proofMessageId?: number) {
+  function openAssociatePaymentFromDetail(proofUrl?: string, proofMessageId?: number, referenceText?: string) {
     if (!detail?.conversation.contact_id || !detail.contact?.lead_cycle_id) {
       notify.error('Sin ciclo para asociar pago')
       return
@@ -3106,7 +3110,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
         profileName: detail.conversation.wa_profile_name,
         username: detail.conversation.wa_username,
       }),
-      proofUrl, proofMessageId,
+      proofUrl, proofMessageId, referenceText,
     })
     setPaymentOpen(true)
   }
@@ -4197,7 +4201,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
             </Button>
           )}
           {serviceReplies ? <Popover><PopoverTrigger asChild>
-            <button type="button" className="small-btn compact" aria-label="Ver consumo mensual de respuestas" title="Consumo mensual"><Info size={16} /></button>
+            <button type="button" className="small-btn compact" aria-label="Ver consumo mensual de respuestas" title="Consumo mensual"><Gauge size={16} /></button>
           </PopoverTrigger><PopoverContent side="right" align="start" sideOffset={16} collisionPadding={12} className="w-80 max-w-[calc(100vw-24px)] p-0">
             <div className="border-b border-line px-3 py-2.5">
               <p className="text-sm font-medium">Consumo mensual</p>
@@ -4846,13 +4850,9 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                           highlightQuery={searchQuery}
                           isHighlighted={resolvedHighlightMsgId === message.id}
                           canInteract={detail.can_reply}
-                          onAttachProof={
-                            // Si ONE aún no responde, vale la etapa sincronizada en el chat.
-                            detailCycleId && canWorkCycle
-                            && PROOF_STAGES.has(detailOneCycle?.stage_slug ?? detailSaleSlug)
-                              ? attachProofFromImage
-                              : undefined
-                          }
+                          onAttachProof={canReportFromMessage ? attachProofFromImage : undefined}
+                          onReportFromText={canReportFromMessage
+                            ? text => openAssociatePaymentFromDetail(undefined, undefined, text) : undefined}
                           onReply={onMessageReply}
                           onCopy={onMessageCopy}
                           onReact={(msg, emoji) => void onMessageReact(msg, emoji)}
@@ -5141,6 +5141,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
           contactLabel={paymentContext.contactLabel}
           proofMessageId={paymentContext.proofMessageId}
           proofUrl={paymentContext.proofUrl}
+          referenceText={paymentContext.referenceText}
           onAssociated={() => {
             setDetailPaymentLinkLabel(null)
             if (selectedId) void loadDetail(selectedId)

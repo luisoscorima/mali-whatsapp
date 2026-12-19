@@ -1,4 +1,4 @@
-import { AudioLines, Download, Eye, FileText, Image as ImageIcon, Megaphone, Paperclip, Receipt, Sparkles, Sticker, Video } from 'lucide-react'
+import { AudioLines, Download, Eye, FileText, Image as ImageIcon, Megaphone, Paperclip, Receipt, Sparkles, Sticker, UserRound, Video } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { apiClient } from '../../shared/api/api-client'
 import { notify } from '../../shared/notify'
@@ -205,6 +205,7 @@ type ChatMessageBubbleProps = {
   canInteract?: boolean
   /** Solo etapas Promesa de compra / Pago reportado: adjuntar URL de la imagen a Caja. */
   onAttachProof?: (message: ChatMessage, mediaUrl: string) => void
+  onReportFromText?: (text: string) => void
   onReply?: (message: ChatMessage) => void
   onCopy?: (message: ChatMessage) => void
   onReact?: (message: ChatMessage, emoji: string) => void
@@ -218,6 +219,7 @@ export function ChatMessageBubble({
   isHighlighted = false,
   canInteract = false,
   onAttachProof,
+  onReportFromText,
   onReply,
   onCopy,
   onReact,
@@ -462,6 +464,13 @@ export function ChatMessageBubble({
       ) : null}
 
       <div className="chat-bubble__meta">
+        {onReportFromText && message.direction === 'inbound' && mt === 'text' && copyText && (
+          <button type="button" aria-label="Ver mensaje junto al formulario de pago" title="Reportar pago con este mensaje a la vista"
+            className="inline-flex size-6 items-center justify-center rounded-md border border-line bg-surface text-accent hover:bg-accent-soft"
+            onClick={() => onReportFromText(copyText)}>
+            <UserRound size={16} />
+          </button>
+        )}
         <time dateTime={message.created_at} title={messageDate.format(sentAt)}>{messageTime.format(sentAt)}</time>
         {outbound && message.delivery ? (
           <ChatDeliveryStatus

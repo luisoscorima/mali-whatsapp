@@ -3,6 +3,7 @@ import { Badge } from '@/shared/ui/shadcn/badge'
 export type ConversationBadgeInput = {
   status: string | null
   assignedUserLabel: string | null
+  showBot?: boolean
   hideAssignee?: boolean
   archived?: boolean
   unanswered?: boolean
@@ -11,6 +12,7 @@ export type ConversationBadgeInput = {
 export function ConversationBadges({
   status,
   assignedUserLabel,
+  showBot = false,
   hideAssignee = false,
   archived = false,
   unanswered = false,
@@ -41,7 +43,7 @@ export function ConversationBadges({
     )
   }
 
-  if (isBot) {
+  if (isBot && showBot) {
     return (
       <span className="inbox-chat-badges">
         <Badge variant="default" title="Modo Bot">
@@ -55,7 +57,7 @@ export function ConversationBadges({
     )
   }
 
-  if (isHuman) {
+  if (isHuman || isBot) {
     return (
       <span className="inbox-chat-badges">
         <Badge variant="secondary" title="Sin asignar">

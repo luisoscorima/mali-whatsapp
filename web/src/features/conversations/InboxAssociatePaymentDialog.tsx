@@ -1,3 +1,4 @@
+import { ImagePlus, Save, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { apiClient } from '@/shared/api'
 import { readInboxDraft, writeInboxDraft } from '@/shared/api/inboxDraftStorage'
@@ -112,6 +113,7 @@ type InboxAssociatePaymentDialogProps = {
   contactLabel?: string
   /** URL de la imagen del chat a guardar como comprobante en Caja. */
   proofMessageId?: number
+  referenceText?: string
   proofUrl?: string
   onAssociated?: () => void
 }
@@ -204,7 +206,7 @@ export function InboxAssociatePaymentDialog({
   onAssociated,
   contactId,
   contactLabel,
-  proofUrl, proofMessageId,
+  proofUrl, proofMessageId, referenceText,
 }: InboxAssociatePaymentDialogProps) {
   const [cycle, setCycle] = useState<PaymentCycle | null>(null)
   const [editing, setEditing] = useState(false)
@@ -457,6 +459,17 @@ export function InboxAssociatePaymentDialog({
     (Boolean(selectedCode) || code.trim().length >= 4)
 
   const preview = proofUrl || upload
+  const reference = (referenceText || preview) && (
+    <aside className="grid min-w-0 gap-3 md:sticky md:top-0 md:max-h-[60vh] md:overflow-y-auto">
+      {referenceText && <div className="rounded-xl rounded-tl-none border border-line bg-accent-soft p-3">
+        <p className="mb-1 text-xs font-medium text-accent">Mensaje de {contactLabel || 'cliente'}</p>
+        <p className="select-text whitespace-pre-wrap break-words text-sm">{referenceText}</p>
+      </div>}
+      {preview && <img src={preview} alt="Comprobante del pago" className="max-h-[56vh] w-full rounded-lg border object-contain" />}
+    </aside>
+  )
+  const dialogWidth = reference ? 'w-[min(96vw,960px)]' : 'w-[min(96vw,480px)]'
+  const layout = reference ? 'grid items-start gap-4 md:grid-cols-2' : ''
   const observed = options?.observed.find(r => r.id === correction)
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
   const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
@@ -464,7 +477,7 @@ export function InboxAssociatePaymentDialog({
   const oneUrl = crmUrl && /^https?:\/\//i.test(crmUrl) ? crmUrl : null
   const family = <div className="space-y-2 text-sm">
     {duplicateNotice && <p role="alert" className="rounded-lg border border-red-500 p-2">{duplicateNotice}</p>}
-    <label>Participante
+    <label>Participante *
       <select className={field} disabled={busy || Boolean(cycle?.closed_at || cycle?.payment_review_pending)}
         value={creating ? 'new' : data?.participantId} onChange={event => {
           const id = event.target.value
@@ -494,7 +507,7 @@ export function InboxAssociatePaymentDialog({
       className: `${field} invalid:border-red-500 read-only:opacity-60 disabled:opacity-60`,
     }
     return <label key={key} className="block text-sm">
-      {label}{contactField ? ' del contacto' : ''}
+      {label}{contactField ? ' del contacto' : ''}{open && ' *'}
       {selectFields[key]
         ? <select {...props} disabled={busy || !open}>
           <option value="" disabled>Elige…</option>
@@ -509,12 +522,14 @@ export function InboxAssociatePaymentDialog({
 
   if (loading || editing || problem) return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(96vw,480px)]">
+      <DialogContent className={dialogWidth}>
         <DialogHeader>
           <DialogTitle>{loading ? 'Consultando ONE…' : 'Datos para reportar el pago'}</DialogTitle>
           <DialogDescription>Contacto · {contactLabel || 'Sin nombre'} · Ciclo #{cycleId}</DialogDescription>
         </DialogHeader>
-        <DialogBody className="space-y-3">
+        <DialogBody className={layout}>
+          {reference}
+          <div className="space-y-3">
           {problem && <p role="alert" className="text-sm">{problem}</p>}
           {!loading && editing && data && <>
             {family}
@@ -527,12 +542,13 @@ export function InboxAssociatePaymentDialog({
               {dataFields}
             </form>
           </>}
+          </div>
         </DialogBody>
         <DialogFooter>
           <DialogClose disabled={busy}>Cancelar</DialogClose>
           {!loading && (editing
             ? (<button type="submit" form="complete-one-payment" disabled={busy}
-                  className="rounded-lg bg-accent px-3 py-1.5 text-sm text-white">{busy ? 'Guardando…' : 'Guardar y volver al pago'}</button>)
+                  className="inline-flex items-center gap-2 rounded-lg bg-accent px-3 py-1.5 text-sm text-white"><Save size={16} />{busy ? 'Guardando…' : 'Guardar y volver al pago'}</button>)
             : <button type="button" onClick={() => setRefresh(value => value + 1)}>Reintentar</button>)}
         </DialogFooter>
       </DialogContent>
@@ -541,7 +557,7 @@ export function InboxAssociatePaymentDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={preview ? 'w-[min(96vw,960px)]' : 'w-[min(96vw,480px)]'}>
+      <DialogContent className={dialogWidth}>
         <DialogHeader>
           <DialogTitle>Reportar pago</DialogTitle>
           <DialogDescription>
@@ -550,11 +566,8 @@ export function InboxAssociatePaymentDialog({
             lo valida en MALI ONE.
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className={preview ? 'grid items-start gap-4 md:grid-cols-2' : ''}>
-          {preview ? (
-            <img src={preview} alt="Comprobante del pago"
-              className="max-h-[70vh] w-full rounded-lg border object-contain md:sticky md:top-0" />
-          ) : null}
+        <DialogBody className={layout}>
+          {reference}
           <div className="space-y-3">
           {family}
           {restored && <p role="status" className="text-xs text-muted">
@@ -579,18 +592,20 @@ export function InboxAssociatePaymentDialog({
               </a>
             </p>
           ) : (
-            <label className="block space-y-1 text-sm">
-              <span className="font-medium">Comprobante (opcional)</span>
+            <div className="flex items-center gap-2">
+            <label className="grid flex-1 cursor-pointer justify-items-center gap-1 rounded-lg border-2 border-dashed border-accent/50 bg-accent-soft p-3 text-sm focus-within:ring-2 focus-within:ring-accent">
+              <span className="flex items-center gap-2 font-medium text-accent"><ImagePlus size={18} />{upload ? 'Cambiar imagen' : 'Subir comprobante'}</span>
+              <span className="text-xs text-muted">JPG, PNG o WebP · hasta 8 MB</span>
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                className="w-full text-sm"
+                className="sr-only"
                 disabled={busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
+                  e.target.value = ''
                   if (!file) return setUpload('')
                   if (file.size > 8 * 1024 * 1024) {
-                    e.target.value = ''
                     notify.error('La imagen supera 8 MB.')
                     return setUpload('')
                   }
@@ -600,9 +615,11 @@ export function InboxAssociatePaymentDialog({
                 }}
               />
             </label>
+            {upload && <button type="button" disabled={busy} aria-label="Quitar comprobante" className="rounded-md border border-line p-2 text-red-600" onClick={() => setUpload('')}><Trash2 size={16} /></button>}
+            </div>
           )}
           <label className="block space-y-1 text-sm">
-            <span className="font-medium">Importe de este pago (S/)</span>
+            <span className="font-medium">Importe de este pago (S/) *</span>
             <input
               type="number"
               min="0.01"
@@ -629,7 +646,7 @@ export function InboxAssociatePaymentDialog({
           {withoutMethod ? (
             <>
               <label className="block space-y-1 text-sm">
-                <span className="font-medium">Medio de pago</span>
+                <span className="font-medium">Medio de pago *</span>
                 <select
                   className="w-full rounded-lg border border-line bg-bg px-3 py-2"
                   value={withoutMethod}
@@ -644,7 +661,7 @@ export function InboxAssociatePaymentDialog({
                 </select>
               </label>
               <label className="block space-y-1 text-sm">
-                <span className="font-medium">N° de operación</span>
+                <span className="font-medium">N° de operación *</span>
                 <input
                   className="w-full rounded-lg border border-line bg-bg px-3 py-2"
                   value={code}
@@ -683,7 +700,7 @@ export function InboxAssociatePaymentDialog({
             </select>
           </label>
           <label className="block space-y-1 text-sm">
-            <span className="font-medium">Código / pedido / CIP</span>
+            <span className="font-medium">Código / pedido / CIP *</span>
             <input
               className="w-full rounded-lg border border-line bg-bg px-3 py-2"
               value={code}

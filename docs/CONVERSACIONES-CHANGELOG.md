@@ -2,6 +2,12 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-19 — Mensaje junto al formulario de pago
+
+- El ícono de persona en los textos recibidos muestra el mensaje junto a los datos del alumno y el reporte de pago. En móvil se muestra arriba. Solo aparece en Educación, para quien puede trabajar el ciclo y en los estados habilitados para adjuntar comprobantes.
+- El texto sirve de referencia visual y no se copia al reporte. Se destacan la carga de comprobantes y los campos obligatorios.
+- La lista omite la etiqueta Bot. El encabezado conserva el modo de atención y el consumo mensual se identifica con un medidor.
+
 ## 2026-12-19 — Borrador de «Asociar pago» en la sesión
 
 - Lo llenado en «Asociar pago» (qué compra completo, importe, operación, búsqueda en Tesorería, medio y nota) queda en la sesión del navegador por ciclo y vuelve al reabrir, con aviso y «Descartar borrador». Reutiliza el guardado de borradores del chat (`inboxDraftStorage`): se borra al cerrar la pestaña o la sesión, y al reportar el pago.
