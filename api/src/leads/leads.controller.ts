@@ -36,6 +36,9 @@ class CompletePaymentDataDto {
   @IsOptional() @IsString() @MaxLength(180) email?: string;
   @IsOptional() @IsString() @MaxLength(20) documentType?: string;
   @IsOptional() @IsString() @MaxLength(20) gender?: string;
+  @IsOptional() @IsString() @MaxLength(10) birthDate?: string;
+  @IsOptional() @IsString() @MaxLength(80) district?: string;
+  @IsOptional() @IsString() @MaxLength(80) department?: string;
 }
 
 class PaymentOptionsDto {

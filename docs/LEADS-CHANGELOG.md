@@ -2,6 +2,10 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-20 — Nacimiento y distrito al reportar el pago (local, sin commit)
+
+- El formulario «Datos para reportar el pago» pide además fecha de nacimiento y distrito (o departamento, fuera de Lima), que MALI ONE ahora exige. `POST leads/payments/complete` recibe `birthDate`, `district` y `department`. Publicar junto con ONE.
+
 ## 2026-12-18 — Asesor desde ONE según la línea del chat
 
 - `PATCH crm/education/cycles/:id/assignee` (y «Tomar lead») exige que el asesor pueda abrir la línea del último chat del ciclo, también con `relaxProgramCheck` (motivo `asesor_sin_acceso_a_la_linea`). Acepta las líneas del equipo que dejó (devolver un lead tras una cobertura) y a quien tiene la línea incluida a mano aunque sea coordinador (ezurita en La Molina). Sin chat, revisa la categoría como antes.

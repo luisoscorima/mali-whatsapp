@@ -39,6 +39,78 @@ type PaymentCycle = {
 /** Mismas listas que MALI ONE (`packages/shared/src/educacion-leads.ts`). */
 const DOCUMENT_TYPES = { dni: 'DNI', ce: 'Carné de extranjería', pasaporte: 'Pasaporte' }
 const GENDERS = { femenino: 'Femenino', masculino: 'Masculino', otro: 'Otro' }
+const LIMA_DISTRICTS = [
+  'Ancón',
+  'Ate',
+  'Barranco',
+  'Breña',
+  'Carabayllo',
+  'Chaclacayo',
+  'Chorrillos',
+  'Cieneguilla',
+  'Comas',
+  'El Agustino',
+  'Independencia',
+  'Jesús María',
+  'La Molina',
+  'La Victoria',
+  'Lima',
+  'Lince',
+  'Los Olivos',
+  'Lurigancho',
+  'Lurín',
+  'Magdalena del Mar',
+  'Miraflores',
+  'Pachacámac',
+  'Pucusana',
+  'Pueblo Libre',
+  'Puente Piedra',
+  'Punta Hermosa',
+  'Punta Negra',
+  'Rímac',
+  'San Bartolo',
+  'San Borja',
+  'San Isidro',
+  'San Juan de Lurigancho',
+  'San Juan de Miraflores',
+  'San Luis',
+  'San Martín de Porres',
+  'San Miguel',
+  'Santa Anita',
+  'Santa María del Mar',
+  'Santa Rosa',
+  'Santiago de Surco',
+  'Surquillo',
+  'Villa El Salvador',
+  'Villa María del Triunfo',
+]
+const PERU_DEPARTMENTS = [
+  'Amazonas',
+  'Áncash',
+  'Apurímac',
+  'Arequipa',
+  'Ayacucho',
+  'Cajamarca',
+  'Callao',
+  'Cusco',
+  'Huancavelica',
+  'Huánuco',
+  'Ica',
+  'Junín',
+  'La Libertad',
+  'Lambayeque',
+  'Lima',
+  'Loreto',
+  'Madre de Dios',
+  'Moquegua',
+  'Pasco',
+  'Piura',
+  'Puno',
+  'San Martín',
+  'Tacna',
+  'Tumbes',
+  'Ucayali',
+]
 const selectFields: Record<string, Record<string, string>> = { documentType: DOCUMENT_TYPES, gender: GENDERS }
 const choicesOf = (values: Record<string, string>) =>
   Object.entries(values).map(([id, label]) => <option key={id} value={id}>{label}</option>)
@@ -47,6 +119,7 @@ const paymentFields = [
   ['nombre', 'name', 'Nombres'], ['apellido', 'lastName', 'Apellidos'],
   ['tipo de documento', 'documentType', 'Tipo de documento'], ['género', 'gender', 'Género'],
   ['documento', 'documentId', 'Documento'], ['celular', 'phone', 'Celular'], ['correo', 'email', 'Correo'],
+  ['fecha de nacimiento', 'birthDate', 'Fecha de nacimiento'],
 ] as const
 
 type SettlementKind =
@@ -372,7 +445,11 @@ export function InboxAssociatePaymentDialog({
 
   async function complete(form: HTMLFormElement) {
     if (!data || busy) return
-    const { phone, email, ...person } = Object.fromEntries(new FormData(form)) as Record<string, string>
+    const { phone, email, birthDate, place, ...person } = Object.fromEntries(new FormData(form)) as Record<string, string>
+    // Un distrito de Lima implica el departamento; «dep:» es alguien de fuera de Lima Metropolitana.
+    const extra = {
+      birthDate, ...(place?.startsWith('dep:') ? { department: place.slice(4) } : { district: place }),
+    }
     let participantId = data.participantId
     if (creating) {
       const created = await changeParticipant({ person: {
@@ -380,14 +457,14 @@ export function InboxAssociatePaymentDialog({
         document_id: person.documentId, gender: person.gender,
       } })
       // Una ficha que ya existía puede tener otros datos pendientes: el formulario se recarga con ella.
-      if (!created || created.existing || !(phone || email)) return
+      if (!created || created.existing) return
       participantId = created.id
     }
     setBusy(true)
     setProblem('')
     try {
       const result = await apiClient.post('/api/leads/payments/complete', {
-        ...(creating ? {} : person), phone, email, waCycleId: cycleId, participantId,
+        ...(creating ? {} : person), ...extra, phone, email, waCycleId: cycleId, participantId,
       })
       if (!result.ok) { setProblem(result.error); return }
       setRefresh(value => value + 1)
@@ -499,7 +576,7 @@ export function InboxAssociatePaymentDialog({
   </div>
   const values = data?.values ?? {}
   // Los campos que faltan se marcan en rojo (:invalid); los que ONE ya tiene se ven sin editar.
-  const dataFields = data && paymentFields.map(([name, key, label]) => {
+  const dataInputs = data && paymentFields.map(([name, key, label]) => {
     const contactField = key === 'phone' || key === 'email'
     const open = data.missing.includes(name) || (creating && !contactField)
     const props = {
@@ -514,11 +591,29 @@ export function InboxAssociatePaymentDialog({
           {choicesOf(selectFields[key])}
         </select>
         : <input {...props} readOnly={!open} disabled={busy}
-          type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : 'text'}
+          type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : key === 'birthDate' && open ? 'date' : 'text'}
           pattern={key === 'documentId' && open ? '[a-zA-Z0-9]{8,12}' : undefined}
           maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} />}
     </label>
   })
+  const placeOpen = Boolean(data && (data.missing.includes('distrito') || creating))
+  const dataFields = data && <>
+    {dataInputs}
+    <label className="block text-sm">
+      Distrito{placeOpen && ' *'}
+      {placeOpen
+        ? <select name="place" required defaultValue="" disabled={busy} className={`${field} invalid:border-red-500`}>
+          <option value="" disabled>Elige…</option>
+          <optgroup label="Lima Metropolitana">
+            {LIMA_DISTRICTS.map(name => <option key={name}>{name}</option>)}
+          </optgroup>
+          <optgroup label="Fuera de Lima Metropolitana (departamento)">
+            {PERU_DEPARTMENTS.map(name => <option key={name} value={`dep:${name}`}>{name}</option>)}
+          </optgroup>
+        </select>
+        : <input readOnly value={values.district || values.department || ''} className={`${field} opacity-60`} />}
+    </label>
+  </>
 
   if (loading || editing || problem) return (
     <Dialog open={open} onOpenChange={onOpenChange}>
