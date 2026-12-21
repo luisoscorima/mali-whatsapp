@@ -423,10 +423,10 @@ export function suggestDownloadFilename(input: {
 }
 
 function contentDispositionAttachment(filename: string): string {
-  const safe = String(filename || 'archivo')
-    .replace(/["\r\n\\]/g, '_')
-    .slice(0, 180);
-  return `attachment; filename="${safe}"`;
+  const name = String(filename || 'archivo').replace(/["\r\n\\]/g, '_').slice(0, 180);
+  // Node rechaza en la cabecera caracteres fuera de ASCII/latin1 (tildes raras, guiones largos): fallback ASCII + filename* (RFC 5987).
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 async function pipeS3Object(
