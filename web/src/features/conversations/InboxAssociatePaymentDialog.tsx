@@ -199,6 +199,9 @@ const PROVIDERS = [
 ] as const
 
 /** Medio de pago sin operación en Treasury (Caja valida en ONE). Todos exigen N° de operación. */
+/** Buscar la operación en Tesorería (Niubiz, MP, BCP…): oculto hasta que se use; mientras tanto se elige el medio de pago a mano. */
+const SHOW_TREASURY_SEARCH = false
+
 const PAYMENT_METHODS = [
   { id: 'efectivo', label: 'Efectivo' },
   { id: 'tarjeta', label: 'Tarjeta' },
@@ -533,6 +536,7 @@ export function InboxAssociatePaymentDialog({
   const duplicateNotice = correction ? null : options?.duplicate_notice
   const canSubmit = !duplicateNotice && Boolean(purchase && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
+    (SHOW_TREASURY_SEARCH || Boolean(withoutMethod)) &&
     (Boolean(selectedCode) || code.trim().length >= 4)
 
   const preview = proofUrl || upload
@@ -726,7 +730,7 @@ export function InboxAssociatePaymentDialog({
               onChange={(e) => setAmount(e.target.value)}
             />
           </label>
-          <label className="flex items-center gap-2 text-sm">
+          {SHOW_TREASURY_SEARCH && <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               checked={Boolean(withoutMethod)}
@@ -737,8 +741,8 @@ export function InboxAssociatePaymentDialog({
               }}
             />
             No encuentro la operación en Tesorería
-          </label>
-          {withoutMethod ? (
+          </label>}
+          {withoutMethod || !SHOW_TREASURY_SEARCH ? (
             <>
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">Medio de pago *</span>
@@ -748,6 +752,7 @@ export function InboxAssociatePaymentDialog({
                   disabled={busy}
                   onChange={(e) => setWithoutMethod(e.target.value)}
                 >
+                  <option value="" disabled>Elige…</option>
                   {PAYMENT_METHODS.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.label}

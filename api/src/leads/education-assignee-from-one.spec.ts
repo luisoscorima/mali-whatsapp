@@ -110,12 +110,20 @@ describe('Asesor decidido en MALI ONE', () => {
     await expect(service.applyAssigneeFromOne({ cycleId: 5, advisorEmail: 'ezurita@mali.pe' })).resolves.toEqual({ changed: true });
   });
 
-  it('puente chat: con relaxProgramCheck y sin chat asigna aunque no tenga el programa', async () => {
+  it('puente chat: con relaxProgramCheck y sin chat tampoco asigna lo que no puede abrir (categoría fuera de su acceso)', async () => {
     const { service, tx } = setup({ assigned_user_id: null, closed_at: null }, { id: 9 },
       { program: 'ep', scope: { lineMode: 'restricted', lineIds: [1], categorySlugs: ['ca'] } });
     await expect(service.applyAssigneeFromOne({
       cycleId: 5, advisorEmail: 'b@mali.pe', relaxProgramCheck: true,
+    })).resolves.toEqual({ changed: false, reason: 'asesor_sin_acceso_al_programa' });
+    expect(tx.education_lead_cycles.update).not.toHaveBeenCalled();
+  });
+
+  it('puente chat: sin chat asigna si la categoría sí está en su acceso', async () => {
+    const { service } = setup({ assigned_user_id: null, closed_at: null }, { id: 9 },
+      { program: 'ca', scope: { lineMode: 'restricted', lineIds: [1], categorySlugs: ['ca'] } });
+    await expect(service.applyAssigneeFromOne({
+      cycleId: 5, advisorEmail: 'b@mali.pe', relaxProgramCheck: true,
     })).resolves.toEqual({ changed: true });
-    expect(tx.education_lead_cycles.update).toHaveBeenCalled();
   });
 });

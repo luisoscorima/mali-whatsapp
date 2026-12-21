@@ -843,6 +843,8 @@ export class EducationLeadWorkflowService {
       included_lines: user.memberships.filter((m) => m.business_area.slug === 'educacion')
         .flatMap((m) => m.lines.map((grant) => grant.line.phone_number_id)),
       exit_categories: scopes[index]?.exitCategorySlugs ?? [],
+      // Categorías (general, ca, ep, sedes) que abre; null: todas. ONE no asigna lo que no puede abrir aquí.
+      categories: scopes[index]?.categorySlugs ?? null,
     })), statuses };
   }
 
@@ -1581,7 +1583,8 @@ export class EducationLeadWorkflowService {
     }
     const category = categorySlugOfCycle(cycle);
     const categories = scope.categorySlugs && [...scope.categorySlugs, ...(scope.exitCategorySlugs ?? [])];
-    return relax || !categories || categories.includes(category) ? null : 'asesor_sin_acceso_al_programa';
+    // Sin chat tampoco se salta la categoría: lo que no puede abrir en WhatsApp no se le asigna.
+    return !categories || categories.includes(category) ? null : 'asesor_sin_acceso_al_programa';
   }
 
   /**

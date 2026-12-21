@@ -2,6 +2,10 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-21 — Medio de pago obligatorio al reportar (local, sin commit)
+
+- En «Asociar pago» se oculta «No encuentro la operación en Tesorería» y la búsqueda en Tesorería (`SHOW_TREASURY_SEARCH = false`; la lógica sigue). El asesor elige el medio de pago de la lista, sin preselección, y el botón de enviar queda bloqueado sin medio. MALI ONE también lo exige (`Elige el medio de pago`). Publicar junto con ONE.
+
 ## 2026-12-20 — Nacimiento y distrito al reportar el pago (local, sin commit)
 
 - El formulario «Datos para reportar el pago» pide además fecha de nacimiento y distrito (o departamento, fuera de Lima), que MALI ONE ahora exige. `POST leads/payments/complete` recibe `birthDate`, `district` y `department`. Publicar junto con ONE.
