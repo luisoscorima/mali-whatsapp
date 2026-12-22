@@ -14,8 +14,8 @@ type Offer = {
   id: string; cursoId: string | null; curso: string; periodo: string; edad: string | null; horario: string
   fechaInicio: string; fechaFin: string; libres: number
 }
-/** Lo elegido, listo para enviar a MALI ONE; null mientras falte algo. `items` lo vuelve a elegir (prop `reported`). */
-export type Purchase = { label: string; body: { lines: object[] } | { item: object }; items: SoldItem[] } | null
+/** Lo elegido para enviar a MALI ONE; null si aún no hay nada. `items` lo vuelve a elegir (prop `reported`); `pending`: queda un curso a medio elegir. */
+export type Purchase = { label: string; body: { lines: object[] } | { item: object }; items: SoldItem[]; pending?: boolean } | null
 
 const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
 const scheduleOf = (row: Offer) => [row.edad, row.horario, row.periodo].filter(Boolean).join(' · ')
@@ -84,9 +84,11 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   const [periods, setPeriods] = useState<string[]>([])
   const [courseId, setCourseId] = useState('')
   const [cart, setCart] = useState<Offer[]>([])
+  /** Cursos reportados o del borrador que no volvieron: sin vacantes o cambiados en SIGE. */
+  const [lost, setLost] = useState<SoldItem[]>([])
   const [schedule, setSchedule] = useState(before?.schedule ?? '')
   useEffect(() => {
-    setOffers(undefined); setFailed(false); setPeriods([]); setCourseId(''); setCart([])
+    setOffers(undefined); setFailed(false); setPeriods([]); setCourseId(''); setCart([]); setLost([])
     if (line !== 'ca' || !sedeId) return
     let active = true
     void apiClient.post<{ items: Offer[]; syncedAt: string | null }>('/api/leads/payments/options', { waCycleId: cycleId, sede_id: sedeId })
@@ -99,6 +101,9 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
         setOffers(found)
         setSyncedAt(result.data.syncedAt)
         setCart(prefilled)
+        const sedeName = options.sedes.find(row => row.id === sedeId)?.nombre
+        if (found.length) setLost(reported.filter(item => item.catalogRef.startsWith('curso:') && (!item.sede || same(item.sede, sedeName))
+          && !prefilled.some(row => item.catalogRef === `curso:${row.cursoId}` && item.schedule === scheduleOf(row))))
         setPeriods([...new Set((prefilled.length ? prefilled : found.slice(0, 1)).map(row => row.periodo))])
       }).catch(() => { if (active) setFailed(true) })
     return () => { active = false }
@@ -110,13 +115,19 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   const sede = options.sedes.find(row => row.id === sedeId)?.nombre ?? ''
   const manualCourse = options.cursos.find(row => `curso:${row.id}` === ref)
 
+  // Elegir el curso no lo agrega: falta marcar su horario.
+  const courseWithoutSchedule = line === 'ca' && courseId && !cart.some(row => row.cursoId === courseId)
+    ? offers?.find(row => row.cursoId === courseId)?.curso : undefined
+  const emptyPeriods = cart.length ? periods.filter(name => !cart.some(row => row.periodo === name)) : []
+
   let purchase: Purchase = null
-  if (line === 'ep' && (epComplete || (epBlank && epCart.length))) {
-    purchase = { label: epItems.map(epLabel).join(' + '), items: epItems,
+  if (line === 'ep' && epItems.length) {
+    purchase = { pending: !epComplete && !epBlank, label: epItems.map(epLabel).join(' + '), items: epItems,
       body: { lines: epItems.map(item => ({ item: { catalog_ref: item.catalogRef, version: item.version, modality: item.modality } })) } }
   } else if (line === 'ca' && cart.length) {
-    purchase = { label: [...cart.map(row => row.curso), sede].join(' · '), body: { lines: cart.map(row => ({ offer_id: row.id })) },
-      items: cart.map(row => ({ catalogRef: `curso:${row.cursoId}`, schedule: scheduleOf(row), sede })) }
+    purchase = { pending: Boolean(courseWithoutSchedule), label: [...cart.map(row => row.curso), sede].join(' · '), body: { lines: cart.map(row => ({ offer_id: row.id })) },
+      // Los que no volvieron siguen en el borrador: al reabrir vuelven a intentarse o a avisarse.
+      items: [...cart.map(row => ({ catalogRef: `curso:${row.cursoId}`, schedule: scheduleOf(row), sede })), ...lost] }
   } else if (manual && manualCourse && schedule.trim()) {
     purchase = {
       label: [manualCourse.nombre, schedule.trim(), sede].join(' · '),
@@ -160,7 +171,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
           onChange={event => setVersion(event.target.value)} />
       </label>
       <Pick label="Modalidad" value={modality} onChange={setModality} options={MODALITIES} />
-      {epRepeated && !epBlank && <p role="alert" className="text-sm text-red-600">Ese curso ya está en el pago.</p>}
+      {epRepeated && !epBlank && <p role="alert" className="text-sm text-bad">Ese curso ya está en el pago.</p>}
       <div className="flex flex-wrap gap-2 text-sm">
         <button type="button" className="rounded-lg border border-line px-3 py-1.5 disabled:opacity-60" disabled={!epComplete}
           onClick={() => { setEpCart(epItems); clearEp() }}>+ Agregar otro curso</button>
@@ -168,6 +179,9 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
       </div>
     </>}
     {line === 'ca' && <>
+      {lost.length > 0 && <p role="alert" className="text-sm text-bad">
+        No {lost.length > 1 ? 'volvieron' : 'volvió'} a este pago: {lost.map(item => [options.cursos.find(row => `curso:${row.id}` === item.catalogRef)?.nombre ?? 'Curso', item.schedule].filter(Boolean).join(' · ')).join('; ')}. Sin vacantes o con cambios en SIGE: elige otro horario.{' '}
+        <button type="button" className="font-medium underline" onClick={() => setLost([])}>Entendido</button></p>}
       <Pick label="Sede" value={sedeId} onChange={setSedeId} options={options.sedes.map(row => [row.id, row.nombre])} />
       {failed && <p role="alert" className="text-sm">No se pudieron cargar los horarios de MALI ONE. Vuelve a elegir la sede.</p>}
       {sedeId && !offers && !failed && <p role="status" className="text-sm">Cargando horarios…</p>}
@@ -209,6 +223,13 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
             onClick={() => setCart(cart.filter(item => item.id !== row.id))}><Trash2 size={16} /></button>
         </li>)}
       </ul>}
+      {cart.length > 0 && <p className="text-xs text-muted">Para agregar otro curso o mes, elígelo y marca su horario.</p>}
+      {courseWithoutSchedule && <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p role="alert" className="text-bad">Falta marcar el horario de {courseWithoutSchedule}: todavía no está en este pago.</p>
+        <button type="button" className="rounded-lg border border-line px-3 py-1.5" onClick={() => setCourseId('')}>No agregar este curso</button>
+      </div>}
+      {emptyPeriods.length > 0 && <p role="status" className="text-sm text-amber-600">
+        Marcaste {emptyPeriods.join(', ')}, pero no hay ningún curso de ese período en este pago.</p>}
       {manual && <>
         <p className="text-sm">No hay horarios vigentes para esta sede en la copia de SIGE. Escribe el curso y el horario.</p>
         <Pick label="Curso" value={ref} onChange={value => {

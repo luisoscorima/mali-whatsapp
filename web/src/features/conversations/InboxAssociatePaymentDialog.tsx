@@ -569,7 +569,7 @@ export function InboxAssociatePaymentDialog({
   const receiptReady = receipt === 'factura' ? /^(10|15|17|20)\d{9}$/.test(ruc) && Boolean(razon.trim())
     : !toClient || ((!holderMissing.name || Boolean(holder.name.trim())) && (!holderMissing.lastName || Boolean(holder.lastName.trim()))
       && (!holderMissing.documentId || DOCUMENT_PATTERN.test(holder.documentId.trim())))
-  const canSubmit = receiptReady && !duplicateNotice && Boolean(purchase && !creating && (!proofUrl || proofMessageId)) &&
+  const canSubmit = receiptReady && !duplicateNotice && Boolean(purchase && !purchase.pending && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
     (SHOW_TREASURY_SEARCH || Boolean(withoutMethod)) &&
     (Boolean(selectedCode) || code.trim().length >= 4)

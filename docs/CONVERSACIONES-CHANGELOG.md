@@ -2,6 +2,10 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-22 — No se reportan pagos con un curso a medio elegir (local, sin commit)
+
+- «Reportar pago» no deja enviar con un curso elegido sin horario marcado, avisa si un período marcado quedó sin cursos y dice qué cursos no volvieron al corregir porque ya no tienen vacantes. El borrador conserva los cursos ya agregados aunque haya otro a medio llenar.
+
 ## 2026-12-22 — Lista de chats lenta para asesores: JIT apagado (local, sin commit)
 
 - Cargar la lista tardaba de 2 a 6 s: con los permisos por chat, Postgres estimaba las consultas muy caras y las compilaba (JIT) en cada llamada. Medido en producción (solo lectura): con JIT 2.120 ms, sin JIT 33 ms.
