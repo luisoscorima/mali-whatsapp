@@ -156,7 +156,10 @@ describe('WebhookService BSUID inbound', () => {
         const tx = {
           contacts: {
             update: jest.fn().mockResolvedValue({}),
+            findUniqueOrThrow: jest.fn().mockResolvedValue({ person_id: 20 }),
+            count: jest.fn().mockResolvedValue(0),
           },
+          $executeRaw: jest.fn().mockResolvedValue(0),
           contact_origins: {
             updateMany: jest.fn().mockResolvedValue({ count: 0 }),
           },

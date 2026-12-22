@@ -2,6 +2,22 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-22 — Lista de chats lenta para asesores: JIT apagado (local, sin commit)
+
+- Cargar la lista tardaba de 2 a 6 s: con los permisos por chat, Postgres estimaba las consultas muy caras y las compilaba (JIT) en cada llamada. Medido en producción (solo lectura): con JIT 2.120 ms, sin JIT 33 ms.
+- Migración `20261222210000_jit_off` (`ALTER DATABASE … SET jit = off`). Se aplica al arrancar la API. Deshacer: `ALTER DATABASE … RESET jit`.
+- **Aplicado en producción el 22/12 a las 15:48** (autorizado por el dueño) con `ALTER SYSTEM SET jit = off`, sin reiniciar. Después: 0 cargas de más de 0,5 s en 4 min (antes 115) con el mismo tráfico. Deshacer: `ALTER SYSTEM RESET jit; SELECT pg_reload_conf();`.
+
+## 2026-12-22 — Varios cursos de Extensión Profesional en un pago (local, sin commit)
+
+- «Reportar pago» permite agregar, editar y quitar varios programas o cursos de Extensión Profesional en un mismo pago, como ya se podía en Cursos de Arte. Al corregir un pago observado vuelven todos.
+
+## 2026-12-22 — Comprobante al reportar el pago (local, sin commit)
+
+- «Reportar pago» pide el comprobante: Boleta simple (datos del alumno), Boleta electrónica (datos del padre, madre o apoderado: el cliente del chat) o Factura (RUC y razón social). Antes no se enviaba ninguno. Viene marcada la simple; al corregir un pago observado vuelve el que se reportó.
+- La electrónica no se puede elegir si el alumno es el mismo contacto. Si a la ficha del cliente en ONE le faltan nombres, apellidos o documento, se piden ahí y completan la ficha; lo que ONE ya tiene no se pisa.
+- **Publicar MALI ONE antes que mali-whatsapp.**
+
 ## 2026-12-22 — Mensajes a una línea desactivada ya no se mezclan
 
 - Un mensaje entrante queda siempre en el chat de la línea a la que llegó, aunque esté inactiva o sin credenciales. Antes se pegaba al chat del mismo contacto en otra línea y le cambiaba el número de respuesta. Los chats ya mezclados no se separan.

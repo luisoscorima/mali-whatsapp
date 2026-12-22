@@ -64,6 +64,15 @@ class AssociatePaymentDto {
   /** Sin operación en Treasury: medio de pago (todos exigen N° de operación). */
   @IsOptional() @IsIn([...PAYMENT_METHODS_WITHOUT_TREASURY]) withoutTreasuryMethod?: (typeof PAYMENT_METHODS_WITHOUT_TREASURY)[number];
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** Boleta (simple, o electrónica con `receiptToContact`) o factura. ONE valida RUC y razón social. */
+  @IsOptional() @IsIn(['boleta', 'factura']) receiptType?: 'boleta' | 'factura';
+  @IsOptional() @IsBoolean() receiptToContact?: boolean;
+  @IsOptional() @IsString() @MaxLength(11) invoiceRuc?: string;
+  @IsOptional() @IsString() @MaxLength(200) invoiceName?: string;
+  /** Boleta electrónica: lo que le falta en ONE a la ficha del padre, madre o apoderado. */
+  @IsOptional() @IsString() @MaxLength(150) holderName?: string;
+  @IsOptional() @IsString() @MaxLength(150) holderLastName?: string;
+  @IsOptional() @IsString() @MaxLength(12) holderDocumentId?: string;
   /** URL pública de la imagen del comprobante en mali-whatsapp. */
   @IsOptional() @IsString() @MaxLength(2000) proofUrl?: string;
   /** Comprobante subido por el asesor, en base64 (ONE valida tipo y 8 MB). */
@@ -712,8 +721,17 @@ export class LeadsController {
       note: body.note,
       proofUrl: body.proofUrl?.trim() || undefined,
       actorEmail: user.email,
+      receiptType: body.receiptType,
+      receiptToContact: body.receiptToContact,
+      invoiceRuc: body.invoiceRuc,
+      invoiceName: body.invoiceName,
       contact: contact
-        ? { name: contact.name, lastName: contact.last_name, email: contact.email, documentId: contact.dni }
+        ? {
+            name: body.holderName || contact.name,
+            lastName: body.holderLastName || contact.last_name,
+            email: contact.email,
+            documentId: body.holderDocumentId || contact.dni,
+          }
         : undefined,
     });
     // ONE también empuja la etapa; esto solo evita esperar a la cola.

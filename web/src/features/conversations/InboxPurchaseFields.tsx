@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
 
@@ -59,9 +59,22 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   const [picked, setPicked] = useState('')
   const [version, setVersion] = useState(before?.version ?? '')
   const [modality, setModality] = useState(before?.modality ?? '')
-  const rows = epRows.filter(row => row.crm || row.ref === before?.catalogRef)
+  const rows = epRows.filter(row => row.crm || reported.some(item => item.catalogRef === row.ref))
   const program = rows.find(row => row.ref === ref)
-  const group = picked || program?.grupos[0] || ''
+  const group = program && !program.grupos.includes(picked) ? program.grupos[0] : picked
+  /** Extensión Profesional: los demás cursos del pago; el que se está llenando sigue en el formulario. */
+  const [epCart, setEpCart] = useState<SoldItem[]>(beforeEp ? reported.slice(1) : [])
+  const epLabel = (item: SoldItem) => {
+    const row = epRows.find(found => found.ref === item.catalogRef)
+    return [row?.ref.startsWith('programa:') ? row.grupos[0] : row?.nombre ?? '—', item.version, item.modality].join(' · ')
+  }
+  const epCurrent: SoldItem = { catalogRef: ref, version: version.trim(), modality }
+  // Con cursos ya agregados, el formulario puede quedar vacío, pero no a medias.
+  const epBlank = !ref && !version.trim()
+  const epRepeated = epCart.some(item => item.catalogRef === ref && same(item.version, version) && item.modality === modality)
+  const epComplete = Boolean(program && version.trim() && modality) && !epRepeated
+  const epItems = epComplete ? [...epCart, epCurrent] : epCart
+  const clearEp = () => { setRef(''); setVersion('') }
 
   const [sedeId, setSedeId] = useState(options.sedes.find(row =>
     same(row.nombre, before?.sede ?? interestSede) || (!before && same(row.slug, interestSede)))?.id ?? '')
@@ -98,10 +111,9 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   const manualCourse = options.cursos.find(row => `curso:${row.id}` === ref)
 
   let purchase: Purchase = null
-  if (line === 'ep' && program && version.trim() && modality) {
-    const name = program.ref.startsWith('programa:') ? program.grupos[0] : program.nombre
-    purchase = { label: [name, version.trim(), modality].join(' · '), body: { item: { catalog_ref: ref, version: version.trim(), modality } },
-      items: [{ catalogRef: ref, version: version.trim(), modality }] }
+  if (line === 'ep' && (epComplete || (epBlank && epCart.length))) {
+    purchase = { label: epItems.map(epLabel).join(' + '), items: epItems,
+      body: { lines: epItems.map(item => ({ item: { catalog_ref: item.catalogRef, version: item.version, modality: item.modality } })) } }
   } else if (line === 'ca' && cart.length) {
     purchase = { label: [...cart.map(row => row.curso), sede].join(' · '), body: { lines: cart.map(row => ({ offer_id: row.id })) },
       items: cart.map(row => ({ catalogRef: `curso:${row.cursoId}`, schedule: scheduleOf(row), sede })) }
@@ -120,6 +132,25 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
     {category !== 'ca' && category !== 'ep' && <Pick label="Línea" value={line} onChange={setLine}
       options={[['ca', 'Cursos de Arte'], ['ep', 'Extensión Profesional']]} />}
     {line === 'ep' && <>
+      {epCart.length > 0 && <div className="space-y-1 rounded-lg border border-line p-3 text-sm">
+        <p className="font-medium">Cursos ya agregados ({epCart.length})</p>
+        <ul className="space-y-1">
+          {epCart.map((item, index) => <li key={`${item.catalogRef}-${item.version}-${item.modality}`} className="flex items-center justify-between gap-2">
+            <span>{epLabel(item)}</span>
+            <span className="flex gap-1">
+              {/* Lo completo del formulario ocupa su lugar en la lista. */}
+              <button type="button" className="rounded-md border border-line p-1.5" aria-label={`Editar ${epLabel(item)}`}
+                onClick={() => {
+                  setEpCart(epCart.flatMap((row, at) => at !== index ? [row] : epComplete ? [epCurrent] : []))
+                  setRef(item.catalogRef); setVersion(item.version ?? ''); setModality(item.modality ?? '')
+                }}><Pencil size={16} /></button>
+              <button type="button" className="rounded-md border border-line p-1.5 text-red-600" aria-label={`Quitar ${epLabel(item)}`}
+                onClick={() => setEpCart(epCart.filter((_, at) => at !== index))}><Trash2 size={16} /></button>
+            </span>
+          </li>)}
+        </ul>
+        <p className="text-xs text-muted">{epBlank ? 'Elige otro curso o sigue con los ya agregados.' : epComplete ? 'El curso de abajo también va en este pago.' : 'Completa el curso de abajo o quítalo para seguir.'}</p>
+      </div>}
       <Pick label="Programa" value={group} options={[...new Set(rows.flatMap(row => row.grupos))].map(name => [name, name])}
         onChange={value => { setPicked(value); if (!program?.grupos.includes(value)) setRef('') }} />
       <Pick label="Curso" value={ref} onChange={setRef} disabled={!group}
@@ -129,6 +160,12 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
           onChange={event => setVersion(event.target.value)} />
       </label>
       <Pick label="Modalidad" value={modality} onChange={setModality} options={MODALITIES} />
+      {epRepeated && !epBlank && <p role="alert" className="text-sm text-red-600">Ese curso ya está en el pago.</p>}
+      <div className="flex flex-wrap gap-2 text-sm">
+        <button type="button" className="rounded-lg border border-line px-3 py-1.5 disabled:opacity-60" disabled={!epComplete}
+          onClick={() => { setEpCart(epItems); clearEp() }}>+ Agregar otro curso</button>
+        {epCart.length > 0 && !epBlank && <button type="button" className="rounded-lg border border-line px-3 py-1.5" onClick={clearEp}>Quitar este curso</button>}
+      </div>
     </>}
     {line === 'ca' && <>
       <Pick label="Sede" value={sedeId} onChange={setSedeId} options={options.sedes.map(row => [row.id, row.nombre])} />

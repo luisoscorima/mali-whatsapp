@@ -51,27 +51,41 @@ export async function mergeComplementaryContacts(
     throw new Error('Complementary merge requires phone and BSUID');
   }
 
-  // Liberar unique (area, phone) en el drop
-  if (drop.phone) {
-    await tx.contacts.update({
-      where: { id: drop.id },
-      data: { phone: null, updated_at: new Date() },
-    });
-  }
-
   const dropFull = drop.id === contactA.id ? contactA : contactB;
   const keepFull = keep.id === contactA.id ? contactA : contactB;
+
+  await detachFromSharedPerson(tx, drop.id);
+
+  // Pasa al keep solo lo que le falta, soltándolo antes del drop (índices únicos por área).
+  for (const field of ['phone', 'email', 'dni'] as const) {
+    const value = dropFull[field]?.trim();
+    if (!value || keepFull[field]?.trim()) continue;
+    await unlessDuplicate(tx, async () => {
+      await tx.contacts.update({
+        where: { id: drop.id },
+        data: { [field]: null, updated_at: new Date() },
+      });
+      await tx.contacts.update({
+        where: { id: keep.id },
+        data: { [field]: value, updated_at: new Date() },
+      });
+    });
+  }
+  const lastName = dropFull.last_name?.trim();
+  if (lastName && !keepFull.last_name?.trim()) {
+    await unlessDuplicate(tx, () =>
+      tx.contacts.update({
+        where: { id: keep.id },
+        data: { last_name: lastName, updated_at: new Date() },
+      }),
+    );
+  }
 
   // Educación: lead vive en el ciclo, nunca en el contacto (ni al fusionar).
   const education = isEducationAttentionArea(area);
   await tx.contacts.update({
     where: { id: keep.id },
     data: {
-      phone: keepFull.phone?.trim() ? keepFull.phone : phone,
-      email: keepFull.email?.trim() || dropFull.email?.trim() || undefined,
-      dni: keepFull.dni?.trim() || dropFull.dni?.trim() || undefined,
-      last_name:
-        keepFull.last_name?.trim() || dropFull.last_name?.trim() || undefined,
       ...(education
         ? { lead_status_id: null, lead_score: null }
         : {
@@ -106,6 +120,49 @@ export async function mergeComplementaryContacts(
     whatsappUserId,
     keepConversationId,
   };
+}
+
+/**
+ * El trigger de `people` copia la identidad a todas las fichas de la persona: si el drop
+ * comparte persona, soltar sus datos vaciaría también las de otras áreas.
+ */
+async function detachFromSharedPerson(tx: Tx, contactId: number) {
+  const row = await tx.contacts.findUniqueOrThrow({
+    where: { id: contactId },
+    select: {
+      person_id: true,
+      name: true,
+      last_name: true,
+      phone: true,
+      email: true,
+      dni: true,
+      whatsapp_user_id: true,
+    },
+  });
+  const { person_id, ...identity } = row;
+  const others = await tx.contacts.count({
+    where: { person_id, id: { not: contactId } },
+  });
+  if (!others) return;
+  const person = await tx.people.create({ data: identity });
+  await tx.contacts.update({
+    where: { id: contactId },
+    data: { person_id: person.id },
+  });
+}
+
+/**
+ * Si otro contacto ya tiene el valor (directo o por una ficha hermana de la persona),
+ * la escritura se deshace y la fusión sigue: el dato se queda donde estaba.
+ */
+async function unlessDuplicate(tx: Tx, write: () => Promise<unknown>) {
+  await tx.$executeRaw`SAVEPOINT merge_identity`;
+  try {
+    await write();
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'P2002') throw error;
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT merge_identity`;
+  }
 }
 
 async function reassignContactFks(

@@ -2,6 +2,13 @@
 
 Vigente: [CONTACTOS.md](./CONTACTOS.md).
 
+## 2026-12-22 — Fusión teléfono + BSUID: DNI/correo repetido ya no tumba el mensaje entrante
+
+- **Síntoma:** producción, `P2002` unique `(area, dni)` en `contacts.update` dentro de `mergeComplementaryContacts` (llamado por `WebhookService.persistInboundMessages`): la transacción fallaba y el mensaje no se guardaba.
+- **Causa:** se soltaba el teléfono del contacto descartado antes de pasarlo al que se conserva, pero no el DNI ni el correo.
+- **Ahora:** teléfono, DNI y correo que le falten al conservado se sueltan del descartado y se pasan. Si otro contacto ya tiene el valor (también por una ficha hermana de la persona en otra área), ese dato se queda en el descartado y la fusión sigue.
+- Si el descartado comparte persona con fichas de otras áreas, antes se le da una persona propia: el trigger de `people` les habría vaciado teléfono, DNI y correo.
+
 ## 2026-11-03 — Conciencia cross-área (inbox)
 
 - Persona unificada; ficha por área (sin unificar `contacts`).

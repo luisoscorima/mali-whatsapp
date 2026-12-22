@@ -149,6 +149,10 @@ export class MaliOnePaymentService {
     proofImage?: string;
     proofUrl?: string;
     actorEmail?: string;
+    receiptType?: 'boleta' | 'factura';
+    receiptToContact?: boolean;
+    invoiceRuc?: string;
+    invoiceName?: string;
     /** Completa en ONE los datos que falten del contacto. */
     contact?: { name?: string | null; lastName?: string | null; email?: string | null; documentId?: string | null };
   }): Promise<unknown> {
