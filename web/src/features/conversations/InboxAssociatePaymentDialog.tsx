@@ -36,16 +36,11 @@ type PaymentCycle = {
   payment_data: { participantId: string; participant: string | null; missing: string[]
     /** Datos actuales en ONE para prellenar; celular y correo pueden ser del contacto. */
     values?: Record<string, string | null>
-    /** Ficha del cliente en ONE: titular de la boleta electrónica. */
+    /** Ficha del cliente en ONE: titular de la boleta si sale a su nombre. */
     contact?: { name: string | null; lastName: string | null; documentId: string | null } }
 }
-/** Boleta simple: con los datos del alumno. Electrónica: con los del padre, madre o apoderado (el cliente del chat). */
-type Receipt = 'simple' | 'electronica' | 'factura'
-const RECEIPTS: [Receipt, string, string][] = [
-  ['simple', 'Boleta simple', 'Con los datos del alumno'],
-  ['electronica', 'Boleta electrónica', 'Con los datos del padre, madre o apoderado'],
-  ['factura', 'Factura', 'Con RUC y razón social'],
-]
+/** Factura, o boleta a nombre del alumno o del cliente del chat (padre, madre o apoderado). */
+type Receipt = 'alumno' | 'cliente' | 'factura'
 /** Mismas listas que MALI ONE (`packages/shared/src/educacion-leads.ts`). */
 const DOCUMENT_TYPES = { dni: 'DNI', ce: 'Carné de extranjería', pasaporte: 'Pasaporte' }
 const GENDERS = { femenino: 'Femenino', masculino: 'Masculino', otro: 'Otro' }
@@ -313,7 +308,7 @@ export function InboxAssociatePaymentDialog({
     setWithoutMethod(report?.method ?? '')
     // Al corregir se conserva el comprobante que se reportó.
     const invoice = report?.receipt_type === 'factura'
-    setReceipt(invoice ? 'factura' : report?.invoice_name ? 'electronica' : 'simple')
+    setReceipt(invoice ? 'factura' : report?.invoice_name ? 'cliente' : 'alumno')
     setRuc(invoice ? report.invoice_ruc ?? '' : '')
     setRazon(invoice ? report.invoice_name ?? '' : '')
     setHolder({ name: '', lastName: '', documentId: '' })
@@ -371,7 +366,7 @@ export function InboxAssociatePaymentDialog({
       if (draft && (!draft.correction || values.observed.some(r => r.id === draft.correction))) {
         setCorrection(draft.correction); setProvider(draft.provider); setCode(draft.code); setHits(draft.hits)
         setSelectedCode(draft.selectedCode); setAmount(draft.amount); setWithoutMethod(draft.withoutMethod)
-        setReceipt(draft.receipt ?? 'simple'); setRuc(draft.ruc ?? ''); setRazon(draft.razon ?? '')
+        setReceipt(draft.receipt ?? 'alumno'); setRuc(draft.ruc ?? ''); setRazon(draft.razon ?? '')
         setNote(draft.note); setDraftItems(draft.items); setRestored(true)
       }
       autosave.current = true
@@ -390,10 +385,10 @@ export function InboxAssociatePaymentDialog({
   const [amount, setAmount] = useState('')
   const [withoutMethod, setWithoutMethod] = useState('')
   const [note, setNote] = useState('')
-  const [receipt, setReceipt] = useState<Receipt>('simple')
+  const [receipt, setReceipt] = useState<Receipt>('alumno')
   const [ruc, setRuc] = useState('')
   const [razon, setRazon] = useState('')
-  /** Lo que le falta en ONE al titular de la boleta electrónica. */
+  /** Lo que le falta en ONE al cliente para emitir la boleta a su nombre. */
   const [holder, setHolder] = useState({ name: '', lastName: '', documentId: '' })
   /** Comprobante subido a mano (data URL) cuando no viene de una imagen del chat. */
   const [upload, setUpload] = useState('')
@@ -530,7 +525,7 @@ export function InboxAssociatePaymentDialog({
         proofImage: !proofMessageId && upload ? upload.slice(upload.indexOf(',') + 1) : undefined,
         ...purchase?.body,
         receiptType: receipt === 'factura' ? 'factura' : 'boleta',
-        ...(electronic ? {
+        ...(toClient ? {
           receiptToContact: true, holderName: holder.name.trim() || undefined, holderLastName: holder.lastName.trim() || undefined,
           holderDocumentId: holder.documentId.trim() || undefined,
         } : {}),
@@ -564,15 +559,15 @@ export function InboxAssociatePaymentDialog({
   const selectedKind = selectedHit ? settlementKindOf(selectedHit) : null
   const selectedBlocked = !withoutMethod && selectedKind === 'negative'
   const duplicateNotice = correction ? null : options?.duplicate_notice
-  // El alumno es el mismo cliente: no hay padre, madre ni apoderado a quien emitirla.
+  // Si el alumno es el mismo cliente, no se pregunta a nombre de quién sale la boleta.
   const hasOtherStudent = Boolean(data && options && data.participantId !== options.contactId)
-  const electronic = receipt === 'electronica' && hasOtherStudent
+  const toClient = receipt === 'cliente' && hasOtherStudent
   const holderMissing = {
     name: !data?.contact?.name?.trim(), lastName: !data?.contact?.lastName?.trim(),
     documentId: !DOCUMENT_PATTERN.test(data?.contact?.documentId?.trim() ?? ''),
   }
   const receiptReady = receipt === 'factura' ? /^(10|15|17|20)\d{9}$/.test(ruc) && Boolean(razon.trim())
-    : !electronic || ((!holderMissing.name || Boolean(holder.name.trim())) && (!holderMissing.lastName || Boolean(holder.lastName.trim()))
+    : !toClient || ((!holderMissing.name || Boolean(holder.name.trim())) && (!holderMissing.lastName || Boolean(holder.lastName.trim()))
       && (!holderMissing.documentId || DOCUMENT_PATTERN.test(holder.documentId.trim())))
   const canSubmit = receiptReady && !duplicateNotice && Boolean(purchase && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
@@ -593,6 +588,12 @@ export function InboxAssociatePaymentDialog({
   const layout = reference ? 'grid items-start gap-4 md:grid-cols-2' : ''
   const observed = options?.observed.find(r => r.id === correction)
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
+  const clientName = [data?.contact?.name, data?.contact?.lastName].filter(Boolean).join(' ') || contactLabel || 'El cliente'
+  const choice = (name: string, label: string, hint: string, active: boolean, onPick: () => void) =>
+    <label className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 ${active ? 'border-accent bg-accent/10' : 'border-line'}`}>
+      <input type="radio" name={name} className="mt-1" disabled={busy} checked={active} onChange={onPick} />
+      <span><span className="block font-medium">{label}</span>{hint && <span className="block text-xs text-muted">{hint}</span>}</span>
+    </label>
   const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
   const crmUrl = import.meta.env.VITE_MALI_ONE_CRM_URL?.trim()
   const oneUrl = crmUrl && /^https?:\/\//i.test(crmUrl) ? crmUrl : null
@@ -772,22 +773,23 @@ export function InboxAssociatePaymentDialog({
           </label>
           <fieldset className="space-y-2 text-sm">
             <legend className="font-medium">Comprobante de Caja *</legend>
-            {RECEIPTS.map(([id, label, hint]) => {
-              const unavailable = id === 'electronica' && !hasOtherStudent
-              const active = id === (receipt === 'electronica' && !electronic ? 'simple' : receipt)
-              return <label key={id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${unavailable ? 'opacity-60' : 'cursor-pointer'} ${
-                active ? 'border-accent bg-accent/10' : 'border-line'}`}>
-                <input type="radio" name="receipt" className="mt-1" disabled={busy || unavailable} onChange={() => setReceipt(id)} checked={active} />
-                <span><span className="block font-medium">{label}</span>
-                  <span className="block text-xs text-muted">{unavailable ? 'No aplica: el alumno es el mismo cliente' : hint}</span></span>
-              </label>
-            })}
+            <div className="grid grid-cols-2 gap-2">
+              {choice('receipt', 'Boleta', '', receipt !== 'factura', () => { if (receipt === 'factura') setReceipt('alumno') })}
+              {choice('receipt', 'Factura', '', receipt === 'factura', () => setReceipt('factura'))}
+            </div>
           </fieldset>
-          {electronic && <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
-            <p>A nombre de <strong>{[data?.contact?.name, data?.contact?.lastName].filter(Boolean).join(' ') || contactLabel || 'el cliente'}</strong>
+          {receipt !== 'factura' && hasOtherStudent && <fieldset className="space-y-2 text-sm">
+            <legend className="font-medium">¿A nombre de quién? *</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {choice('receipt-holder', participant, 'Alumno', !toClient, () => setReceipt('alumno'))}
+              {choice('receipt-holder', clientName, 'Cliente', toClient, () => setReceipt('cliente'))}
+            </div>
+          </fieldset>}
+          {toClient && <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
+            <p>A nombre de <strong>{clientName}</strong>
               {!holderMissing.documentId && ` · ${data?.contact?.documentId}`}</p>
             {([['name', 'Nombres'], ['lastName', 'Apellidos'], ['documentId', 'Documento']] as const).filter(([key]) => holderMissing[key])
-              .map(([key, label]) => <label key={key} className="block">{label} del padre, madre o apoderado *
+              .map(([key, label]) => <label key={key} className="block">{label} del cliente *
                 <input className={`${field} invalid:border-red-500`} required disabled={busy} value={holder[key]}
                   pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined} maxLength={key === 'documentId' ? 12 : 150}
                   onChange={event => setHolder(current => ({ ...current, [key]: event.target.value }))} />

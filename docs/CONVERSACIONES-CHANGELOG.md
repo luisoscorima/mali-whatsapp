@@ -14,8 +14,8 @@ Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
 ## 2026-12-22 — Comprobante al reportar el pago (local, sin commit)
 
-- «Reportar pago» pide el comprobante: Boleta simple (datos del alumno), Boleta electrónica (datos del padre, madre o apoderado: el cliente del chat) o Factura (RUC y razón social). Antes no se enviaba ninguno. Viene marcada la simple; al corregir un pago observado vuelve el que se reportó.
-- La electrónica no se puede elegir si el alumno es el mismo contacto. Si a la ficha del cliente en ONE le faltan nombres, apellidos o documento, se piden ahí y completan la ficha; lo que ONE ya tiene no se pisa.
+- «Reportar pago» pide Boleta o Factura (RUC y razón social). Con boleta pregunta «¿A nombre de quién?»: el alumno (marcado al inicio) o el cliente del chat (padre, madre o apoderado). Antes no se enviaba ningún comprobante; al corregir un pago observado vuelve el que se reportó.
+- Si el alumno es el mismo contacto, no se pregunta. Si la boleta sale a nombre del cliente y a su ficha en ONE le faltan nombres, apellidos o documento, se piden ahí y completan la ficha; lo que ONE ya tiene no se pisa.
 - **Publicar MALI ONE antes que mali-whatsapp.**
 
 ## 2026-12-22 — Mensajes a una línea desactivada ya no se mezclan

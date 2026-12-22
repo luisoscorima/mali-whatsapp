@@ -64,12 +64,12 @@ class AssociatePaymentDto {
   /** Sin operación en Treasury: medio de pago (todos exigen N° de operación). */
   @IsOptional() @IsIn([...PAYMENT_METHODS_WITHOUT_TREASURY]) withoutTreasuryMethod?: (typeof PAYMENT_METHODS_WITHOUT_TREASURY)[number];
   @IsOptional() @IsString() @MaxLength(500) note?: string;
-  /** Boleta (simple, o electrónica con `receiptToContact`) o factura. ONE valida RUC y razón social. */
+  /** Boleta (a nombre del alumno, o del cliente con `receiptToContact`) o factura. ONE valida RUC y razón social. */
   @IsOptional() @IsIn(['boleta', 'factura']) receiptType?: 'boleta' | 'factura';
   @IsOptional() @IsBoolean() receiptToContact?: boolean;
   @IsOptional() @IsString() @MaxLength(11) invoiceRuc?: string;
   @IsOptional() @IsString() @MaxLength(200) invoiceName?: string;
-  /** Boleta electrónica: lo que le falta en ONE a la ficha del padre, madre o apoderado. */
+  /** Boleta a nombre del cliente: lo que le falta a su ficha en ONE. */
   @IsOptional() @IsString() @MaxLength(150) holderName?: string;
   @IsOptional() @IsString() @MaxLength(150) holderLastName?: string;
   @IsOptional() @IsString() @MaxLength(12) holderDocumentId?: string;
