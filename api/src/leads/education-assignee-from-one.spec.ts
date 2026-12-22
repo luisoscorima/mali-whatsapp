@@ -90,6 +90,30 @@ describe('Asesor decidido en MALI ONE', () => {
     }
   });
 
+  it('con el ciclo ya cerrado aquí, el asesor que manda ONE recibe el chat', async () => {
+    const { service, tx } = setup({ assigned_user_id: 3, closed_at: new Date() }, { id: 9 });
+    await service.applyAssigneeFromOne({ cycleId: 5, advisorEmail: 'b@mali.pe' });
+    // Bloqueo del contacto y el chat.
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(tx.$executeRaw.mock.calls[1][0].join('?')).toContain('UPDATE conversations chat');
+  });
+
+  it('al enlazar un chat al lead, si está libre queda con su asesor', async () => {
+    const run = async (assigned_user_id: number | null) => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ closed_at: null, assigned_user_id }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
+      };
+      await new EducationLeadWorkflowService({ $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } as never)
+        .linkConversation(5, 10);
+      return tx.$executeRaw.mock.calls.map((call) => call[0].join('?'));
+    };
+    const linked = await run(9);
+    expect(linked).toHaveLength(2);
+    expect(linked[1]).toContain('UPDATE conversations c');
+    await expect(run(null)).resolves.toHaveLength(1);
+  });
+
   it('la línea del último chat manda también con relaxProgramCheck', async () => {
     const { service, tx } = setup({ assigned_user_id: null, closed_at: null }, { id: 9 },
       { program: 'ca', lineId: 52, scope: { lineMode: 'restricted', lineIds: [1], categorySlugs: ['ca'] } });
@@ -125,5 +149,31 @@ describe('Asesor decidido en MALI ONE', () => {
     await expect(service.applyAssigneeFromOne({
       cycleId: 5, advisorEmail: 'b@mali.pe', relaxProgramCheck: true,
     })).resolves.toEqual({ changed: true });
+  });
+
+  it('la línea que manda ONE solo completa un ciclo sin programa', async () => {
+    const run = async (cycle: { program_id: number | null }, open: { id: number } | null, chat: { id: number } | null = null) => {
+      const update = jest.fn();
+      const tx = {
+        $executeRaw: jest.fn(),
+        education_lead_cycles: {
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ area: 'educacion', contact_id: 10, closed_at: null, ...cycle }),
+          findFirst: jest.fn().mockResolvedValue(open), update,
+        },
+        conversations: { findFirst: jest.fn().mockResolvedValue(chat) },
+        business_programs: { findFirst: jest.fn().mockResolvedValue({ id: 2 }) },
+        audit_logs: { create: jest.fn() },
+      };
+      const prisma = {
+        education_lead_cycles: { findUnique: jest.fn().mockResolvedValue({ contact_id: 10 }) },
+        $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+      };
+      await new EducationLeadWorkflowService(prisma as never).applyProgramFromOne(5, 'ca');
+      return update.mock.calls.length;
+    };
+    expect(await run({ program_id: null }, null)).toBe(1);
+    expect(await run({ program_id: 3 }, null)).toBe(0);
+    expect(await run({ program_id: null }, { id: 8 })).toBe(0);
+    expect(await run({ program_id: null }, null, { id: 9 })).toBe(0);
   });
 });

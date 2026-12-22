@@ -11,7 +11,7 @@ export async function rebindPamCutoverIdentity(
   inbound: {
     area: string;
     metadataPhoneId: string | undefined;
-    line: ResolvedWhatsAppLine | null;
+    line: Pick<ResolvedWhatsAppLine, 'id' | 'canonicalArea' | 'wabaId'> | null;
     record: Record<string, unknown>;
     contacts: MetaWebhookContact[] | undefined;
     phone: string | null;

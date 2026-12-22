@@ -359,6 +359,20 @@ export function getWhatsAppLineByPhoneNumberId(
   return row ? resolveCatalogLine(row) : null;
 }
 
+/**
+ * Línea de un mensaje entrante, aunque esté inactiva o sin token: el chat se
+ * guarda en ella y nunca en el de otra. Para enviar usar getWhatsAppLineByPhoneNumberId.
+ */
+export function getInboundLineByPhoneNumberId(
+  phoneNumberId: unknown,
+): (WhatsAppLineCatalogRow & { area: BusinessArea }) | null {
+  if (!isWhatsAppLineCatalogEnabled()) return null;
+  const id = String(phoneNumberId || '').trim();
+  const row = id ? lineCatalog.find((line) => line.phoneNumberId === id) : undefined;
+  const area = row ? effectiveCatalogArea(row) : null;
+  return row && area ? { ...row, area } : null;
+}
+
 export function resolveWhatsAppAreaFromCatalogWaba(
   wabaId: unknown,
 ): BusinessArea | null {

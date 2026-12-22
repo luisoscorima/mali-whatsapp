@@ -271,6 +271,10 @@ El ciclo nuevo nace sin titular y limpia la asignación anterior de sus chats. S
 `POST /api/crm/education/cycles/owner-review`). Exige que el asesor pueda abrir la línea del último chat del ciclo (o, sin
 chat, la categoría); acepta las líneas del equipo que dejó y a quien tiene la línea incluida a mano. Refleja el titular en todas
 las líneas del mismo programa. Un correo nulo explícito libera la asignación. Leer, responder y cubrir no transfieren el ciclo.
+Un chat libre que se enlaza a un lead con titular queda a su nombre. Si el ciclo ya está cerrado aquí y la persona no tiene otro
+abierto del programa, ese endpoint pasa el último chat al asesor que atiende la línea (responde `ciclo_cerrado`).
+Cuando ONE deduce la línea por el curso, `PATCH /api/crm/education/cycles/:id/program` completa un ciclo abierto sin programa y sin chat
+(con chat, el programa lo define la línea).
 
 ---
 

@@ -115,7 +115,10 @@ export function readMessageDelivery(rawPayload: unknown): MessageDeliveryInfo {
 function deliveryFailureDetail(delivery: Record<string, unknown> | null): string {
   const errors = delivery?.errors;
   const first = Array.isArray(errors) ? errors[0] : null;
-  if (!first || typeof first !== 'object') return '';
+  // Sin errores de Meta: el envío no salió y la causa quedó en `error`.
+  if (!first || typeof first !== 'object') {
+    return String(delivery?.error || '').trim().slice(0, 180);
+  }
   const row = first as Record<string, unknown>;
   const data =
     row.error_data && typeof row.error_data === 'object'

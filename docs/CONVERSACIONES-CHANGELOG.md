@@ -2,6 +2,11 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-22 — Mensajes a una línea desactivada ya no se mezclan
+
+- Un mensaje entrante queda siempre en el chat de la línea a la que llegó, aunque esté inactiva o sin credenciales. Antes se pegaba al chat del mismo contacto en otra línea y le cambiaba el número de respuesta. Los chats ya mezclados no se separan.
+- Responder desde esa línea sigue fallando, y el chat ahora muestra el motivo junto a «Error de entrega».
+
 ## 2026-12-19 — Mensaje junto al formulario de pago
 
 - El ícono de persona en los textos recibidos muestra el mensaje junto a los datos del alumno y el reporte de pago. En móvil se muestra arriba. Solo aparece en Educación, para quien puede trabajar el ciclo y en los estados habilitados para adjuntar comprobantes.

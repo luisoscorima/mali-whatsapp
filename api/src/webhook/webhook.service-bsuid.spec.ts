@@ -1,5 +1,6 @@
 import { WebhookService } from './webhook.service';
 import * as areaResolver from './webhook-area.util';
+import { setWhatsAppLineCatalog } from '../meta-settings/meta-settings.store';
 import type { MetaWebhookChangeValue } from './webhook.types';
 
 describe('WebhookService BSUID inbound', () => {
@@ -471,5 +472,64 @@ describe('WebhookService BSUID inbound', () => {
       where: { conversation_id: 42, contact_id: null },
       data: { contact_id: 15 },
     });
+  });
+
+  it('keeps a message for an inactive line in that line, not in another line chat', async () => {
+    const previous = process.env.WHATSAPP_LINE_CATALOG_ENABLED;
+    process.env.WHATSAPP_LINE_CATALOG_ENABLED = 'true';
+    setWhatsAppLineCatalog([
+      { id: 27, phoneNumberId: 'pid-off', canonicalArea: 'ti', active: false } as never,
+    ]);
+    jest.restoreAllMocks();
+    const prisma = {
+      contacts: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      conversations: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn(),
+        upsert: jest.fn().mockResolvedValue({ id: 42 }),
+      },
+      chat_messages: {
+        create: jest.fn().mockResolvedValue({ id: 1, created_at: new Date() }),
+      },
+      campaign_logs: { findMany: jest.fn().mockResolvedValue([]) },
+      $executeRaw: jest.fn().mockResolvedValue(0),
+    };
+    const service = new WebhookService(
+      prisma as never,
+      { handleInbound: jest.fn().mockResolvedValue({ handled: true }) } as never,
+      {} as never,
+      { recordEducationOrganicOrigin: jest.fn() } as never,
+      { getCatalog: jest.fn().mockResolvedValue([]) } as never,
+      { resolve: jest.fn().mockResolvedValue({ contact_id: 99, person_id: 99, created: true, conflict: false }) } as never,
+    );
+
+    try {
+      await service['persistInboundMessages'](
+        {
+          metadata: { phone_number_id: 'pid-off' },
+          messages: [
+            { from: '51999999999', id: 'wamid.off', type: 'text', text: { body: 'Hola' } },
+          ],
+        },
+        {},
+      );
+    } finally {
+      setWhatsAppLineCatalog([]);
+      process.env.WHATSAPP_LINE_CATALOG_ENABLED = previous;
+    }
+
+    expect(prisma.conversations.findFirst).not.toHaveBeenCalled();
+    expect(prisma.conversations.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          whatsapp_line_id: 27,
+          whatsapp_phone_number_id: 'pid-off',
+        }),
+      }),
+    );
   });
 });

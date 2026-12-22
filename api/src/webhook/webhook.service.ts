@@ -42,10 +42,10 @@ import {
 import { parseAiConfigValue } from '../settings/ai-config.util';
 import {
   getWhatsAppCredentialsForArea,
-  getWhatsAppLineByPhoneNumberId,
 } from '../templates/whatsapp-meta.util';
 import { processInboundReferral } from './meta-ctwa-referral.util';
 import { rebindPamCutoverIdentity } from './pam-cutover-identity.util';
+import { getInboundLineByPhoneNumberId } from '../meta-settings/meta-settings.store';
 import { resolveInboundArea } from './webhook-area.util';
 import {
   extractInboundButtonPayload,
@@ -566,6 +566,12 @@ export class WebhookService {
     if (messages.length === 0) return;
 
     let { area, source } = resolveInboundArea(value, context.wabaEntryId);
+    // Línea inactiva o sin token: el área sigue siendo la suya, no la del remitente.
+    const inboundLine = getInboundLineByPhoneNumberId(value.metadata?.phone_number_id);
+    if (!area && inboundLine) {
+      area = inboundLine.area;
+      source = 'phone_number_id';
+    }
     const senderPhones = messages
       .map((m) => extractInboundSenderIdentity(m, value.contacts)?.phone)
       .filter((phone): phone is string => Boolean(phone));
@@ -656,7 +662,7 @@ export class WebhookService {
         area,
         (slug) => getWhatsAppCredentialsForArea(slug).phoneNumberId,
       );
-      const catalogLine = getWhatsAppLineByPhoneNumberId(linePhoneNumberId);
+      const catalogLine = getInboundLineByPhoneNumberId(linePhoneNumberId);
 
       const pamCutover = await rebindPamCutoverIdentity(this.prisma, {
         area,

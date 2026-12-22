@@ -13,6 +13,12 @@ export class CrmEducationStageDto {
   actor_email?: string;
 }
 
+/** Línea que MALI ONE dedujo del curso. */
+export class CrmEducationProgramDto {
+  @IsIn(['ca', 'ep'])
+  program_slug!: 'ca' | 'ep';
+}
+
 /** Asesor decidido en MALI ONE para un ciclo de Educación (se empareja por correo). */
 export class CrmEducationAssigneeDto {
   @IsOptional() @Matches(/^[a-f0-9]{64}$/) review_version?: string;

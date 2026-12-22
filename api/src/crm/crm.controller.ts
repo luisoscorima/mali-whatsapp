@@ -26,7 +26,7 @@ import { CrmEnsureAttributeDefinitionsDto } from './dto/crm-ensure-attribute-def
 import { CrmIngestOriginDto } from './dto/crm-ingest-origin.dto';
 import { CrmPatchContactDto } from './dto/crm-patch-contact.dto';
 import { ownerReview } from '../leads/education-owner-review';
-import { CrmEducationAssigneeDto, CrmEducationContactDto, CrmEducationCycleIdsDto, CrmEducationStageDto, CrmEducationUserDto } from './dto/crm-education-stage.dto';
+import { CrmEducationAssigneeDto, CrmEducationContactDto, CrmEducationCycleIdsDto, CrmEducationProgramDto, CrmEducationStageDto, CrmEducationUserDto } from './dto/crm-education-stage.dto';
 import { CrmSyncContactDto } from './dto/crm-sync-contact.dto';
 import { CrmSendTemplateDto } from './dto/crm-send-template.dto';
 import { LeadsService } from '../leads/leads.service';
@@ -405,6 +405,12 @@ export class CrmController {
   @Post('education/cycles/owner-review')
   async educationOwnerReview(@Body() body: CrmEducationCycleIdsDto) {
     return { ok: true, data: await ownerReview(this.prisma, body.ids) };
+  }
+
+  /** Línea (CA o EP) que MALI ONE dedujo del curso. */
+  @Patch('education/cycles/:id/program')
+  async educationCycleProgram(@Param('id', ParseIntPipe) id: number, @Body() body: CrmEducationProgramDto) {
+    return { ok: true, data: await this.educationWorkflow.applyProgramFromOne(id, body.program_slug) };
   }
 
   @Patch('education/cycles/:id/assignee')

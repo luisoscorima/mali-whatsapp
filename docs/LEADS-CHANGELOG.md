@@ -2,6 +2,16 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-22 — Los chats del lead siguen a su asesor (local, sin commit)
+
+- Al enlazar un chat a un lead con asesor, el chat libre queda a su nombre (no se quita a quien ya lo tenga).
+- `PATCH crm/education/cycles/:id/assignee` sobre un ciclo cerrado pasa el último chat al asesor si atiende la línea y la persona no tiene otro ciclo abierto del programa (sigue respondiendo `ciclo_cerrado`). MALI ONE además lo envía al ciclo abierto unido.
+- Chats libres anteriores: `api/scripts/education-assign-free-chats.sql` (sin `-v aplicar=1` solo cuenta).
+
+## 2026-12-22 — La línea del curso llega desde MALI ONE (local, sin commit)
+
+- `PATCH crm/education/cycles/:id/program` (`program_slug`: `ca` | `ep`) completa el programa de un ciclo abierto sin programa y sin chat. No mueve un ciclo de CA a EP ni duplica el abierto del programa. Publicar antes que ONE.
+
 ## 2026-12-21 — Medio de pago obligatorio al reportar (local, sin commit)
 
 - En «Asociar pago» se oculta «No encuentro la operación en Tesorería» y la búsqueda en Tesorería (`SHOW_TREASURY_SEARCH = false`; la lógica sigue). El asesor elige el medio de pago de la lista, sin preselección, y el botón de enviar queda bloqueado sin medio. MALI ONE también lo exige (`Elige el medio de pago`). Publicar junto con ONE.

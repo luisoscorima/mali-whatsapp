@@ -1137,8 +1137,8 @@ export class EducationLeadWorkflowService {
 
   private async linkConversationInTransaction(tx: Prisma.TransactionClient, cycleId: number, conversationId: number): Promise<void> {
     // Serialize against closure: no new live link may appear after closed_at is set.
-    const rows = await tx.$queryRaw<Array<{ closed_at: Date | null }>>`
-      SELECT closed_at FROM education_lead_cycles WHERE id = ${cycleId} FOR UPDATE`;
+    const rows = await tx.$queryRaw<Array<{ closed_at: Date | null; assigned_user_id: number | null }>>`
+      SELECT closed_at, assigned_user_id FROM education_lead_cycles WHERE id = ${cycleId} FOR UPDATE`;
     if (!rows.length || rows[0].closed_at) throw new BadRequestException('El lead está cerrado o no existe');
     const inserted = await tx.$executeRaw`
       INSERT INTO education_lead_conversation_links (cycle_id, conversation_id)
@@ -1155,6 +1155,8 @@ export class EducationLeadWorkflowService {
       });
       if (!existing) throw new BadRequestException('La conversación no pertenece al contexto del lead');
     }
+    // Un chat libre del lead es de su asesor; si no, él no puede abrirlo. Los de otra persona no se tocan.
+    if (rows[0].assigned_user_id) await projectLeadAssignee(tx, cycleId, rows[0].assigned_user_id, new Date(), true);
   }
 
   async findOpenLeadForConversation(conversationId: number, area: string) {
@@ -1510,6 +1512,42 @@ export class EducationLeadWorkflowService {
   }
 
   /**
+   * Solo completa un ciclo abierto sin programa y sin chat: con chat, el ciclo lleva el programa de su línea
+   * (si no, el siguiente mensaje no lo encuentra y abre otro). Nunca mueve CA a EP ni duplica el abierto.
+   */
+  async applyProgramFromOne(cycleId: number, slug: string) {
+    const found = await this.prisma.education_lead_cycles.findUnique({
+      where: { id: cycleId }, select: { contact_id: true },
+    });
+    if (!found) throw new NotFoundException('Ciclo no encontrado');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(20260924::integer, ${found.contact_id}::integer)`;
+      const cycle = await tx.education_lead_cycles.findUniqueOrThrow({
+        where: { id: cycleId }, select: { area: true, contact_id: true, program_id: true, closed_at: true },
+      });
+      if (cycle.closed_at || cycle.program_id !== null) return { changed: false, reason: 'sin_cambio' };
+      const chat = await tx.conversations.findFirst({ where: { contact_id: cycle.contact_id }, select: { id: true } });
+      if (chat) return { changed: false, reason: 'tiene_chat' };
+      const program = await tx.business_programs.findFirst({
+        where: { slug, business_area: { slug: cycle.area } }, select: { id: true },
+      });
+      if (!program) return { changed: false, reason: 'programa_no_existe' };
+      const open = await tx.education_lead_cycles.findFirst({
+        where: { contact_id: cycle.contact_id, area: cycle.area, program_id: program.id, closed_at: null }, select: { id: true },
+      });
+      if (open) return { changed: false, reason: 'ya_hay_ciclo_del_programa' };
+      await tx.education_lead_cycles.update({ where: { id: cycleId }, data: { program_id: program.id, updated_at: new Date() } });
+      await tx.audit_logs.create({ data: {
+        event_type: 'education.lead.management',
+        message: `Programa ${slug} desde MALI ONE en el ciclo ${cycleId}`,
+        actor_email: 'MALI ONE', area: cycle.area,
+        meta: { contact_id: cycle.contact_id, cycle_id: cycleId, program_id: program.id, source: 'mali_one' },
+      } });
+      return { changed: true };
+    });
+  }
+
+  /**
    * El cliente es el alumno y ONE confirmó sus datos al reportar el pago: actualiza nombre y apellido;
    * correo y DNI solo llenan vacíos. El celular y los permisos de envío no se tocan.
    */
@@ -1616,8 +1654,20 @@ export class EducationLeadWorkflowService {
         where: { id: input.cycleId },
         select: { id: true, closed_at: true, area: true, contact_id: true, assigned_user_id: true, first_assigned_at: true },
       });
-      if (cycle.closed_at) return { changed: false, reason: 'ciclo_cerrado' };
       const now = new Date();
+      if (cycle.closed_at) {
+        // ONE lo sigue teniendo abierto con este asesor: sin el chat a su nombre no puede abrirlo. Si la persona
+        // tiene aquí otro ciclo abierto del programa, sus chats son de ese ciclo y no se tocan. Sin acceso a la
+        // línea tampoco: se le quitaría a quien sí lo ve.
+        if (advisor && !await this.advisorCannotTake(advisor, { id: cycle.id, ...found }, !!input.relaxProgramCheck)) await tx.$executeRaw`
+          UPDATE conversations chat SET assigned_user_id = ${advisorId}, assigned_at = ${now}, updated_at = ${now}
+          FROM education_lead_cycles c
+          WHERE c.id = ${cycle.id} AND chat.id = ${cycleLastConversationSql()}
+            AND chat.assigned_user_id IS DISTINCT FROM ${advisorId}
+            AND NOT EXISTS (SELECT 1 FROM education_lead_cycles o WHERE o.person_id = c.person_id
+              AND o.program_id IS NOT DISTINCT FROM c.program_id AND o.closed_at IS NULL)`;
+        return { changed: false, reason: 'ciclo_cerrado' };
+      }
       if (input.reviewVersion) {
         const [live] = await ownerReview(tx, [cycle.id]);
         if (live?.version !== input.reviewVersion || cycle.contact_id !== found.contact_id) {
