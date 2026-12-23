@@ -123,6 +123,16 @@ describe('Asesor decidido en MALI ONE', () => {
     expect(tx.education_lead_cycles.update).not.toHaveBeenCalled();
   });
 
+  it('otro chat de un cliente que ya atiende: lo recibe aunque no atienda la línea', async () => {
+    const molina = { program: 'centro', lineId: 52, scope: { lineMode: 'restricted' as const, lineIds: [1], categorySlugs: ['ca'] } };
+    for (const role_slug of ['asesor_comercial', 'supervisor']) {
+      const { service, tx } = setup({ assigned_user_id: 3, closed_at: null }, { id: 9, role_slug }, molina);
+      await expect(service.applyAssigneeFromOne({ cycleId: 5, advisorEmail: 'kelly@mali.pe' })).resolves.toMatchObject({ changed: false });
+      await expect(service.applyAssigneeFromOne({ cycleId: 5, advisorEmail: 'kelly@mali.pe', joined: true })).resolves.toEqual({ changed: true });
+      expect(tx.education_lead_cycles.update).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('desde promesa acepta al asesor aunque no atienda la línea; una venta cerrada le pasa el chat', async () => {
     const molina = { program: 'centro', lineId: 52, scope: { lineMode: 'restricted' as const, lineIds: [1], categorySlugs: ['ca'] } };
     for (const [stage, result] of [

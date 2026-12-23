@@ -1,5 +1,5 @@
 import { ROLE_SLUGS } from '../../auth/roles';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, ValidateIf, Matches, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, ValidateIf, Matches, MaxLength, Min } from 'class-validator';
 
 /** Etapa decidida en MALI ONE para un ciclo de Educación. */
 export class CrmEducationStageDto {
@@ -22,6 +22,9 @@ export class CrmEducationProgramDto {
 /** Asesor decidido en MALI ONE para un ciclo de Educación (se empareja por correo). */
 export class CrmEducationAssigneeDto {
   @IsOptional() @Matches(/^[a-f0-9]{64}$/) review_version?: string;
+
+  /** Otro chat de un cliente que ya atiende este asesor. */
+  @IsOptional() @IsBoolean() joined?: boolean;
 
   @ValidateIf((_, value) => value !== null)
   @IsString()

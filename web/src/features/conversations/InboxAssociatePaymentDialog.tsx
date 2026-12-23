@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from '@/shared/ui/shadcn/dialog'
 
-type EditablePayment = { id: string; amount: number; code: string; method: string | null; note: string | null;
+type EditablePayment = { id: string; amount: number; code: string; method: string | null; paid_on?: string | null; note: string | null;
   receipt_type?: string | null; invoice_ruc?: string | null; invoice_name?: string | null
   item: SoldItem | null; items?: SoldItem[] }
 type PaymentOptions = PurchaseOptions & {
@@ -279,7 +279,7 @@ function TreasuryStatusChip({ status }: { status: string }) {
 type PaymentDraft = {
   correction: string; provider: string; code: string; hits: PaymentHit[]; selectedCode: string | null
   amount: string; withoutMethod: string; note: string; items: SoldItem[] | null
-  receipt?: Receipt; ruc?: string; razon?: string
+  receipt?: Receipt; ruc?: string; razon?: string; paidOn?: string
 }
 const draftKey = (cycleId: number) => `pago:${cycleId}`
 function readPaymentDraft(cycleId: number): PaymentDraft | null {
@@ -319,6 +319,7 @@ export function InboxAssociatePaymentDialog({
     setCode(report?.code ?? '')
     setAmount(report ? String(report.amount) : '')
     setWithoutMethod(report?.method ?? '')
+    setPaidOn(report?.paid_on ?? '')
     // Al corregir se conserva el comprobante que se reportó.
     const invoice = report?.receipt_type === 'factura'
     setReceipt(invoice ? 'factura' : report?.invoice_name ? 'cliente' : 'alumno')
@@ -380,7 +381,7 @@ export function InboxAssociatePaymentDialog({
         setCorrection(draft.correction); setProvider(draft.provider); setCode(draft.code); setHits(draft.hits)
         setSelectedCode(draft.selectedCode); setAmount(draft.amount); setWithoutMethod(draft.withoutMethod)
         setReceipt(draft.receipt ?? 'alumno'); setRuc(draft.ruc ?? ''); setRazon(draft.razon ?? '')
-        setNote(draft.note); setDraftItems(draft.items); setRestored(true)
+        setNote(draft.note); setPaidOn(draft.paidOn ?? ''); setDraftItems(draft.items); setRestored(true)
       }
       autosave.current = true
       setCycle(current)
@@ -399,6 +400,8 @@ export function InboxAssociatePaymentDialog({
   const [selectedCode, setSelectedCode] = useState<string | null>(null)
   const [amount, setAmount] = useState('')
   const [withoutMethod, setWithoutMethod] = useState('')
+  /** Día del pago según el voucher; empieza vacío para que nadie envíe uno sin mirarlo. */
+  const [paidOn, setPaidOn] = useState('')
   const [note, setNote] = useState('')
   /** Código ya terminado de escribir y la boleta de SIGE que lo usa, si hay. */
   const [checked, setChecked] = useState<{ code: string; used: { receipt: string; date: string } | null }>({ code: '', used: null })
@@ -422,6 +425,7 @@ export function InboxAssociatePaymentDialog({
       setCode('')
       setAmount('')
       setWithoutMethod('')
+      setPaidOn('')
       setNote('')
       setUpload('')
       setHits([])
@@ -437,9 +441,9 @@ export function InboxAssociatePaymentDialog({
     const items = purchase?.items ?? draftItems
     const filled = code.trim() || amount.trim() || note.trim() || ruc || razon.trim() || items?.length
     writeInboxDraft(draftKey(cycleId), filled ? JSON.stringify({
-      correction, provider, code, hits, selectedCode, amount, withoutMethod, note, items, receipt, ruc, razon,
+      correction, provider, code, hits, selectedCode, amount, withoutMethod, note, items, receipt, ruc, razon, paidOn,
     } satisfies PaymentDraft) : '')
-  }, [open, cycleId, correction, provider, code, hits, selectedCode, amount, withoutMethod, note, purchase, draftItems, receipt, ruc, razon])
+  }, [open, cycleId, correction, provider, code, hits, selectedCode, amount, withoutMethod, note, purchase, draftItems, receipt, ruc, razon, paidOn])
   useEffect(() => { if (purchase) setDraftItems(null) }, [purchase])
 
   // Los avisos del código esperan a que termine de escribirlo.
@@ -567,7 +571,7 @@ export function InboxAssociatePaymentDialog({
         } : {}),
         ...(receipt === 'factura' ? { invoiceRuc: ruc, invoiceName: razon.trim() } : {}),
         ...(withoutMethod
-          ? { withoutTreasuryMethod: withoutMethod, note: note.trim() || undefined }
+          ? { withoutTreasuryMethod: withoutMethod, paidOn, note: note.trim() || undefined }
           : {}),
       })
       if (!res.ok) {
@@ -605,7 +609,11 @@ export function InboxAssociatePaymentDialog({
   const receiptReady = receipt === 'factura' ? validRuc(ruc) && Boolean(razon.trim())
     : !toClient || ((!holderMissing.name || Boolean(holder.name.trim())) && (!holderMissing.lastName || Boolean(holder.lastName.trim()))
       && (!holderMissing.documentId || DOCUMENT_PATTERN.test(holder.documentId.trim())))
-  const canSubmit = receiptReady && !duplicateNotice && Boolean(purchase && !purchase.pending && !creating && (!proofUrl || proofMessageId)) &&
+  // Con la operación de Tesorería la fecha sale de ella.
+  const manual = Boolean(withoutMethod) || !SHOW_TREASURY_SEARCH
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date())
+  const futureDate = paidOn > today
+  const canSubmit = receiptReady && (!manual || (Boolean(paidOn) && !futureDate)) && !duplicateNotice && Boolean(purchase && !purchase.pending && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
     (SHOW_TREASURY_SEARCH || Boolean(withoutMethod)) &&
     (Boolean(selectedCode) || code.trim().length >= 4)
@@ -617,6 +625,7 @@ export function InboxAssociatePaymentDialog({
     !receiptReady && (receipt === 'factura' ? 'un RUC válido y la razón social' : 'los datos del cliente para la boleta'),
     !SHOW_TREASURY_SEARCH && !withoutMethod && 'el medio de pago',
     !selectedCode && code.trim().length < 4 && `el ${codeField.label} (4 caracteres o más)`,
+    manual && (!paidOn ? 'la fecha del pago' : futureDate && 'corregir la fecha del pago'),
   ].filter(Boolean).join(', ')
   const usedWarning = checked.used && `SIGE ya tiene esa operación en ${checked.used.receipt} (${checked.used.date.split('-').reverse().join('/')}). `
     + 'Revisa el número. Si es correcto, envíalo y explícalo en «Nota para Caja».'
@@ -887,7 +896,7 @@ export function InboxAssociatePaymentDialog({
             />
             No encuentro la operación en Tesorería
           </label>}
-          {withoutMethod || !SHOW_TREASURY_SEARCH ? (
+          {manual ? (
             <>
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">Medio de pago *</span>
@@ -919,6 +928,20 @@ export function InboxAssociatePaymentDialog({
               </label>
               {[codeField.warning, usedWarning].map((text) => text
                 && <p key={text} role="status" className="text-sm text-amber-600">{text}</p>)}
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">Fecha del pago *</span>
+                <input
+                  type="date"
+                  className="w-full rounded-lg border border-line bg-bg px-3 py-2"
+                  value={paidOn}
+                  max={today}
+                  disabled={busy}
+                  required
+                  onChange={(e) => setPaidOn(e.target.value)}
+                />
+                {futureDate ? <span role="alert" className="block text-bad">La fecha del pago no puede ser futura.</span>
+                  : !paidOn && <span className="block text-xs text-muted">La fecha es la que sale en el voucher, no la de hoy.</span>}
+              </label>
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">Nota para Caja</span>
                 <input

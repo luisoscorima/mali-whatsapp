@@ -142,6 +142,7 @@ export class MaliOnePaymentService {
     transactionCode?: string;
     amountAgreed: number;
     withoutTreasuryMethod?: string;
+    paidOn?: string;
     note?: string;
     correctedFromId?: string;
     item?: object;

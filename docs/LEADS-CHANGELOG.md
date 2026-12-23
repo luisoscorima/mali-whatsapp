@@ -2,6 +2,20 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-23 — «Reportar pago» pide la fecha del pago (local, sin commit)
+
+- El asesor escribe el día que sale en el voucher, junto al N° de operación; no puede ser futuro. Caja ya no lo llena: lo compara. Vuelve al corregir y al recuperar el borrador.
+- `InboxAssociatePaymentDialog.tsx`, `leads.controller.ts` (`paidOn`) y `mali-one-payment.service.ts`. **Publicar después de MALI ONE:** su versión anterior rechaza el campo.
+
+## 2026-12-23 — El asesor del lead recibe también el otro chat de su cliente (local, sin commit)
+
+- Cuando ONE avisa que es otro chat del mismo cliente (`joined`), se acepta al asesor sin mirar la línea ni el rol (ezurita es supervisora). Sin ese aviso la línea se exige igual. `applyAssigneeFromOne`, `CrmEducationAssigneeDto`; prueba en `education-assignee-from-one.spec.ts`.
+- Quién lo abre: ver [CONVERSACIONES-CHANGELOG.md](./CONVERSACIONES-CHANGELOG.md). **Publicar enseguida de MALI ONE.**
+
+## 2026-12-23 — El aviso a MALI ONE lleva el celular del mensaje (local, sin commit)
+
+- Si el celular ya es de otro contacto (el cliente escribió a otra línea, con otro BSUID), el contacto nuevo sigue sin teléfono aquí, pero la llegada le avisa el número a ONE, que la une a la ficha del cliente. `education-arrival-event.util.ts`.
+
 ## 2026-12-23 — Opciones como botones, sin círculos (local, sin commit)
 
 - Boleta o factura, a nombre de quién, envío de campañas, ámbito de atributos y nodo inicial de flujos se eligen con un botón rectangular con visto (`shared/ui/RadioCard.tsx`). Funciona igual con teclado. Solo visual.

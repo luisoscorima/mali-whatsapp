@@ -45,6 +45,7 @@ import { MaliOneOpportunityLinkService } from './mali-one-opportunity-link.servi
 import { UserAreasService } from '../users/user-areas.service';
 import { MaliOneChannelEventService } from './mali-one-channel-event.service';
 import { educationArrivalEvent } from './education-arrival-event.util';
+import { extractInboundSenderIdentity } from '../webhook/webhook-inbound.util';
 import { cycleLastConversationSql, endLeadConversationLinks, projectLeadAssignee, withLeadCreateSavepoint } from './education-lead-lifecycle.util';
 import { cursoFromOriginPayload } from './lead-curso.util';
 import { formatAdvisorLabel } from '../users/advisor-label.util';
@@ -631,7 +632,7 @@ export class EducationLeadWorkflowService {
           tx.chat_messages.findFirst({
             where: { conversation_id: chatId, direction: 'inbound' },
             orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
-            select: { body_text: true },
+            select: { body_text: true, raw_payload: true },
           }),
         ])
       : [null, null];
@@ -642,6 +643,7 @@ export class EducationLeadWorkflowService {
       waUsername: conversation?.wa_username ?? null,
       waPhoneNumberId: conversation?.whatsapp_line?.phone_number_id ?? null,
       firstMessageText: firstMessage?.body_text ?? null,
+      senderPhone: extractInboundSenderIdentity((firstMessage?.raw_payload ?? {}) as Record<string, unknown>, undefined)?.phone,
     }), tx);
   }
 
@@ -1610,14 +1612,15 @@ export class EducationLeadWorkflowService {
   /**
    * Por qué no puede recibir el ciclo, o null. Manda la línea de su último chat (también las del equipo que dejó,
    * para devolverle un lead tras una cobertura); sin chat, la categoría. Asesor comercial o quien tiene esa línea
-   * incluida a mano (un coordinador que atiende una sede). Desde promesa no se mira la línea: el lead se queda con su
-   * asesor, que abre ese chat (`keptChats`).
+   * incluida a mano (un coordinador que atiende una sede). No se mira la línea desde promesa ni en `joined`, otro chat de
+   * un cliente que ya es suyo: el asesor abre ese chat (`keptChats`).
    */
   private async advisorCannotTake(
     advisor: { id: number; role_slug: string | null; is_master: boolean },
     cycle: { id: number; area: string; program_id: number | null; program: { slug: string } | null;
       lead_status?: { slug: string } | null },
     relax: boolean,
+    joined = false,
   ): Promise<string | null> {
     const [last] = await this.prisma.$queryRaw<Array<{ line_id: number | null }>>`
       SELECT v.whatsapp_line_id AS line_id FROM education_lead_cycles c
@@ -1626,6 +1629,7 @@ export class EducationLeadWorkflowService {
     const lineId = last?.line_id ?? null;
     const bundle = await this.userAreas!.loadAccessBundle(advisor.id);
     const membership = bundle.memberships.find((m) => m.business_area.slug === 'educacion');
+    if (joined && membership) return null;
     const included = lineId !== null && !!membership?.lines.some((grant) => grant.line_id === lineId);
     const roleOk = advisor.role_slug === 'asesor_comercial' || included
       || (relax && (advisor.is_master || ['coordinador', 'master'].includes(advisor.role_slug ?? '')));
@@ -1653,6 +1657,8 @@ export class EducationLeadWorkflowService {
     actorEmail?: string;
     /** Puente chat WA: no exige grant del programa (hasta el corte). */
     relaxProgramCheck?: boolean;
+    /** Otro chat de un cliente que ya atiende: no se le exige la línea. */
+    joined?: boolean;
   }) {
     const found = await this.prisma.education_lead_cycles.findUnique({
       where: { id: input.cycleId },
@@ -1696,7 +1702,7 @@ export class EducationLeadWorkflowService {
         return { changed: false, reason: 'sin_cambio' };
       }
       // El permiso va después de «sin cambio»: el mismo asesor no se rechaza aunque ya no tenga el programa.
-      const rejected = advisor && await this.advisorCannotTake(advisor, { id: cycle.id, ...found }, !!input.relaxProgramCheck);
+      const rejected = advisor && await this.advisorCannotTake(advisor, { id: cycle.id, ...found }, !!input.relaxProgramCheck, input.joined);
       if (rejected) return { changed: false, reason: rejected };
       await tx.education_lead_cycles.update({
         where: { id: cycle.id },

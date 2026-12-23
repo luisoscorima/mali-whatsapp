@@ -69,6 +69,8 @@ class AssociatePaymentDto {
   @IsNumber() @Min(0.01) amountAgreed!: number;
   /** Sin operación en Treasury: medio de pago (todos exigen N° de operación). */
   @IsOptional() @IsIn([...PAYMENT_METHODS_WITHOUT_TREASURY]) withoutTreasuryMethod?: (typeof PAYMENT_METHODS_WITHOUT_TREASURY)[number];
+  /** Día del pago según el voucher (YYYY-MM-DD). ONE lo valida. */
+  @IsOptional() @IsString() @MaxLength(10) paidOn?: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
   /** Boleta (a nombre del alumno, o del cliente con `receiptToContact`) o factura. ONE valida RUC y razón social. */
   @IsOptional() @IsIn(['boleta', 'factura']) receiptType?: 'boleta' | 'factura';
@@ -736,6 +738,7 @@ export class LeadsController {
       transactionCode: body.transactionCode?.trim() || undefined,
       amountAgreed: body.amountAgreed,
       withoutTreasuryMethod: body.withoutTreasuryMethod,
+      paidOn: body.paidOn,
       note: body.note,
       proofUrl: body.proofUrl?.trim() || undefined,
       actorEmail: user.email,

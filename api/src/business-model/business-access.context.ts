@@ -21,7 +21,7 @@ export type BusinessAccessScope = {
   /** Asesor de Educación que cambió de equipo: líneas de lo que dejó. Solo abre ahí sus ciclos abiertos. */
   exitLineIds?: number[];
   exitCategorySlugs?: string[];
-  /** Chats de sus ciclos en promesa, pago o venta fuera de sus líneas (`keptChats`): abre esos, no la línea. */
+  /** Chats de sus ciclos abiertos o ventas fuera de sus líneas (`keptChats`): abre esos, no la línea. */
   keptConversationIds?: number[];
   keptLineIds?: number[];
   keptCategorySlugs?: string[];
@@ -58,7 +58,7 @@ export function lineAccess(): BusinessAccessScope | undefined {
   return scope?.lineMode === 'restricted' ? scope : undefined;
 }
 
-/** Líneas donde puede tener chats propios, con las del equipo que dejó y las de sus ventas en curso. */
+/** Líneas donde puede tener chats propios, con las del equipo que dejó y las de otros chats de sus clientes. */
 export function chatLineIds(access: BusinessAccessScope): number[] {
   return [...access.lineIds, ...(access.exitLineIds ?? []), ...(access.keptLineIds ?? [])];
 }

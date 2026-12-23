@@ -48,4 +48,13 @@ describe('educationArrivalEvent', () => {
       classification: 'duplicate', wa_cycle_id: null, wa_username: 'ana.mali', wa_phone_number_id: null, ad_id: null, stage_slug: null, assigned_email: null,
     });
   });
+
+  it('si el contacto quedó sin teléfono, avisa el celular que trae el mensaje', () => {
+    const phoneOf = (phone: string | null) => educationArrivalEvent({
+      entry: entry({ contact: { ...entry().contact, phone } }), category: 'ca', conversationId: 5, waUsername: null,
+      firstMessageText: 'Hola', senderPhone: '51911111111',
+    }).payload.phone;
+    expect(phoneOf(null)).toBe('51911111111');
+    expect(phoneOf('51987654321')).toBe('51987654321');
+  });
 });

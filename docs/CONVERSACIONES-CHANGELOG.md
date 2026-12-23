@@ -2,6 +2,12 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-23 — El asesor abre todos los chats de sus leads (local, sin commit)
+
+- El asesor de Educación abre los chats de sus ciclos abiertos en cualquier etapa, aunque no atienda la línea (antes, solo desde Promesa de compra). Solo esos chats. Si el lead se reasigna, deja de verlos.
+- Incluye a quien no es asesor comercial y tiene leads asignados (ezurita en La Molina).
+- `keptChats`: 11 a 40 ms en la copia local con los asesores de más carga, como antes. Sin migración. Comparado con producción (solo lectura): nadie pierde un chat y se abren 3.
+
 ## 2026-12-23 — El asesor abre el chat de sus ventas en curso (local, sin commit)
 
 - Desde Promesa de compra, el asesor de Educación abre el chat de su propio ciclo aunque no atienda la línea. Solo ese chat: el resto de la línea sigue cerrado. Una venta deja de contar cuando el chat pasa a un ciclo nuevo o a otro asesor.

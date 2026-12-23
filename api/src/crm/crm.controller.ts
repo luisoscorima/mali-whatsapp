@@ -419,6 +419,7 @@ export class CrmController {
       ok: true,
       data: await this.educationWorkflow.applyAssigneeFromOne({
         cycleId: id, advisorEmail: body.advisor_email, actorEmail: body.actor_email, reviewVersion: body.review_version,
+        joined: body.joined,
       }),
     };
   }

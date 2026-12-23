@@ -554,9 +554,12 @@ export class AuthService {
         ? {
             roleSlug: resolved.access.roleSlug,
             scope:
-              resolved.access.roleSlug === 'asesor_comercial' &&
               resolved.access.scope.canonicalArea === 'educacion'
-                ? { ...resolved.access.scope, ownUserId: row.id, ...await keptChats(this.prisma, row.id, resolved.access.scope) }
+                ? {
+                    ...resolved.access.scope,
+                    ...(resolved.access.roleSlug === 'asesor_comercial' ? { ownUserId: row.id } : {}),
+                    ...await keptChats(this.prisma, row.id, resolved.access.scope),
+                  }
                 : resolved.access.scope,
           }
         : undefined;

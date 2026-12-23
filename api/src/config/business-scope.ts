@@ -125,7 +125,7 @@ function exitConversationSql(alias: string): Prisma.Sql {
   return Prisma.sql`(${col(alias, 'whatsapp_line_id')} IN (${values(exit.lineIds)}) AND ${ownOpenCycleSql(alias, exit.own)})`;
 }
 
-/** Chats de sus ciclos en promesa, pago o venta, aunque no atienda la línea. */
+/** Chats de sus ciclos abiertos o ventas, aunque no atienda la línea. */
 function keptConversationSql(alias: string): Prisma.Sql {
   const ids = currentBusinessAccess()?.keptConversationIds;
   return ids?.length ? Prisma.sql`${col(alias, 'id')} IN (${values(ids)})` : Prisma.sql`FALSE`;
