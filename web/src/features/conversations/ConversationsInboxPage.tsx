@@ -335,6 +335,8 @@ type OneCycleSummary = {
   stage_label: string
   advisor_label: string | null
   closed_at: string | null
+  /** Lo cerró la migración a ONE por inactividad: el asesor lo puede retomar. */
+  can_resume?: boolean
   next_action_type: string | null
   next_action_at: string | null
   payment_review_pending: boolean
@@ -379,6 +381,8 @@ function ProfileBlock({
   onAssociatePayment,
   paymentLinkLabel = null,
   oneCycle = null,
+  onResumeOne,
+  resumingOne = false,
   needsAssociatePayment = false,
   needsStartAttention = false,
   onSegmentsChanged,
@@ -406,6 +410,8 @@ function ProfileBlock({
   onAssociatePayment?: () => void
   paymentLinkLabel?: string | null
   oneCycle?: OneCycleSummary | null
+  onResumeOne?: () => void
+  resumingOne?: boolean
   needsAssociatePayment?: boolean
   needsStartAttention?: boolean
   onSegmentsChanged: () => void
@@ -578,13 +584,23 @@ function ProfileBlock({
           )}
           {oneCycle ? (
             <p
-              className="inbox-chat-one-line"
+              className={`inbox-chat-one-line${oneCycle.can_resume ? ' is-closed' : ''}`}
               aria-label="Ciclo en MALI ONE"
               title={oneCycleDetail(oneCycle)}
             >
               <span>
-                ONE · {oneCycle.stage_label} · {oneCycle.cover_label ? `Cubre ${oneCycle.cover_label} · Titular ${oneCycle.advisor_label}` : oneCycle.advisor_label || 'Sin asesor'}
+                {oneCycle.can_resume
+                  ? `Cerrado en ONE por inactividad${oneCycle.advisor_label ? '' : ' · Asígnalo para retomarlo'}`
+                  : `ONE · ${oneCycle.stage_label} · ${oneCycle.cover_label ? `Cubre ${oneCycle.cover_label} · Titular ${oneCycle.advisor_label}` : oneCycle.advisor_label || 'Sin asesor'}`}
               </span>
+              {oneCycle.can_resume && oneCycle.advisor_label ? (
+                <>
+                  {' · '}
+                  <button type="button" disabled={resumingOne} onClick={onResumeOne}>
+                    {resumingOne ? 'Retomando…' : 'Retomar'}
+                  </button>
+                </>
+              ) : null}
               {oneCycle.ficha_url ? (
                 <>
                   {' · '}
@@ -1654,6 +1670,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     string | null
   >(null)
   const [detailOneCycle, setDetailOneCycle] = useState<OneCycleSummary | null>(null)
+  const [resumingOne, setResumingOne] = useState(false)
   const [assignees, setAssignees] = useState<ConversationAssignee[]>([])
   const [assigneesLoading, setAssigneesLoading] = useState(false)
   const [assignSaving, setAssignSaving] = useState(false)
@@ -3711,6 +3728,20 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     return true
   }
 
+  async function onResumeOne() {
+    if (!detailCycleId) return
+    const cycleId = detailCycleId
+    setResumingOne(true)
+    const result = await apiClient.post<{ cycle: OneCycleSummary | null }>('/api/leads/one/cycle/resume', { waCycleId: cycleId })
+    setResumingOne(false)
+    if (!result.ok) {
+      notify.error(result.error)
+      return
+    }
+    notify.success('Lead retomado: ya está abierto en ONE')
+    if (detailRef.current?.contact?.lead_cycle_id === cycleId) setDetailOneCycle(result.data.cycle)
+  }
+
   const segments = list?.segments ?? []
   const assignableSegments = useMemo(() => list?.assignable_segments ?? [], [list?.assignable_segments])
   const canBulkSelect =
@@ -4756,6 +4787,8 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                   onAssociatePayment={openAssociatePaymentFromDetail}
                   paymentLinkLabel={detailPaymentLinkLabel}
                   oneCycle={detailOneCycle}
+                  onResumeOne={() => void onResumeOne()}
+                  resumingOne={resumingOne}
                   needsAssociatePayment={detailNeedsAssociatePayment}
                   needsStartAttention={detailNeedsStartAttention}
                   categoryOptions={categoryScope.options}

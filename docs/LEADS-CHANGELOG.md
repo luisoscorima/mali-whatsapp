@@ -2,6 +2,17 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-23 — «Retomar» un lead cerrado en ONE (local, sin commit)
+
+- Si la migración cerró el lead por inactividad solo en ONE, la cabecera del chat dice «Cerrado en ONE por inactividad» con el botón «Retomar». Lo usa su asesor o quien gestiona leads; sin asesor, primero se asigna.
+- `POST /api/leads/one/cycle/resume` (`waCycleId`): ONE reabre y asigna al asesor del chat; aquí no cambia nada del ciclo. Publicar después de ONE: sin su `can_resume` el botón no aparece. Prueba en `leads-resume-one.spec.ts`.
+
+## 2026-12-23 — Avisos al reportar un pago (local, sin commit)
+
+- Ninguno bloquea; mismas reglas que MALI ONE, copiadas en `web/src/features/conversations/payment-checks.ts`.
+- PagoEfectivo pide «Código CIP» (9 dígitos) y Enlace Niubiz «N° de transacción» (15 o 16). Avisa si la operación ya está en una boleta de SIGE y si un curso va en un solo período y también se ofrece en uno posterior.
+- La búsqueda en SIGE la hace ONE: `POST /api/leads/payments/options` con `operation`. Publicar después de ONE; con un ONE anterior solo falta ese aviso.
+
 ## 2026-12-23 — Meses por programar al reportar el pago (local, sin commit)
 
 - En «Qué compra», con un curso de Cursos de Arte elegido, el asesor puede indicar los meses que el cliente ya paga y aún no tienen curso en SIGE (1 a 11). Viajan a MALI ONE como la línea `meses:<n>` y vuelven al corregir un pago observado. Publicar después de ONE.

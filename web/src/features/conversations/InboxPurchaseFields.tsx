@@ -1,6 +1,7 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
+import { singlePeriodWarnings } from './payment-checks'
 import { scheduleAgeWarning } from './schedule-age'
 
 export type SoldItem = { catalogRef: string; schedule?: string; sede?: string; version?: string; modality?: string }
@@ -249,6 +250,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
       </div>}
       {emptyPeriods.length > 0 && <p role="status" className="text-sm text-amber-600">
         Marcaste {emptyPeriods.join(', ')}, pero no hay ningún curso de ese período en este pago.</p>}
+      {emptyPeriods.length === 0 && singlePeriodWarnings(cart, offers ?? []).map(text => <p key={text} role="status" className="text-sm text-amber-600">{text}</p>)}
       {manual && <>
         <p className="text-sm">No hay horarios vigentes para esta sede en la copia de SIGE. Escribe el curso y el horario.</p>
         <Pick label="Curso" value={ref} onChange={value => {

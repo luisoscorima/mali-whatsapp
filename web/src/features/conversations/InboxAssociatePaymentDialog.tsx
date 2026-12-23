@@ -4,6 +4,7 @@ import { apiClient } from '@/shared/api'
 import { readInboxDraft, writeInboxDraft } from '@/shared/api/inboxDraftStorage'
 import { notify } from '@/shared/notify'
 import { InboxPurchaseFields, type Purchase, type PurchaseOptions, type SoldItem } from './InboxPurchaseFields'
+import { hasUniqueOperation, paymentCodeField } from './payment-checks'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import {
   Dialog,
@@ -385,6 +386,8 @@ export function InboxAssociatePaymentDialog({
   const [amount, setAmount] = useState('')
   const [withoutMethod, setWithoutMethod] = useState('')
   const [note, setNote] = useState('')
+  /** Código ya terminado de escribir y la boleta de SIGE que lo usa, si hay. */
+  const [checked, setChecked] = useState<{ code: string; used: { receipt: string; date: string } | null }>({ code: '', used: null })
   const [receipt, setReceipt] = useState<Receipt>('alumno')
   const [ruc, setRuc] = useState('')
   const [razon, setRazon] = useState('')
@@ -424,6 +427,21 @@ export function InboxAssociatePaymentDialog({
     } satisfies PaymentDraft) : '')
   }, [open, cycleId, correction, provider, code, hits, selectedCode, amount, withoutMethod, note, purchase, draftItems, receipt, ruc, razon])
   useEffect(() => { if (purchase) setDraftItems(null) }, [purchase])
+
+  // Los avisos del código esperan a que termine de escribirlo.
+  useEffect(() => {
+    const value = code.trim()
+    setChecked({ code: '', used: null })
+    if (!open || !withoutMethod || value.length < 4) return
+    let active = true
+    const timer = setTimeout(() => {
+      setChecked({ code: value, used: null })
+      if (hasUniqueOperation(withoutMethod)) void apiClient.post<{ used?: { receipt: string; date: string } | null }>(
+        '/api/leads/payments/options', { waCycleId: cycleId, operation: value },
+      ).then(result => { if (active && result.ok) setChecked({ code: value, used: result.data.used ?? null }) }).catch(() => undefined)
+    }, 600)
+    return () => { active = false; clearTimeout(timer) }
+  }, [open, cycleId, code, withoutMethod])
 
   function discardDraft() {
     writeInboxDraft(draftKey(cycleId), '')
@@ -574,6 +592,9 @@ export function InboxAssociatePaymentDialog({
     (SHOW_TREASURY_SEARCH || Boolean(withoutMethod)) &&
     (Boolean(selectedCode) || code.trim().length >= 4)
 
+  const codeField = paymentCodeField(withoutMethod, checked.code)
+  const usedWarning = checked.used && `SIGE ya tiene esa operación en ${checked.used.receipt} (${checked.used.date.split('-').reverse().join('/')}). `
+    + 'Revisa el número. Si es correcto, envíalo y explícalo en «Nota para Caja».'
   const preview = proofUrl || upload
   const reference = (referenceText || preview) && (
     <aside className="grid min-w-0 gap-3 md:sticky md:top-0 md:max-h-[60vh] md:overflow-y-auto">
@@ -838,7 +859,7 @@ export function InboxAssociatePaymentDialog({
                 </select>
               </label>
               <label className="block space-y-1 text-sm">
-                <span className="font-medium">N° de operación *</span>
+                <span className="font-medium">{codeField.label} *</span>
                 <input
                   className="w-full rounded-lg border border-line bg-bg px-3 py-2"
                   value={code}
@@ -847,7 +868,10 @@ export function InboxAssociatePaymentDialog({
                   maxLength={120}
                   onChange={(e) => setCode(e.target.value)}
                 />
+                {codeField.hint && <span className="block text-xs text-muted">{codeField.hint}</span>}
               </label>
+              {[codeField.warning, usedWarning].map((text) => text
+                && <p key={text} role="status" className="text-sm text-amber-600">{text}</p>)}
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">Nota para Caja</span>
                 <input

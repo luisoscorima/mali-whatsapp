@@ -41,6 +41,10 @@ class CompletePaymentDataDto {
   @IsOptional() @IsString() @MaxLength(80) department?: string;
 }
 
+class ResumeOneCycleDto {
+  @IsInt() @Min(1) waCycleId!: number;
+}
+
 class PaymentOptionsDto {
   @IsInt() @Min(1) waCycleId!: number;
   @IsOptional() @IsString() person_id?: string;
@@ -48,6 +52,8 @@ class PaymentOptionsDto {
   @IsOptional() @IsObject() person?: object;
   /** Horarios de Cursos de Arte de esa sede (copia de SIGE en MALI ONE). */
   @IsOptional() @IsString() @MaxLength(64) sede_id?: string;
+  /** Boleta de SIGE que ya usó esa operación. */
+  @IsOptional() @IsString() @MaxLength(120) operation?: string;
 }
 
 class AssociatePaymentDto {
@@ -668,6 +674,18 @@ export class LeadsController {
     if (!cycle) return { ok: true, data: { cycle: null } };
     const labels = await this.educationWorkflow.labelsForOne(cycle.advisor_email, cycle.stage_slug, cycle.cover_email);
     return { ok: true, data: { cycle: { ...cycle, ...labels } } };
+  }
+
+  /** «Retomar»: ONE reabre el ciclo que cerró la migración y lo deja con el asesor de este chat. */
+  @Post('one/cycle/resume')
+  async resumeOneCycle(@CurrentUser() user: AuthUser, @Body() body: ResumeOneCycleDto): Promise<ApiResponse<unknown>> {
+    await this.educationWorkflow.assertCanWorkCycle(user, body.waCycleId);
+    const advisorEmail = await this.educationWorkflow.cycleAdvisorEmail(body.waCycleId);
+    if (!advisorEmail) throw new BadRequestException('Asigna un asesor al chat: con eso también se retoma en ONE');
+    await this.maliOnePayments.assignByWaCycle({
+      waCycleId: body.waCycleId, advisorEmail, actorEmail: user.email, claimOnly: true, reason: 'Retomado desde el chat mali-whatsapp',
+    });
+    return this.oneCycle(user, String(body.waCycleId));
   }
 
   /** Identificador pago↔ciclo (EducacionSale en ONE). */

@@ -217,6 +217,13 @@ export class EducationLeadWorkflowService {
     };
   }
 
+  async cycleAdvisorEmail(id: number): Promise<string | null> {
+    const cycle = await this.prisma.education_lead_cycles.findUnique({
+      where: { id }, select: { assigned_user: { select: { email: true } } },
+    });
+    return cycle?.assigned_user?.email ?? null;
+  }
+
   /** Reportar pago y ver el ciclo de ONE: quien gestiona leads o el asesor asignado al ciclo. */
   async assertCanWorkCycle(user: AuthUser, id: number, contactId?: number): Promise<void> {
     if (!hasPermission(user, PERMISSION.LEADS_LIST)) {
