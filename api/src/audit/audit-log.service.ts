@@ -4,12 +4,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { readAuditRetentionDays } from '../reports/audit-log-query.util';
 import type { AuditEventType } from './audit-events';
 
+/** Un recorte puede partir un emoji en dos, y Postgres rechaza la fila entera con la mitad suelta. */
+const HALF_EMOJI = /\p{Surrogate}/gu;
+
 function deepSanitize(value: unknown, depth = 0): unknown {
   if (depth > 4) return '[truncado]';
   if (value == null) return value;
   if (typeof value === 'string') {
-    if (value.length > 2000) return `${value.slice(0, 2000)}…`;
-    return value;
+    const text = value.length > 2000 ? `${value.slice(0, 2000)}…` : value;
+    return text.replace(HALF_EMOJI, '');
   }
   if (typeof value !== 'object') return value;
   if (Array.isArray(value)) {
@@ -30,7 +33,7 @@ function deepSanitize(value: unknown, depth = 0): unknown {
       continue;
     }
     if (lk === 'prompt' && typeof v === 'string' && v.length > 200) {
-      out[k] = `${v.slice(0, 200)}…`;
+      out[k] = `${v.slice(0, 200)}…`.replace(HALF_EMOJI, '');
       continue;
     }
     out[k] = deepSanitize(v, depth + 1);
@@ -77,7 +80,7 @@ export class AuditLogService {
         data: {
           level: input.level || 'info',
           event_type: String(input.event_type).slice(0, 100),
-          message: String(input.message).slice(0, 4000),
+          message: String(input.message).slice(0, 4000).replace(HALF_EMOJI, ''),
           actor_user_id:
             input.actor?.userId != null &&
             Number.isFinite(Number(input.actor.userId))

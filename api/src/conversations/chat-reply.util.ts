@@ -73,7 +73,12 @@ export function buildMessageReplyPreview(
   messageType: string,
 ): string {
   const text = String(bodyText ?? '').trim();
-  if (text) return text.length > 120 ? `${text.slice(0, 120)}…` : text;
+  // Sin la mitad de un emoji partido por el recorte: con ella Postgres rechaza el mensaje y no se envía.
+  if (text)
+    return (text.length > 120 ? `${text.slice(0, 120)}…` : text).replace(
+      /\p{Surrogate}/gu,
+      '',
+    );
   const mt = String(messageType || '').trim().toLowerCase();
   if (mt === 'image') return 'Imagen';
   if (mt === 'video') return 'Video';

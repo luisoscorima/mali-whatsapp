@@ -38,6 +38,12 @@ export class AppConfigService {
     .trim()
     .replace(/\/$/, '');
 
+  /** Entrar como cualquier usuario sin Google. Exige que el panel esté en localhost: en el servidor no abre aunque se active. */
+  readonly localDevAuth =
+    process.env.LOCAL_DEV_AUTH === '1' &&
+    process.env.NODE_ENV !== 'production' &&
+    /^http:\/\/localhost(:\d+)?$/.test(this.appBaseUrl);
+
   readonly authCookieName = 'mali_wa_token';
 
   readonly bootstrapAdminEmail = String(

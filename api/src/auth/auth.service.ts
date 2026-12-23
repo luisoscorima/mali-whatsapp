@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import * as bcrypt from 'bcryptjs';
@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { UserAreasService } from '../users/user-areas.service';
 import type { BusinessAccessScope } from '../business-model/business-access.context';
+import { keptChats } from '../business-model/kept-chats';
 import type { AuthUser, JwtPayload } from './auth.types';
 import {
   isRoleSlug,
@@ -317,6 +318,16 @@ export class AuthService {
     return { accessToken, user: authUser };
   }
 
+  async loginForLocalDev(emailInput: unknown, clientIp?: string | null) {
+    const user = await this.prisma.users.findUnique({
+      where: { email: normalizeEmail(emailInput) },
+    });
+    if (!this.config.localDevAuth || !user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+    return this.loginWithGoogle(user, clientIp);
+  }
+
   signAccessToken(user: AuthUser): string {
     const payload: JwtPayload = {
       sub: user.id,
@@ -545,7 +556,7 @@ export class AuthService {
             scope:
               resolved.access.roleSlug === 'asesor_comercial' &&
               resolved.access.scope.canonicalArea === 'educacion'
-                ? { ...resolved.access.scope, ownUserId: row.id }
+                ? { ...resolved.access.scope, ownUserId: row.id, ...await keptChats(this.prisma, row.id, resolved.access.scope) }
                 : resolved.access.scope,
           }
         : undefined;

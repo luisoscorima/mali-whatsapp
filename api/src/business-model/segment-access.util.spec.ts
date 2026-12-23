@@ -4,7 +4,7 @@ import {
   type BusinessAccessScope,
   type SegmentAccessRef,
 } from './business-access.context';
-import { conversationAccessPredicate, conversationAccessWhere, segmentAccessContactWhere } from '../config/business-scope';
+import { conversationAccessPredicate, conversationAccessWhere, inboxConversationPredicate, segmentAccessContactWhere } from '../config/business-scope';
 import {
   auditContactSegmentAccessSql,
   contactHasGrantedSegmentSql,
@@ -57,6 +57,20 @@ describe('asesor de Educación', () => {
       { education_lead_cycles: { some: { assigned_user_id: 7 } } },
       { conversations: { none: {} }, education_lead_cycles: { none: {} } },
     ] });
+  });
+
+  it('abre además los chats de sus ventas en curso, no el resto de esas líneas', () => {
+    const kept = { ...own, lineIds: [5], keptConversationIds: [86287], keptLineIds: [52], keptCategorySlugs: ['centro'], categorySlugs: ['ca'] };
+    const where = withAccess(kept, conversationAccessWhere);
+    expect(where.whatsapp_line_id).toBeUndefined();
+    expect((where.AND as unknown[]).at(-1)).toEqual({ OR: [{ whatsapp_line_id: { in: [5] } }, { id: { in: [86287] } }] });
+    const sql = withAccess(kept, () => conversationAccessPredicate('c'));
+    expect(sql.sql).toContain('c.id IN (');
+    expect(sql.values).toContain(86287);
+    expect(sql.values).not.toContain(52);
+    // Con un filtro de categoría que no son todas las suyas, no se cuelan.
+    expect(withAccess(kept, () => inboxConversationPredicate('c', 'educacion', ['ca'])).values.filter((v) => v === 86287)).toHaveLength(2);
+    expect(withAccess({ ...kept, categorySlugs: ['ca', 'general'] }, () => inboxConversationPredicate('c', 'educacion', ['ca'])).values.filter((v) => v === 86287)).toHaveLength(1);
   });
 
   it('los demás roles no se recortan por asignación', () => {

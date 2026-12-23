@@ -1,6 +1,7 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
+import { scheduleAgeWarning } from './schedule-age'
 
 export type SoldItem = { catalogRef: string; schedule?: string; sede?: string; version?: string; modality?: string }
 type EpRow = { ref: string; nombre: string; crm: boolean; linea: string | null; grupos: string[] }
@@ -20,6 +21,12 @@ export type Purchase = { label: string; body: { lines: object[] } | { item: obje
 const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
 const scheduleOf = (row: Offer) => [row.edad, row.horario, row.periodo].filter(Boolean).join(' · ')
 const same = (a?: string | null, b?: string | null) => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase())
+/** Meses pagados que aún no tienen curso en SIGE (Oportunidad Única): MALI ONE los recibe como la línea `meses:<n>`. */
+const MAX_PENDING_MONTHS = 11
+const pendingMonths = (ref: string) => {
+  const months = Number(/^meses:(\d{1,2})$/.exec(ref)?.[1] ?? 0)
+  return months <= MAX_PENDING_MONTHS ? months : 0
+}
 const MODALITIES = [['presencial', 'Presencial'], ['virtual', 'Virtual'], ['hibrida', 'Híbrida']]
 
 function Pick({ label, value, onChange, options, disabled }: {
@@ -37,11 +44,12 @@ function Pick({ label, value, onChange, options, disabled }: {
  * Qué compra, igual que en MALI ONE. Cursos de Arte: sede → períodos → curso → horarios (copia de SIGE).
  * Extensión Profesional: programa → curso → versión → modalidad. Si el ciclo no dice la línea, se elige.
  */
-export function InboxPurchaseFields({ cycleId, category, interestCourse, interestSede, options, reported, disabled, onChange }: {
+export function InboxPurchaseFields({ cycleId, category, interestCourse, interestSede, student, options, reported, disabled, onChange }: {
   cycleId: number
   category: string
   interestCourse?: string
   interestSede?: string
+  student: { name: string | null; birthDate?: string | null }
   options: PurchaseOptions
   /** Lo reportado antes, si se corrige un pago observado. */
   reported: SoldItem[]
@@ -87,6 +95,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   /** Cursos reportados o del borrador que no volvieron: sin vacantes o cambiados en SIGE. */
   const [lost, setLost] = useState<SoldItem[]>([])
   const [schedule, setSchedule] = useState(before?.schedule ?? '')
+  const [months, setMonths] = useState(String(reported.map(item => pendingMonths(item.catalogRef)).find(Boolean) ?? ''))
   useEffect(() => {
     setOffers(undefined); setFailed(false); setPeriods([]); setCourseId(''); setCart([]); setLost([])
     if (line !== 'ca' || !sedeId) return
@@ -120,19 +129,27 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
     ? offers?.find(row => row.cursoId === courseId)?.curso : undefined
   const emptyPeriods = cart.length ? periods.filter(name => !cart.some(row => row.periodo === name)) : []
 
+  const monthCount = pendingMonths(`meses:${months}`)
+  const monthsInvalid = Boolean(months) && !monthCount
+  const monthItems: SoldItem[] = monthCount ? [{ catalogRef: `meses:${monthCount}` }] : []
+  const monthLines = monthItems.map(item => ({ item: { catalog_ref: item.catalogRef } }))
+  const monthLabel = monthCount ? [`${monthCount} ${monthCount === 1 ? 'mes' : 'meses'} por programar`] : []
+
   let purchase: Purchase = null
   if (line === 'ep' && epItems.length) {
     purchase = { pending: !epComplete && !epBlank, label: epItems.map(epLabel).join(' + '), items: epItems,
       body: { lines: epItems.map(item => ({ item: { catalog_ref: item.catalogRef, version: item.version, modality: item.modality } })) } }
   } else if (line === 'ca' && cart.length) {
-    purchase = { pending: Boolean(courseWithoutSchedule), label: [...cart.map(row => row.curso), sede].join(' · '), body: { lines: cart.map(row => ({ offer_id: row.id })) },
+    purchase = { pending: Boolean(courseWithoutSchedule) || monthsInvalid, label: [...cart.map(row => row.curso), ...monthLabel, sede].join(' · '),
+      body: { lines: [...cart.map(row => ({ offer_id: row.id })), ...monthLines] },
       // Los que no volvieron siguen en el borrador: al reabrir vuelven a intentarse o a avisarse.
-      items: [...cart.map(row => ({ catalogRef: `curso:${row.cursoId}`, schedule: scheduleOf(row), sede })), ...lost] }
+      items: [...cart.map(row => ({ catalogRef: `curso:${row.cursoId}`, schedule: scheduleOf(row), sede })), ...lost, ...monthItems] }
   } else if (manual && manualCourse && schedule.trim()) {
     purchase = {
-      label: [manualCourse.nombre, schedule.trim(), sede].join(' · '),
-      body: { item: { catalog_ref: ref, schedule: schedule.trim(), sede } },
-      items: [{ catalogRef: ref, schedule: schedule.trim(), sede }],
+      pending: monthsInvalid,
+      label: [manualCourse.nombre, schedule.trim(), ...monthLabel, sede].join(' · '),
+      body: { lines: [{ item: { catalog_ref: ref, schedule: schedule.trim(), sede } }, ...monthLines] },
+      items: [{ catalogRef: ref, schedule: schedule.trim(), sede }, ...monthItems],
     }
   }
   const key = JSON.stringify(purchase)
@@ -223,6 +240,8 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
             onClick={() => setCart(cart.filter(item => item.id !== row.id))}><Trash2 size={16} /></button>
         </li>)}
       </ul>}
+      {[...new Set(cart.flatMap(row => scheduleAgeWarning(student.name, student.birthDate, row.edad, row.fechaInicio) ?? []))]
+        .map(text => <p key={text} role="status" className="text-sm text-amber-600">{text}</p>)}
       {cart.length > 0 && <p className="text-xs text-muted">Para agregar otro curso o mes, elígelo y marca su horario.</p>}
       {courseWithoutSchedule && <div className="flex flex-wrap items-center gap-2 text-sm">
         <p role="alert" className="text-bad">Falta marcar el horario de {courseWithoutSchedule}: todavía no está en este pago.</p>
@@ -240,6 +259,11 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
           <input className={field} value={schedule} maxLength={120} onChange={event => setSchedule(event.target.value)} />
         </label>
       </>}
+      {(cart.length > 0 || manual) && <label className="block text-sm">Meses por programar (opcional)
+        <input className={field} type="number" min={1} max={MAX_PENDING_MONTHS} step={1} value={months} onChange={event => setMonths(event.target.value)} />
+        <span className="text-xs text-muted">Meses que el cliente ya paga y todavía no tienen curso en SIGE. No cuentes los cursos elegidos. Caja los boletea aparte, como Oportunidad Única.</span>
+        {monthsInvalid && <span role="alert" className="block text-bad">Escribe un número entero de 1 a {MAX_PENDING_MONTHS}.</span>}
+      </label>}
     </>}
   </fieldset>
 }

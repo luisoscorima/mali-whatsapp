@@ -125,6 +125,12 @@ function exitConversationSql(alias: string): Prisma.Sql {
   return Prisma.sql`(${col(alias, 'whatsapp_line_id')} IN (${values(exit.lineIds)}) AND ${ownOpenCycleSql(alias, exit.own)})`;
 }
 
+/** Chats de sus ciclos en promesa, pago o venta, aunque no atienda la línea. */
+function keptConversationSql(alias: string): Prisma.Sql {
+  const ids = currentBusinessAccess()?.keptConversationIds;
+  return ids?.length ? Prisma.sql`${col(alias, 'id')} IN (${values(ids)})` : Prisma.sql`FALSE`;
+}
+
 function ownContactWhere(own: number): Prisma.contactsWhereInput {
   return {
     OR: [
@@ -155,7 +161,7 @@ export function segmentAccessContactWhere(onlyOwn = true): Prisma.contactsWhereI
 export function conversationAccessPredicate(alias: string): Prisma.Sql {
   const access = lineAccess();
   const lineSql = access
-    ? Prisma.sql`(${col(alias, 'whatsapp_line_id')} IN (${values(access.lineIds)}) OR ${exitConversationSql(alias)})`
+    ? Prisma.sql`(${col(alias, 'whatsapp_line_id')} IN (${values(access.lineIds)}) OR ${exitConversationSql(alias)} OR ${keptConversationSql(alias)})`
     : Prisma.sql`TRUE`;
   const segmentSql = segmentAccessPredicate(col(alias, 'contact_id'));
   return Prisma.sql`(${lineSql} AND ${segmentSql} AND ${ownConversationSql(alias)})`;
@@ -292,11 +298,11 @@ export function lineCategoryPredicate(alias: string, slugs: string[]): Prisma.Sq
 export function inboxConversationPredicate(alias: string, area: string, categories: string[] | null): Prisma.Sql {
   if (!categories) return conversationAreaPredicate(alias, area);
   const scope = businessReadScope(area);
-  // Sin filtro llegan todas sus categorías: entonces también salen los chats del equipo que dejó.
+  // Sin filtro llegan todas sus categorías: entonces también salen los del equipo que dejó y los de sus ventas en curso.
   const all = currentBusinessAccess()?.categorySlugs?.every((slug) => categories.includes(slug));
   return Prisma.sql`(
     ${col(alias, 'area')} IN (${Prisma.join(scope.areas)})
-    AND (${conversationCategoryPredicate(alias, categories)} OR ${all ? exitConversationSql(alias) : Prisma.sql`FALSE`})
+    AND (${conversationCategoryPredicate(alias, categories)} OR ${all ? Prisma.sql`${exitConversationSql(alias)} OR ${keptConversationSql(alias)}` : Prisma.sql`FALSE`})
     AND ${conversationAccessPredicate(alias)}
   )`;
 }
@@ -345,8 +351,9 @@ export function conversationAccessWhere(): Prisma.conversationsWhereInput {
   const own = currentBusinessAccess()?.ownUserId;
   const segmentWhere = segmentAccessContactWhere(false);
   const exit = exitAccess();
+  const kept = access?.keptConversationIds ?? [];
   // Sin claves OR: quien llama mezcla este filtro con el suyo.
-  const where: Prisma.conversationsWhereInput = access && !exit
+  const where: Prisma.conversationsWhereInput = access && !exit && !kept.length
     ? { whatsapp_line_id: { in: access.lineIds } }
     : {};
   if (segmentWhere) {
@@ -357,9 +364,10 @@ export function conversationAccessWhere(): Prisma.conversationsWhereInput {
     }
   }
   if (own) where.AND = [...((where.AND as Prisma.conversationsWhereInput[]) ?? []), ownConversationWhere(own)];
-  if (access && exit) where.AND = [...((where.AND as Prisma.conversationsWhereInput[]) ?? []), { OR: [
+  if (access && (exit || kept.length)) where.AND = [...((where.AND as Prisma.conversationsWhereInput[]) ?? []), { OR: [
     { whatsapp_line_id: { in: access.lineIds } },
-    { whatsapp_line_id: { in: exit.lineIds }, ...ownOpenCycleWhere(exit.own) },
+    ...(exit ? [{ whatsapp_line_id: { in: exit.lineIds }, ...ownOpenCycleWhere(exit.own) }] : []),
+    ...(kept.length ? [{ id: { in: kept } }] : []),
   ] }];
   return where;
 }

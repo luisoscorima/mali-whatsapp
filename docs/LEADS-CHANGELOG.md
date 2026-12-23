@@ -2,6 +2,10 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-23 — Meses por programar al reportar el pago (local, sin commit)
+
+- En «Qué compra», con un curso de Cursos de Arte elegido, el asesor puede indicar los meses que el cliente ya paga y aún no tienen curso en SIGE (1 a 11). Viajan a MALI ONE como la línea `meses:<n>` y vuelven al corregir un pago observado. Publicar después de ONE.
+
 ## 2026-12-22 — Los chats del lead siguen a su asesor (local, sin commit)
 
 - Al enlazar un chat a un lead con asesor, el chat libre queda a su nombre (no se quita a quien ya lo tenga).

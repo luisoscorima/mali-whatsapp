@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  NotFoundException,
   Post,
   Query,
   Req,
@@ -118,6 +119,25 @@ export class AuthController {
       ? `${this.config.appBaseUrl}/account/change-password`
       : `${this.config.appBaseUrl}/conversations`;
     res.redirect(target);
+  }
+
+  /** Local: entra como el usuario indicado, sin Google. 404 fuera de local. */
+  @Get('auth/dev-login')
+  async devLogin(
+    @Query('email') email: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (!this.config.localDevAuth) throw new NotFoundException();
+    const { accessToken } = await this.authService.loginForLocalDev(
+      email,
+      readClientIp(req),
+    );
+    res.cookie(this.config.authCookieName, accessToken, {
+      ...this.config.authCookieOptions(),
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+    res.redirect(`${this.config.appBaseUrl}/conversations`);
   }
 
   @Post('auth/logout')

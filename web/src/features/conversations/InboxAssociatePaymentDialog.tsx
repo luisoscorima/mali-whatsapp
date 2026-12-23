@@ -722,7 +722,8 @@ export function InboxAssociatePaymentDialog({
             {options.observed.find(r => r.id === correction)?.note}
           </label>}
           {options && cycle && <InboxPurchaseFields key={`${correction}:${resetKey}`} cycleId={cycleId} category={cycle.category} options={options}
-            interestCourse={cycle.interest_course} interestSede={cycle.interest_sede} disabled={busy} onChange={setPurchase}
+            interestCourse={cycle.interest_course} interestSede={cycle.interest_sede} disabled={busy}
+            student={{ name: cycle.payment_data.participant ?? cycle.payment_data.values?.name ?? null, birthDate: cycle.payment_data.values?.birthDate }} onChange={setPurchase}
             reported={draftItems ?? observed?.items ?? (observed?.item ? [observed.item] : [])} />}
           {proofUrl ? (
             <p className="text-sm">

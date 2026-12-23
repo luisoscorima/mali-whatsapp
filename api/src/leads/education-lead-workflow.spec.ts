@@ -30,7 +30,11 @@ describe('Education lead cycle creation', () => {
     const service = new EducationLeadWorkflowService({ education_lead_cycles: { count, findUnique } } as never);
     const asesor = { id: 9, area: 'educacion', permissions: [], isMaster: false, isBootstrapAdmin: false } as never;
     await expect(service.assertCanWorkCycle(asesor, 27)).rejects.toThrow('asesor asignado');
-    expect(count).toHaveBeenCalledWith({ where: { id: 27, assigned_user_id: 9 } });
+    expect(count).toHaveBeenCalledWith({ where: { id: 27, OR: [
+      { assigned_user_id: 9 },
+      { closed_at: { not: null }, lead_status: { is: { slug: 'venta_exitosa' } },
+        conversation_links: { some: { conversation: { assigned_user_id: 9 } } } },
+    ] } });
     count.mockResolvedValue(1);
     await expect(service.assertCanWorkCycle(asesor, 27)).resolves.toBeUndefined();
   });

@@ -40,6 +40,7 @@ import {
   segmentAccessContactWhere,
 } from '../config/business-scope';
 import { chatLineIds, currentBusinessAccess } from '../business-model/business-access.context';
+import { KEPT_STAGES } from '../business-model/kept-chats';
 import { MaliOneOpportunityLinkService } from './mali-one-opportunity-link.service';
 import { UserAreasService } from '../users/user-areas.service';
 import { MaliOneChannelEventService } from './mali-one-channel-event.service';
@@ -180,7 +181,8 @@ export class EducationLeadWorkflowService {
     }
     if (access?.mode === 'restricted') {
       const category = categorySlugOfCycle(cycle);
-      if (access.categorySlugs && ![...access.categorySlugs, ...(access.exitCategorySlugs ?? [])].includes(category)) {
+      const extra = [...(access.exitCategorySlugs ?? []), ...(access.keptCategorySlugs ?? [])];
+      if (access.categorySlugs && ![...access.categorySlugs, ...extra].includes(category)) {
         throw new ForbiddenException('No autorizado para esta categoría');
       }
     }
@@ -218,7 +220,12 @@ export class EducationLeadWorkflowService {
   /** Reportar pago y ver el ciclo de ONE: quien gestiona leads o el asesor asignado al ciclo. */
   async assertCanWorkCycle(user: AuthUser, id: number, contactId?: number): Promise<void> {
     if (!hasPermission(user, PERMISSION.LEADS_LIST)) {
-      const own = await this.prisma.education_lead_cycles.count({ where: { id, assigned_user_id: user.id } });
+      const own = await this.prisma.education_lead_cycles.count({ where: { id, OR: [
+        { assigned_user_id: user.id },
+        // Venta ya cerrada aquí: ONE le pasa el chat, el ciclo cerrado conserva a quien lo tenía.
+        { closed_at: { not: null }, lead_status: { is: { slug: 'venta_exitosa' } },
+          conversation_links: { some: { conversation: { assigned_user_id: user.id } } } },
+      ] } });
       if (!own) throw new ForbiddenException('Solo el asesor asignado puede reportar el pago de este ciclo');
     }
     await this.assertCanAccessCycle(user, id, contactId);
@@ -1596,11 +1603,13 @@ export class EducationLeadWorkflowService {
   /**
    * Por qué no puede recibir el ciclo, o null. Manda la línea de su último chat (también las del equipo que dejó,
    * para devolverle un lead tras una cobertura); sin chat, la categoría. Asesor comercial o quien tiene esa línea
-   * incluida a mano (un coordinador que atiende una sede).
+   * incluida a mano (un coordinador que atiende una sede). Desde promesa no se mira la línea: el lead se queda con su
+   * asesor, que abre ese chat (`keptChats`).
    */
   private async advisorCannotTake(
     advisor: { id: number; role_slug: string | null; is_master: boolean },
-    cycle: { id: number; area: string; program_id: number | null; program: { slug: string } | null },
+    cycle: { id: number; area: string; program_id: number | null; program: { slug: string } | null;
+      lead_status?: { slug: string } | null },
     relax: boolean,
   ): Promise<string | null> {
     const [last] = await this.prisma.$queryRaw<Array<{ line_id: number | null }>>`
@@ -1615,6 +1624,7 @@ export class EducationLeadWorkflowService {
       || (relax && (advisor.is_master || ['coordinador', 'master'].includes(advisor.role_slug ?? '')));
     if (!roleOk) return 'asesor_no_existe_en_wa';
     if (!membership) return relax && advisor.is_master ? null : 'asesor_no_existe_en_wa';
+    if (KEPT_STAGES.includes(cycle.lead_status?.slug ?? '')) return null;
     const { scope } = await this.userAreas!.businessAccessFromBundle(bundle, cycle.area);
     if (lineId !== null) {
       return scope.lineMode === 'all' || chatLineIds(scope).includes(lineId) ? null : 'asesor_sin_acceso_a_la_linea';
@@ -1639,7 +1649,7 @@ export class EducationLeadWorkflowService {
   }) {
     const found = await this.prisma.education_lead_cycles.findUnique({
       where: { id: input.cycleId },
-      select: { contact_id: true, area: true, program_id: true, program: { select: { slug: true } } },
+      select: { contact_id: true, area: true, program_id: true, program: { select: { slug: true } }, lead_status: { select: { slug: true } } },
     });
     if (!found) throw new NotFoundException('Ciclo no encontrado');
     const advisor = input.advisorEmail === null ? null : await this.prisma.users.findFirst({

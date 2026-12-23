@@ -6,7 +6,7 @@ describe('Asesor decidido en MALI ONE', () => {
   function setup(
     cycle: { assigned_user_id: number | null; closed_at: Date | null },
     advisor: { id: number; role_slug?: string; is_master?: boolean } | null,
-    opts: { program?: string; lineId?: number; included?: number[]; scope?: Scope } = {},
+    opts: { program?: string; lineId?: number; included?: number[]; scope?: Scope; stage?: string } = {},
   ) {
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
@@ -22,6 +22,7 @@ describe('Asesor decidido en MALI ONE', () => {
       education_lead_cycles: { findUnique: jest.fn().mockResolvedValue({
         contact_id: 10, area: 'educacion', program_id: opts.program ? 2 : null,
         program: opts.program ? { slug: opts.program } : null,
+        lead_status: opts.stage ? { slug: opts.stage } : null,
       }) },
       users: { findFirst: jest.fn().mockResolvedValue(advisor && { role_slug: 'asesor_comercial', is_master: false, ...advisor }) },
       $queryRaw: jest.fn().mockResolvedValue(opts.lineId ? [{ line_id: opts.lineId }] : []),
@@ -120,6 +121,24 @@ describe('Asesor decidido en MALI ONE', () => {
     await expect(service.applyAssigneeFromOne({ cycleId: 5, advisorEmail: 'b@mali.pe', relaxProgramCheck: true }))
       .resolves.toEqual({ changed: false, reason: 'asesor_sin_acceso_a_la_linea' });
     expect(tx.education_lead_cycles.update).not.toHaveBeenCalled();
+  });
+
+  it('desde promesa acepta al asesor aunque no atienda la línea; una venta cerrada le pasa el chat', async () => {
+    const molina = { program: 'centro', lineId: 52, scope: { lineMode: 'restricted' as const, lineIds: [1], categorySlugs: ['ca'] } };
+    for (const [stage, result] of [
+      ['interesado', { changed: false, reason: 'asesor_sin_acceso_a_la_linea' }],
+      ['promesa_de_compra', { changed: true }], ['pago_reportado', { changed: true }],
+    ] as const) {
+      const { service } = setup({ assigned_user_id: 3, closed_at: null }, { id: 9 }, { ...molina, stage });
+      await expect(service.applyAssigneeFromOne({ cycleId: 5, advisorEmail: 'kelly@mali.pe' })).resolves.toEqual(result);
+    }
+    const closed = async (stage: string) => {
+      const { service, tx } = setup({ assigned_user_id: 3, closed_at: new Date() }, { id: 9 }, { ...molina, stage });
+      await service.applyAssigneeFromOne({ cycleId: 5, advisorEmail: 'kelly@mali.pe' });
+      return tx.$executeRaw.mock.calls.length;
+    };
+    expect(await closed('venta_exitosa')).toBe(2);
+    expect(await closed('no_interesado')).toBe(1);
   });
 
   it('acepta la línea del equipo que dejó (devolver el lead tras una cobertura)', async () => {

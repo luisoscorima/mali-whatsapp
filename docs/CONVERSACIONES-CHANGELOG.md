@@ -2,6 +2,26 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-23 — El asesor abre el chat de sus ventas en curso (local, sin commit)
+
+- Desde Promesa de compra, el asesor de Educación abre el chat de su propio ciclo aunque no atienda la línea. Solo ese chat: el resto de la línea sigue cerrado. Una venta deja de contar cuando el chat pasa a un ciclo nuevo o a otro asesor.
+- El asesor que manda ONE se acepta en esas etapas sin mirar la línea. En una venta ya cerrada, el chat pasa a quien vendió.
+- `keptChats` en `api/src/business-model/kept-chats.ts` (se calcula al leer la sesión, unos 8 ms). Sin migración. **Publicar enseguida de MALI ONE.** Pruebas en `segment-access.util.spec.ts` y `education-assignee-from-one.spec.ts`.
+
+## 2026-12-23 — Un emoji cortado ya no pierde la auditoría ni bloquea una cita (local, sin commit)
+
+- La vista previa se corta en 120 caracteres. Si el corte caía en medio de un emoji, Postgres rechazaba la fila (`unexpected end of hex escape`): la respuesta salía sin quedar en `audit_logs`, y no se podía responder citando un mensaje así. Ahora se quita la mitad suelta. ONE usa ese registro para saber quién respondió último.
+- Lo perdido antes no se recupera. Sin migración. Pruebas en `audit-log.service.spec.ts` y `chat-reply.util.spec.ts`.
+
+## 2026-12-22 — Entrar en local sin Google (local, sin commit)
+
+- `GET /api/auth/dev-login?email=<correo>` abre la sesión de ese usuario. Solo con `LOCAL_DEV_AUTH=1` y `APP_BASE_URL` en localhost; en el servidor responde 404.
+- `docker-compose.dev.yml` publica API, web, Postgres y Redis solo en `127.0.0.1`: otros equipos de la red no entran.
+
+## 2026-12-22 — Aviso de edad al reportar un pago (local, sin commit)
+
+- «Reportar pago» avisa, sin bloquear, si el alumno no tendrá la edad del horario al empezar el curso. Con MALI ONE actualizado, tampoco deja repetir en un hermano una operación que ya está en Caja o boleteada.
+
 ## 2026-12-22 — No se reportan pagos con un curso a medio elegir (local, sin commit)
 
 - «Reportar pago» no deja enviar con un curso elegido sin horario marcado, avisa si un período marcado quedó sin cursos y dice qué cursos no volvieron al corregir porque ya no tienen vacantes. El borrador conserva los cursos ya agregados aunque haya otro a medio llenar.
