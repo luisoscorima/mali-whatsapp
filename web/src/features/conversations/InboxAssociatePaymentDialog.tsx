@@ -554,7 +554,7 @@ export function InboxAssociatePaymentDialog({
     }
     setBusy(true)
     try {
-      const res = await apiClient.post('/api/leads/payments/associate', {
+      const res = await apiClient.post<{ payment?: { own_cycle?: boolean } }>('/api/leads/payments/associate', {
         waCycleId: cycleId,
         participantId: data?.participantId,
         waContactId: contactId,
@@ -583,7 +583,9 @@ export function InboxAssociatePaymentDialog({
         notify.error(res.error || 'No se pudo reportar el pago')
         return
       }
-      notify.success('Pago reportado. Caja lo validará para cerrar la venta.')
+      notify.success(res.data?.payment?.own_cycle
+        ? 'Este pago es de otro curso: quedó en su propio ciclo, en MALI ONE. Caja lo validará.'
+        : 'Pago reportado. Caja lo validará para cerrar la venta.')
       autosave.current = false
       writeInboxDraft(draftKey(cycleId), '')
       onOpenChange(false)

@@ -307,6 +307,7 @@ export class ConversationsController {
       user,
       id,
       assignedUserId,
+      { confirmContacted: body.confirm_contacted, reason: body.reason },
     );
     return { ok: true, data };
   }

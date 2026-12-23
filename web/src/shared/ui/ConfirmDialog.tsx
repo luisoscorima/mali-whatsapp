@@ -20,7 +20,9 @@ export type ConfirmDialogOptions = {
 }
 
 type PendingConfirm = ConfirmDialogOptions & {
-  resolve: (value: boolean) => void
+  /** Pide un texto obligatorio con esta etiqueta. */
+  reasonLabel?: string
+  resolve: (value: string | null) => void
 }
 
 /**
@@ -35,15 +37,22 @@ type PendingConfirm = ConfirmDialogOptions & {
  */
 export function useConfirmDialog() {
   const [pending, setPending] = useState<PendingConfirm | null>(null)
+  const [reason, setReason] = useState('')
 
-  function confirm(options: ConfirmDialogOptions): Promise<boolean> {
+  /** El motivo escrito, o null si cancela. */
+  function confirmWithReason(options: ConfirmDialogOptions & { reasonLabel?: string }): Promise<string | null> {
     return new Promise((resolve) => {
+      setReason('')
       setPending({ ...options, resolve })
     })
   }
 
+  async function confirm(options: ConfirmDialogOptions): Promise<boolean> {
+    return (await confirmWithReason(options)) !== null
+  }
+
   function settle(value: boolean) {
-    pending?.resolve(value)
+    pending?.resolve(value ? reason.trim() : null)
     setPending(null)
   }
 
@@ -61,12 +70,24 @@ export function useConfirmDialog() {
             {pending?.description}
           </DialogDescription>
         </DialogHeader>
+        {pending?.reasonLabel ? (
+          <label className="grid gap-1 text-sm">
+            {pending.reasonLabel}
+            <input
+              value={reason}
+              maxLength={300}
+              onChange={(event) => setReason(event.target.value)}
+              className="w-full rounded-lg border border-line bg-bg px-3 py-2"
+            />
+          </label>
+        ) : null}
         <DialogFooter>
           <DialogClose>{pending?.cancelLabel || 'Cancelar'}</DialogClose>
           <button
             type="button"
+            disabled={Boolean(pending?.reasonLabel) && !reason.trim()}
             className={cn(
-              'rounded-lg px-3 py-1.5 text-sm text-white',
+              'rounded-lg px-3 py-1.5 text-sm text-white disabled:opacity-50',
               pending?.tone === 'danger'
                 ? 'bg-bad hover:opacity-90'
                 : 'bg-accent hover:opacity-90',
@@ -80,5 +101,5 @@ export function useConfirmDialog() {
     </Dialog>
   )
 
-  return { confirm, confirmDialog }
+  return { confirm, confirmWithReason, confirmDialog }
 }

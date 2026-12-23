@@ -2,7 +2,16 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
-## 2026-12-23 — El asesor abre todos los chats de sus leads (local, sin commit)
+## 2026-12-23 — Reasignar un lead ya contactado pide un motivo (local, sin commit)
+
+- Educación: si otro asesor ya contactó al cliente, al asignar desde el chat sale quién y cuándo, y Coordinación confirma con un motivo. En grupo no se mueven: se avisa cuántos quedaron para hacerlos uno por uno. Quien solo toma un chat recibe el aviso y no puede confirmar.
+- `useConfirmDialog` suma `confirmWithReason`. Pruebas en `mali-one-assign-contacted.spec.ts`. **Publicar después de MALI ONE.**
+
+## 2026-12-23 — Aviso cuando el pago es de otro curso (local, sin commit)
+
+- Si el ciclo ya tiene un pago y se reporta un voucher de otro curso, MALI ONE lo pone en su propio ciclo (`own_cycle` en la respuesta). El mensaje al enviar lo dice. Ese ciclo no tiene chat: se sigue en MALI ONE. Sin migración.
+
+## 2026-12-23 — El asesor abre todos los chats de sus leads (publicado el 23/12)
 
 - El asesor de Educación abre los chats de sus ciclos abiertos en cualquier etapa, aunque no atienda la línea (antes, solo desde Promesa de compra). Solo esos chats. Si el lead se reasigna, deja de verlos.
 - Incluye a quien no es asesor comercial y tiene leads asignados (ezurita en La Molina).

@@ -56,6 +56,16 @@ export class LeadScoreDto {
 export class AssignConversationDto {
   @IsOptional()
   assigned_user_id?: number | null;
+
+  /** Educación: vio quién ya contactó al lead y confirma el cambio, con motivo. */
+  @IsOptional()
+  @IsBoolean()
+  confirm_contacted?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reason?: string;
 }
 
 export class BulkAssignConversationsDto {

@@ -2387,6 +2387,7 @@ export class ConversationsService {
     user: AuthUser,
     conversationId: number,
     assignedUserId: number | null,
+    contacted: { confirmContacted?: boolean; reason?: string } = {},
   ): Promise<AssignConversationResult> {
     if (!this.canAssignConversations(user)) {
       throw new ForbiddenException('No puedes asignar conversaciones');
@@ -2396,7 +2397,7 @@ export class ConversationsService {
     }
     const area = user.area;
     if (isEducationAttentionArea(area)) {
-      return this.assignEducationConversation(user, conversationId, assignedUserId);
+      return this.assignEducationConversation(user, conversationId, assignedUserId, contacted);
     }
     const conversation = await this.prisma.conversations.findFirst({
       where: this.conversationLookup(area, conversationId),
@@ -2452,6 +2453,7 @@ export class ConversationsService {
     user: AuthUser,
     conversationId: number,
     assignedUserId: number | null,
+    contacted: { confirmContacted?: boolean; reason?: string } = {},
   ): Promise<AssignConversationResult> {
     const area = user.area;
     const assignee = await this.resolveAssignee(area, assignedUserId);
@@ -2485,6 +2487,7 @@ export class ConversationsService {
       advisorEmail: assignee.email,
       actorEmail: user.email,
       claimOnly,
+      ...contacted,
     });
     const applied = await this.educationLeads.applyAssigneeFromOne({
       cycleId: cycle.id,
@@ -2524,7 +2527,7 @@ export class ConversationsService {
     user: AuthUser,
     contactIds: number[],
     assignedUserId: number | null,
-  ): Promise<{ updated: number }> {
+  ): Promise<{ updated: number; contacted?: number }> {
     if (!this.canAssignConversations(user)) {
       throw new ForbiddenException('No puedes asignar conversaciones');
     }
@@ -2553,6 +2556,7 @@ export class ConversationsService {
         select: { id: true },
       });
       let updated = 0;
+      let contacted = 0;
       for (const conversation of conversations) {
         try {
           await this.assignEducationConversation(
@@ -2562,12 +2566,13 @@ export class ConversationsService {
           );
           updated += 1;
         } catch (err) {
+          if (err instanceof BadRequestException && (err.getResponse() as { code?: string }).code === 'lead_contactado') contacted += 1;
           this.logger.warn(
             `Bulk assign Educación chat ${conversation.id}: ${err instanceof Error ? err.message : err}`,
           );
         }
       }
-      return { updated };
+      return { updated, contacted };
     }
     const scope = businessReadScope(area);
     const assigneeLabel = await this.resolveAssigneeLabel(area, assignedUserId);

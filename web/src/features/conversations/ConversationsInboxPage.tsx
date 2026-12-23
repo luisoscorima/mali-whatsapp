@@ -1595,7 +1595,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const navigate = useNavigate()
   const user = useAppUser()
   const canSendTemplate = userHasPermission(user, PERMISSION.TEMPLATES_SEND_FROM_CHAT)
-  const { confirm, confirmDialog } = useConfirmDialog()
+  const { confirm, confirmWithReason, confirmDialog } = useConfirmDialog()
   const categoryScope = useCategoryScope()
   const { openContactChat, linePickerDialog, busy: openChatBusy } = useOpenContactChat({
     categoryQuery: categoryScope.query,
@@ -3707,12 +3707,26 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
       detail?.conversation.id ??
       selectedId
     if (!convId || convId <= 0) return false
-    setAssignSaving(true)
-    const result = await apiClient.patch<{
-      assigned_user_id: number | null
-      assigned_user_label: string | null
-    }>(`/api/conversations/${convId}/assign`, { assigned_user_id: assignedUserId })
-    setAssignSaving(false)
+    const save = async (confirmed?: { confirm_contacted: true; reason: string }) => {
+      setAssignSaving(true)
+      const saved = await apiClient.patch<{
+        assigned_user_id: number | null
+        assigned_user_label: string | null
+      }>(`/api/conversations/${convId}/assign`, { assigned_user_id: assignedUserId, ...confirmed })
+      setAssignSaving(false)
+      return saved
+    }
+    let result = await save()
+    if (!result.ok && result.code === 'lead_contactado') {
+      const reason = await confirmWithReason({
+        title: 'Este lead ya fue contactado',
+        description: result.error,
+        reasonLabel: 'Motivo del cambio',
+        confirmLabel: 'Sí, reasignar',
+      })
+      if (!reason) return false
+      result = await save({ confirm_contacted: true, reason })
+    }
     if (!result.ok) {
       notify.error(result.error)
       return false
@@ -3836,7 +3850,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     if (!canAssign || selectedContactIds.size === 0) return false
     if (assignedUserId == null && !allowBulkUnassign) return false
     setBulkBusy(true)
-    const res = await apiClient.post<{ updated: number }>(
+    const res = await apiClient.post<{ updated: number; contacted?: number }>(
       '/api/conversations/bulk-assign',
       {
         contact_ids: [...selectedContactIds],
@@ -3853,6 +3867,9 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
         ? `${res.data.updated} chat(s) sin asignar`
         : `${res.data.updated} chat(s) asignado(s)`,
     )
+    if (res.data.contacted) {
+      notify.error(`${res.data.contacted} sin mover: otro asesor ya los contactó. Reasígnalos uno por uno, con un motivo.`)
+    }
     if (selectedId) void loadDetail(selectedId)
     void loadList({ silent: true })
     return true

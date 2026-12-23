@@ -171,6 +171,8 @@ export class MaliOnePaymentService {
     actorEmail: string;
     reason?: string;
     claimOnly?: boolean;
+    /** Coordinación vio quién ya contactó al lead y confirma el cambio, con motivo. */
+    confirmContacted?: boolean;
   }): Promise<unknown> {
     if (!Number.isInteger(input.waCycleId) || input.waCycleId < 1) {
       throw new BadRequestException('waCycleId inválido');
@@ -190,6 +192,7 @@ export class MaliOnePaymentService {
           actor_email: input.actorEmail,
           reason: input.reason,
           claim_only: input.claimOnly === true,
+          confirm_contacted: input.confirmContacted === true,
         }),
         signal: AbortSignal.timeout(15_000),
       });
@@ -203,6 +206,10 @@ export class MaliOnePaymentService {
               ? String((body as { message: unknown }).message)
               : 'No hay ciclo en MALI ONE para asignar',
           );
+        }
+        // Quien solo toma un chat no puede confirmar el cambio: recibe el aviso, sin el código que abre la confirmación.
+        if (input.claimOnly && typeof body === 'object' && body && 'message' in body) {
+          throw new BadRequestException(String((body as { message: unknown }).message));
         }
         throw new BadRequestException(body as string | Record<string, unknown>);
       }
