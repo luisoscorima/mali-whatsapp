@@ -64,6 +64,25 @@ function parseErrorBody(
   return { error: fallback };
 }
 
+/**
+ * Al publicar, el servidor deja de responder unos segundos: las lecturas se reintentan solas durante 30. Lo que guarda no
+ * se reintenta, para no repetirlo.
+ */
+async function fetchRetrying(url: string, init: RequestInit): Promise<Response> {
+  const waits = init.method === 'GET' ? [2, 4, 8, 8, 8] : [];
+  for (;;) {
+    const wait = waits.shift();
+    try {
+      const res = await fetch(url, init);
+      // Con JSON respondió la API: es un error suyo, no un reinicio.
+      if (!wait || ![502, 503].includes(res.status) || res.headers.get('content-type')?.includes('json')) return res;
+    } catch (error) {
+      if (!wait || init.signal?.aborted) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+  }
+}
+
 async function request<T>(
   path: string,
   options: RequestOptions = {},
@@ -81,7 +100,7 @@ async function request<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(path, {
+  const res = await fetchRetrying(path, {
     method: options.method ?? 'GET',
     headers,
     credentials: 'include',
@@ -128,7 +147,8 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    const parsed = parseErrorBody(body, `Error ${res.status}`);
+    const parsed = parseErrorBody(body, res.status === 502
+      ? 'MALI ONE WhatsApp se está actualizando. Espera un momento y vuelve a intentarlo.' : `Error ${res.status}`);
     return {
       ok: false,
       error: parsed.error,

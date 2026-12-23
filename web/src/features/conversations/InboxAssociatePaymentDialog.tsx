@@ -4,8 +4,9 @@ import { apiClient } from '@/shared/api'
 import { readInboxDraft, writeInboxDraft } from '@/shared/api/inboxDraftStorage'
 import { notify } from '@/shared/notify'
 import { InboxPurchaseFields, type Purchase, type PurchaseOptions, type SoldItem } from './InboxPurchaseFields'
-import { hasUniqueOperation, paymentCodeField } from './payment-checks'
+import { hasUniqueOperation, paymentCodeField, validRuc } from './payment-checks'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
+import { RadioCard } from '@/shared/ui/RadioCard'
 import {
   Dialog,
   DialogBody,
@@ -17,10 +18,13 @@ import {
   DialogTitle,
 } from '@/shared/ui/shadcn/dialog'
 
+type EditablePayment = { id: string; amount: number; code: string; method: string | null; note: string | null;
+  receipt_type?: string | null; invoice_ruc?: string | null; invoice_name?: string | null
+  item: SoldItem | null; items?: SoldItem[] }
 type PaymentOptions = PurchaseOptions & {
-  observed: Array<{ id: string; amount: number; code: string; method: string | null; note: string;
-    receipt_type?: string | null; invoice_ruc?: string | null; invoice_name?: string | null
-    item: SoldItem | null; items?: SoldItem[] }>
+  observed: EditablePayment[]
+  /** Los que Caja aún no revisa: también se pueden corregir. */
+  pending?: EditablePayment[]
   members: { id: string; name: string }[]
   contactId: string
   /** El cliente tiene otra ficha en ONE con un ciclo abierto: coordinación lo resuelve antes de otro reporte. */
@@ -282,6 +286,14 @@ function readPaymentDraft(cycleId: number): PaymentDraft | null {
   try { return JSON.parse(readInboxDraft(draftKey(cycleId)) || 'null') as PaymentDraft | null } catch { return null }
 }
 
+/** Datos del alumno escritos y sin guardar, para no perderlos si se cierra la ventana. `_new`: es un participante nuevo. */
+const studentKey = (cycleId: number) => `alumno:${cycleId}`
+function readStudentDraft(cycleId: number): Record<string, string> {
+  try { return JSON.parse(readInboxDraft(studentKey(cycleId)) || '{}') as Record<string, string> } catch { return {} }
+}
+
+const editableOf = (options?: PaymentOptions) => [...options?.observed ?? [], ...options?.pending ?? []]
+
 /** Modal asesor: reportar el pago del ciclo. Queda en Pago reportado; la Venta exitosa la cierra Caja en ONE. */
 export function InboxAssociatePaymentDialog({
   open,
@@ -302,7 +314,7 @@ export function InboxAssociatePaymentDialog({
   const [creating, setCreating] = useState(false)
   const [correction, setCorrection] = useState('')
   function selectReport(id: string, values: PaymentOptions) {
-    const report = values.observed.find(r => r.id === id)
+    const report = editableOf(values).find(r => r.id === id)
     setCorrection(id)
     setCode(report?.code ?? '')
     setAmount(report ? String(report.amount) : '')
@@ -364,7 +376,7 @@ export function InboxAssociatePaymentDialog({
       setDraftItems(null)
       // Borrador de esta sesión: vuelve si su pago observado sigue (o era otro pago).
       const draft = readPaymentDraft(cycleId)
-      if (draft && (!draft.correction || values.observed.some(r => r.id === draft.correction))) {
+      if (draft && (!draft.correction || editableOf(values).some(r => r.id === draft.correction))) {
         setCorrection(draft.correction); setProvider(draft.provider); setCode(draft.code); setHits(draft.hits)
         setSelectedCode(draft.selectedCode); setAmount(draft.amount); setWithoutMethod(draft.withoutMethod)
         setReceipt(draft.receipt ?? 'alumno'); setRuc(draft.ruc ?? ''); setRazon(draft.razon ?? '')
@@ -372,7 +384,9 @@ export function InboxAssociatePaymentDialog({
       }
       autosave.current = true
       setCycle(current)
-      setEditing(Boolean(result.data.cycle?.payment_data?.missing.length))
+      const unsaved = Boolean(readStudentDraft(cycleId)._new)
+      setCreating(unsaved)
+      setEditing(unsaved || Boolean(result.data.cycle?.payment_data?.missing.length))
     }).catch(() => {
       if (active) setProblem('No se pudo consultar la ficha de ONE.')
     }).finally(() => { if (active) setLoading(false) })
@@ -497,7 +511,10 @@ export function InboxAssociatePaymentDialog({
         document_id: person.documentId, gender: person.gender,
       } })
       // Una ficha que ya existía puede tener otros datos pendientes: el formulario se recarga con ella.
-      if (!created || created.existing) return
+      if (!created) return
+      // Ya es el participante: si lo demás no se guarda, su formulario se abre con lo escrito.
+      writeInboxDraft(studentKey(cycleId), created.existing ? '' : JSON.stringify({ ...extra, phone, email, place }))
+      if (created.existing) return
       participantId = created.id
     }
     setBusy(true)
@@ -507,6 +524,7 @@ export function InboxAssociatePaymentDialog({
         ...(creating ? {} : person), ...extra, phone, email, waCycleId: cycleId, participantId,
       })
       if (!result.ok) { setProblem(result.error); return }
+      writeInboxDraft(studentKey(cycleId), '')
       setRefresh(value => value + 1)
     } catch {
       setProblem('No se pudieron guardar los datos en ONE.')
@@ -584,7 +602,7 @@ export function InboxAssociatePaymentDialog({
     name: !data?.contact?.name?.trim(), lastName: !data?.contact?.lastName?.trim(),
     documentId: !DOCUMENT_PATTERN.test(data?.contact?.documentId?.trim() ?? ''),
   }
-  const receiptReady = receipt === 'factura' ? /^(10|15|17|20)\d{9}$/.test(ruc) && Boolean(razon.trim())
+  const receiptReady = receipt === 'factura' ? validRuc(ruc) && Boolean(razon.trim())
     : !toClient || ((!holderMissing.name || Boolean(holder.name.trim())) && (!holderMissing.lastName || Boolean(holder.lastName.trim()))
       && (!holderMissing.documentId || DOCUMENT_PATTERN.test(holder.documentId.trim())))
   const canSubmit = receiptReady && !duplicateNotice && Boolean(purchase && !purchase.pending && !creating && (!proofUrl || proofMessageId)) &&
@@ -593,6 +611,13 @@ export function InboxAssociatePaymentDialog({
     (Boolean(selectedCode) || code.trim().length >= 4)
 
   const codeField = paymentCodeField(withoutMethod, checked.code)
+  /** Lo que falta, para no dejar el botón bloqueado sin decir por qué. */
+  const missing = [
+    (!purchase || purchase.pending) && 'completar qué compra', !(Number(amount) > 0) && 'el importe',
+    !receiptReady && (receipt === 'factura' ? 'un RUC válido y la razón social' : 'los datos del cliente para la boleta'),
+    !SHOW_TREASURY_SEARCH && !withoutMethod && 'el medio de pago',
+    !selectedCode && code.trim().length < 4 && `el ${codeField.label} (4 caracteres o más)`,
+  ].filter(Boolean).join(', ')
   const usedWarning = checked.used && `SIGE ya tiene esa operación en ${checked.used.receipt} (${checked.used.date.split('-').reverse().join('/')}). `
     + 'Revisa el número. Si es correcto, envíalo y explícalo en «Nota para Caja».'
   const preview = proofUrl || upload
@@ -607,14 +632,14 @@ export function InboxAssociatePaymentDialog({
   )
   const dialogWidth = reference ? 'w-[min(96vw,960px)]' : 'w-[min(96vw,480px)]'
   const layout = reference ? 'grid items-start gap-4 md:grid-cols-2' : ''
-  const observed = options?.observed.find(r => r.id === correction)
+  const observed = editableOf(options).find(r => r.id === correction)
+  const inCaja = options?.pending?.some(r => r.id === correction)
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
   const clientName = [data?.contact?.name, data?.contact?.lastName].filter(Boolean).join(' ') || contactLabel || 'El cliente'
   const choice = (name: string, label: string, hint: string, active: boolean, onPick: () => void) =>
-    <label className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 ${active ? 'border-accent bg-accent/10' : 'border-line'}`}>
-      <input type="radio" name={name} className="mt-1" disabled={busy} checked={active} onChange={onPick} />
-      <span><span className="block font-medium">{label}</span>{hint && <span className="block text-xs text-muted">{hint}</span>}</span>
-    </label>
+    <RadioCard name={name} disabled={busy} checked={active} onChange={onPick}>
+      <span className="block font-medium">{label}</span>{hint && <span className="block text-xs text-muted">{hint}</span>}
+    </RadioCard>
   const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
   const crmUrl = import.meta.env.VITE_MALI_ONE_CRM_URL?.trim()
   const oneUrl = crmUrl && /^https?:\/\//i.test(crmUrl) ? crmUrl : null
@@ -625,6 +650,7 @@ export function InboxAssociatePaymentDialog({
         value={creating ? 'new' : data?.participantId} onChange={event => {
           const id = event.target.value
           // Un participante nuevo se llena en el mismo formulario de datos, vacío.
+          writeInboxDraft(studentKey(cycleId), '')
           setCreating(id === 'new')
           if (id === 'new') setEditing(true)
           else void changeParticipant(id === options?.contactId ? { same_as_contact: true } : { person_id: id })
@@ -641,12 +667,14 @@ export function InboxAssociatePaymentDialog({
     {confirmDialog}
   </div>
   const values = data?.values ?? {}
+  const unsaved = readStudentDraft(cycleId)
+  const typed = Boolean(unsaved._new) === creating ? unsaved : {}
   // Los campos que faltan se marcan en rojo (:invalid); los que ONE ya tiene se ven sin editar.
   const dataInputs = data && paymentFields.map(([name, key, label]) => {
     const contactField = key === 'phone' || key === 'email'
     const open = data.missing.includes(name) || (creating && !contactField)
     const props = {
-      name: open ? key : undefined, required: open, defaultValue: open ? '' : values[key] ?? '',
+      name: open ? key : undefined, required: open, defaultValue: open ? typed[key] ?? '' : values[key] ?? '',
       className: `${field} invalid:border-red-500 read-only:opacity-60 disabled:opacity-60`,
     }
     return <label key={key} className="block text-sm">
@@ -658,17 +686,21 @@ export function InboxAssociatePaymentDialog({
         </select>
         : <input {...props} readOnly={!open} disabled={busy}
           type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : key === 'birthDate' && open ? 'date' : 'text'}
-          pattern={key === 'documentId' && open ? '[a-zA-Z0-9]{8,12}' : undefined}
+          pattern={!open ? undefined : key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : key === 'email' ? '.+@.+[.][^.]{2,}' : undefined}
+          title={key === 'email' && open ? 'Escribe el correo completo, con su final, por ejemplo «.com»' : undefined}
           maxLength={key === 'documentId' ? 12 : key === 'phone' ? 20 : 150} />}
     </label>
   })
   const placeOpen = Boolean(data && (data.missing.includes('distrito') || creating))
+  // Un participante nuevo suele vivir donde el actual: se propone y se puede cambiar.
+  const sharedPlace = !creating ? '' : LIMA_DISTRICTS.includes(values.district ?? '') ? values.district ?? ''
+    : !values.district && PERU_DEPARTMENTS.includes(values.department ?? '') ? `dep:${values.department}` : ''
   const dataFields = data && <>
     {dataInputs}
     <label className="block text-sm">
       Distrito{placeOpen && ' *'}
       {placeOpen
-        ? <select name="place" required defaultValue="" disabled={busy} className={`${field} invalid:border-red-500`}>
+        ? <select name="place" required defaultValue={typed.place ?? sharedPlace} disabled={busy} className={`${field} invalid:border-red-500`}>
           <option value="" disabled>Elige…</option>
           <optgroup label="Lima Metropolitana">
             {LIMA_DISTRICTS.map(name => <option key={name}>{name}</option>)}
@@ -696,7 +728,11 @@ export function InboxAssociatePaymentDialog({
             {family}
             <p className="text-xs text-muted">Completa lo marcado en rojo: Caja lo necesita para emitir el comprobante.</p>
             <form id="complete-one-payment" key={creating ? 'new' : data.participantId}
-              className="grid gap-3 sm:grid-cols-2" onSubmit={event => {
+              className="grid gap-3 sm:grid-cols-2"
+              onChange={event => writeInboxDraft(studentKey(cycleId), JSON.stringify({
+                ...Object.fromEntries(new FormData(event.currentTarget)), _new: creating ? '1' : '',
+              }))}
+              onSubmit={event => {
                 event.preventDefault()
                 void complete(event.currentTarget)
               }}>
@@ -735,17 +771,23 @@ export function InboxAssociatePaymentDialog({
             Se recuperó lo que llenaste en esta sesión (la imagen no se guarda).{' '}
             <button type="button" className="font-medium text-accent underline" disabled={busy} onClick={discardDraft}>Descartar borrador</button>
           </p>}
-          {options && options.observed.length > 0 && <label className="block text-sm">Observaciones de Caja
+          {options && editableOf(options).length > 0 && <label className="block text-sm">¿Qué pago?
             <select className={field} value={correction} disabled={busy} onChange={event => { setDraftItems(null); selectReport(event.target.value, options) }}>
-              {options.observed.map(r => <option key={r.id} value={r.id}>{r.code} · S/ {r.amount} · {r.note}</option>)}
+              {options.observed.map(r => <option key={r.id} value={r.id}>Corregir lo observado: {r.code} · S/ {r.amount} · {r.note}</option>)}
+              {options.pending?.map(r => <option key={r.id} value={r.id}>Corregir el que está en Caja: {r.code} · S/ {r.amount}</option>)}
               <option value="">Reportar otro pago</option>
             </select>
-            {options.observed.find(r => r.id === correction)?.note}
           </label>}
+          {inCaja && <p role="status" className="text-xs text-muted">Caja aún no lo revisa: lo que envíes reemplaza al reporte anterior. Para descartarlo, abre la ficha en MALI ONE.</p>}
+          {observed && !inCaja && <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm">
+            <p className="text-xs text-muted">Caja observó este pago</p>
+            <p className="font-medium break-words whitespace-pre-line">{observed.note}</p>
+          </div>}
           {options && cycle && <InboxPurchaseFields key={`${correction}:${resetKey}`} cycleId={cycleId} category={cycle.category} options={options}
             interestCourse={cycle.interest_course} interestSede={cycle.interest_sede} disabled={busy}
             student={{ name: cycle.payment_data.participant ?? cycle.payment_data.values?.name ?? null, birthDate: cycle.payment_data.values?.birthDate }} onChange={setPurchase}
-            reported={draftItems ?? observed?.items ?? (observed?.item ? [observed.item] : [])} />}
+            reported={draftItems ?? observed?.items ?? (observed?.item ? [observed.item] : [])}
+            kept={observed?.items ?? (observed?.item ? [observed.item] : [])} confirm={confirm} />}
           {proofUrl ? (
             <p className="text-sm">
               Comprobante adjunto ·{' '}
@@ -767,6 +809,10 @@ export function InboxAssociatePaymentDialog({
                   const file = e.target.files?.[0]
                   e.target.value = ''
                   if (!file) return setUpload('')
+                  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                    notify.error('Sube una imagen JPG, PNG o WebP. Si tienes un PDF, toma una captura del voucher.')
+                    return
+                  }
                   if (file.size > 8 * 1024 * 1024) {
                     notify.error('La imagen supera 8 MB.')
                     return setUpload('')
@@ -822,6 +868,7 @@ export function InboxAssociatePaymentDialog({
             <label className="block">RUC *
               <input className={`${field} invalid:border-red-500`} required inputMode="numeric" maxLength={11} pattern="(10|15|17|20)[0-9]{9}"
                 value={ruc} disabled={busy} onChange={event => setRuc(event.target.value.replace(/\D/g, ''))} />
+              {ruc.length === 11 && !validRuc(ruc) && <span role="alert" className="text-bad">Ese RUC no es válido. Compáralo con el que dio el cliente.</span>}
             </label>
             <label className="block">Razón social *
               <input className={`${field} invalid:border-red-500`} required maxLength={200} value={razon} disabled={busy}
@@ -971,7 +1018,11 @@ export function InboxAssociatePaymentDialog({
           </div>
         </DialogBody>
         <DialogFooter>
-          <p className="text-sm">{participant} · {purchase?.label || 'Elige curso o programa'} · S/ {amount}</p>
+          <div className="text-sm">
+            <p>{participant} · {purchase?.label || 'Elige curso o programa'} · S/ {amount}</p>
+            {missing ? <p role="status" className="text-xs text-muted">Falta: {missing}.</p>
+              : !preview && !correction && <p role="status" className="text-xs text-amber-600">Va sin la imagen del voucher: Caja la compara antes de boletear.</p>}
+          </div>
           <DialogClose disabled={busy}>Cancelar</DialogClose>
           <button
             type="button"

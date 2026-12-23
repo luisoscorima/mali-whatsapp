@@ -13,6 +13,7 @@ import {
   type CampaignTemplateFormState,
 } from './CampaignTemplateFields'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
+import { RadioCard } from '@/shared/ui/RadioCard'
 import { SearchableSelect } from '@/shared/ui/SearchableSelect'
 import { useUnsavedChangesGuard } from '@/shared/hooks/useUnsavedChangesGuard'
 
@@ -840,25 +841,17 @@ export function CampaignNewPage() {
 
       <section className="space-y-3 rounded-xl border border-line bg-surface-strong p-4">
         {fieldLabel('Envío y programación', '4')}
-        <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="scheduleMode"
-              checked={scheduleMode === 'now'}
-              onChange={() => setScheduleMode('now')}
-            />
+        <div className="flex flex-wrap gap-2">
+          <RadioCard name="scheduleMode" checked={scheduleMode === 'now'} onChange={() => setScheduleMode('now')}>
             Enviar ahora
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="scheduleMode"
-              checked={scheduleMode === 'scheduled'}
-              onChange={() => setScheduleMode('scheduled')}
-            />
+          </RadioCard>
+          <RadioCard
+            name="scheduleMode"
+            checked={scheduleMode === 'scheduled'}
+            onChange={() => setScheduleMode('scheduled')}
+          >
             Programar
-          </label>
+          </RadioCard>
         </div>
         {scheduleMode === 'scheduled' ? (
           <label className="block text-sm">

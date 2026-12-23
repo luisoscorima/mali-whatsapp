@@ -23,6 +23,7 @@ import '@xyflow/react/dist/style.css'
 import '../../styles/flow-canvas.css'
 import { apiClient } from '../../shared/api'
 import { notify } from '@/shared/notify'
+import { RadioCard } from '@/shared/ui/RadioCard'
 import {
   Sheet,
   SheetBody,
@@ -1104,18 +1105,13 @@ function FlowCanvasEditorInner({
               </>
             ) : selected ? (
               <>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="flow-entry-node"
-                    checked={entryClientKey === selected.id}
-                    onChange={() => setEntryClientKey(selected.id)}
-                  />
-                  Nodo inicial
-                  {entryClientKey === selected.id ? (
-                    <span className="text-xs text-muted">(único)</span>
-                  ) : null}
-                </label>
+                <RadioCard
+                  name="flow-entry-node"
+                  checked={entryClientKey === selected.id}
+                  onChange={() => setEntryClientKey(selected.id)}
+                >
+                  {entryClientKey === selected.id ? 'Nodo inicial' : 'Usar como nodo inicial'}
+                </RadioCard>
                 {selected.type !== 'end' ? (
                   <label className="block text-sm">
                     <span className="text-muted">

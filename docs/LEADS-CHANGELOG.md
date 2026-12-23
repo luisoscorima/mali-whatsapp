@@ -2,6 +2,26 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-23 — Opciones como botones, sin círculos (local, sin commit)
+
+- Boleta o factura, a nombre de quién, envío de campañas, ámbito de atributos y nodo inicial de flujos se eligen con un botón rectangular con visto (`shared/ui/RadioCard.tsx`). Funciona igual con teclado. Solo visual.
+
+## 2026-12-23 — «Reportar pago»: corregir antes de Caja y ayudas (local, sin commit)
+
+- Un pago que Caja aún no revisa se puede corregir desde el chat: el envío nuevo reemplaza al anterior. Para descartarlo se usa la ficha de MALI ONE.
+- Cursos Libres: el inicio se elige por mes y año. Horarios: primero los de la edad del alumno, y se marca el próximo período que no empezó. Cambiar de sede pregunta antes de quitar los cursos. Al corregir, el horario ya reportado vale aunque se haya llenado.
+- El botón dice qué falta, un PDF se rechaza al elegirlo, el RUC se valida con su último dígito y los datos del participante sin guardar vuelven si se cierra la ventana.
+- `InboxAssociatePaymentDialog.tsx`, `InboxPurchaseFields.tsx` y `payment-checks.ts`. Publicar después de la API de MALI ONE.
+
+## 2026-12-23 — Observación de Caja a la vista (local, sin commit)
+
+- En «Reportar pago», lo que observó Caja sale en un recuadro rojo bajo la lista de observaciones (`InboxAssociatePaymentDialog.tsx`). Solo visual; se publica en cualquier orden.
+
+## 2026-12-23 — Cortes al publicar y correo incompleto (local, sin commit)
+
+- Si el servidor se reinicia, las lecturas se reintentan solas hasta 30 segundos (`fetchRetrying` en `api-client.ts`); lo que guarda no. Una pestaña abierta desde antes de publicar se recarga sola si le faltan archivos (`main.tsx`).
+- Al completar los datos del pago, un correo sin su final («ana@gmail») se corrige antes de enviarlo.
+
 ## 2026-12-23 — «Retomar» un lead cerrado en ONE (local, sin commit)
 
 - Si la migración cerró el lead por inactividad solo en ONE, la cabecera del chat dice «Cerrado en ONE por inactividad» con el botón «Retomar». Lo usa su asesor o quien gestiona leads; sin asesor, primero se asigna.

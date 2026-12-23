@@ -1,7 +1,7 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
-import { singlePeriodWarnings } from './payment-checks'
+import { courseStart, courseStartOptions, defaultPeriod, singlePeriodWarnings } from './payment-checks'
 import { scheduleAgeWarning } from './schedule-age'
 
 export type SoldItem = { catalogRef: string; schedule?: string; sede?: string; version?: string; modality?: string }
@@ -28,6 +28,8 @@ const pendingMonths = (ref: string) => {
   const months = Number(/^meses:(\d{1,2})$/.exec(ref)?.[1] ?? 0)
   return months <= MAX_PENDING_MONTHS ? months : 0
 }
+/** Hoy en Lima (UTC-5). */
+const limaToday = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10)
 const MODALITIES = [['presencial', 'Presencial'], ['virtual', 'Virtual'], ['hibrida', 'Híbrida']]
 
 function Pick({ label, value, onChange, options, disabled }: {
@@ -45,7 +47,7 @@ function Pick({ label, value, onChange, options, disabled }: {
  * Qué compra, igual que en MALI ONE. Cursos de Arte: sede → períodos → curso → horarios (copia de SIGE).
  * Extensión Profesional: programa → curso → versión → modalidad. Si el ciclo no dice la línea, se elige.
  */
-export function InboxPurchaseFields({ cycleId, category, interestCourse, interestSede, student, options, reported, disabled, onChange }: {
+export function InboxPurchaseFields({ cycleId, category, interestCourse, interestSede, student, options, reported, kept, disabled, confirm, onChange }: {
   cycleId: number
   category: string
   interestCourse?: string
@@ -54,7 +56,10 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   options: PurchaseOptions
   /** Lo reportado antes, si se corrige un pago observado. */
   reported: SoldItem[]
+  /** Lo que Caja ya tiene de este pago: su horario vale aunque se haya llenado. */
+  kept: SoldItem[]
   disabled: boolean
+  confirm: (options: { title: string; description: string; confirmLabel: string; cancelLabel: string }) => Promise<boolean>
   onChange: (purchase: Purchase) => void
 }) {
   const before = reported[0]
@@ -77,11 +82,13 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
     const row = epRows.find(found => found.ref === item.catalogRef)
     return [row?.ref.startsWith('programa:') ? row.grupos[0] : row?.nombre ?? '—', item.version, item.modality].join(' · ')
   }
-  const epCurrent: SoldItem = { catalogRef: ref, version: version.trim(), modality }
+  // Los Cursos Libres llevan mes y año de inicio en lugar de versión.
+  const epVersion = program?.linea === 'ACL' ? courseStart(version) ?? '' : version.trim()
+  const epCurrent: SoldItem = { catalogRef: ref, version: epVersion, modality }
   // Con cursos ya agregados, el formulario puede quedar vacío, pero no a medias.
   const epBlank = !ref && !version.trim()
-  const epRepeated = epCart.some(item => item.catalogRef === ref && same(item.version, version) && item.modality === modality)
-  const epComplete = Boolean(program && version.trim() && modality) && !epRepeated
+  const epRepeated = epCart.some(item => item.catalogRef === ref && same(item.version, epVersion) && item.modality === modality)
+  const epComplete = Boolean(program && epVersion && modality) && !epRepeated
   const epItems = epComplete ? [...epCart, epCurrent] : epCart
   const clearEp = () => { setRef(''); setVersion('') }
 
@@ -96,6 +103,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   /** Cursos reportados o del borrador que no volvieron: sin vacantes o cambiados en SIGE. */
   const [lost, setLost] = useState<SoldItem[]>([])
   const [schedule, setSchedule] = useState(before?.schedule ?? '')
+  const isKept = (row: Offer) => kept.some(item => item.catalogRef === `curso:${row.cursoId}` && item.schedule === scheduleOf(row))
   const [months, setMonths] = useState(String(reported.map(item => pendingMonths(item.catalogRef)).find(Boolean) ?? ''))
   useEffect(() => {
     setOffers(undefined); setFailed(false); setPeriods([]); setCourseId(''); setCart([]); setLost([])
@@ -106,7 +114,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
         if (!active) return
         if (!result.ok) { setFailed(true); return }
         const found = result.data.items.filter(row => row.cursoId)
-        const prefilled = found.filter(row => row.libres > 0
+        const prefilled = found.filter(row => (row.libres > 0 || isKept(row))
           && reported.some(item => item.catalogRef === `curso:${row.cursoId}` && item.schedule === scheduleOf(row)))
         setOffers(found)
         setSyncedAt(result.data.syncedAt)
@@ -114,10 +122,37 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
         const sedeName = options.sedes.find(row => row.id === sedeId)?.nombre
         if (found.length) setLost(reported.filter(item => item.catalogRef.startsWith('curso:') && (!item.sede || same(item.sede, sedeName))
           && !prefilled.some(row => item.catalogRef === `curso:${row.cursoId}` && item.schedule === scheduleOf(row))))
-        setPeriods([...new Set((prefilled.length ? prefilled : found.slice(0, 1)).map(row => row.periodo))])
+        const first = defaultPeriod(found, limaToday())
+        setPeriods([...new Set(prefilled.length ? prefilled.map(row => row.periodo) : first ? [first] : [])])
       }).catch(() => { if (active) setFailed(true) })
     return () => { active = false }
   }, [line, sedeId, cycleId])
+
+  /** Un pago es de una sola sede: cambiarla quita los cursos ya elegidos. */
+  async function changeSede(id: string) {
+    if (cart.length && !await confirm({
+      title: '¿Cambiar de sede?', confirmLabel: 'Cambiar sede', cancelLabel: 'Seguir en esta sede',
+      description: `Un pago es de una sola sede. Se quitará${cart.length > 1 ? 'n' : ''} de este pago: ${cart.map(row => row.curso).join(', ')}.`,
+    })) return
+    setSedeId(id)
+  }
+
+  const schedules = (offers ?? []).filter(row => row.cursoId === courseId && periods.includes(row.periodo))
+  const forAge = (row: Offer) => !scheduleAgeWarning(null, student.birthDate, row.edad, row.fechaInicio)
+  const otherAges = schedules.filter(row => !forAge(row))
+  const scheduleCard = (row: Offer) => {
+    const chosen = cart.some(item => item.id === row.id)
+    const open = row.libres > 0 || isKept(row)
+    return <label key={row.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${chosen ? 'border-accent bg-accent/10' : 'border-line'} ${open ? '' : 'opacity-60'}`}>
+      <input type="checkbox" className="mt-1" checked={chosen} disabled={!open}
+        onChange={() => setCart(chosen ? cart.filter(item => item.id !== row.id) : [...cart, row])} />
+      <span>
+        <span className="block font-medium">{row.edad ?? 'Todas las edades'}{periods.length > 1 ? ` · ${row.periodo}` : ''}</span>
+        <span className="block">{row.horario}</span>
+        <span className="muted block text-xs">Del {row.fechaInicio} al {row.fechaFin} · {row.libres > 0 ? `${row.libres} vacantes` : open ? 'Llena, pero ya la reportaste' : 'Llena'}</span>
+      </span>
+    </label>
+  }
 
   const courses = [...new Map((offers ?? []).filter(row => periods.includes(row.periodo)).map(row => [row.cursoId ?? '', row.curso]))]
     .sort((a, b) => a[1].localeCompare(b[1]))
@@ -184,10 +219,11 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
         onChange={value => { setPicked(value); if (!program?.grupos.includes(value)) setRef('') }} />
       <Pick label="Curso" value={ref} onChange={setRef} disabled={!group}
         options={rows.filter(row => row.grupos.includes(group)).map(row => [row.ref, row.nombre])} />
-      <label className="block text-sm">{program?.linea === 'ACL' ? 'Inicio (MMAA)' : 'Versión'} *
-        <input className={field} value={version} maxLength={80} placeholder={program?.linea === 'ACL' ? 'Ej. 0926' : 'Ej. 54'}
-          onChange={event => setVersion(event.target.value)} />
-      </label>
+      {program?.linea === 'ACL'
+        ? <Pick label="Inicio (mes y año)" value={epVersion} onChange={setVersion} options={courseStartOptions(limaToday(), version)} />
+        : <label className="block text-sm">Versión *
+          <input className={field} value={version} maxLength={80} placeholder="Ej. 54" onChange={event => setVersion(event.target.value)} />
+        </label>}
       <Pick label="Modalidad" value={modality} onChange={setModality} options={MODALITIES} />
       {epRepeated && !epBlank && <p role="alert" className="text-sm text-bad">Ese curso ya está en el pago.</p>}
       <div className="flex flex-wrap gap-2 text-sm">
@@ -200,7 +236,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
       {lost.length > 0 && <p role="alert" className="text-sm text-bad">
         No {lost.length > 1 ? 'volvieron' : 'volvió'} a este pago: {lost.map(item => [options.cursos.find(row => `curso:${row.id}` === item.catalogRef)?.nombre ?? 'Curso', item.schedule].filter(Boolean).join(' · ')).join('; ')}. Sin vacantes o con cambios en SIGE: elige otro horario.{' '}
         <button type="button" className="font-medium underline" onClick={() => setLost([])}>Entendido</button></p>}
-      <Pick label="Sede" value={sedeId} onChange={setSedeId} options={options.sedes.map(row => [row.id, row.nombre])} />
+      <Pick label="Sede" value={sedeId} onChange={id => void changeSede(id)} options={options.sedes.map(row => [row.id, row.nombre])} />
       {failed && <p role="alert" className="text-sm">No se pudieron cargar los horarios de MALI ONE. Vuelve a elegir la sede.</p>}
       {sedeId && !offers && !failed && <p role="status" className="text-sm">Cargando horarios…</p>}
       {Boolean(offers?.length) && <>
@@ -218,18 +254,11 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
       {courseId && <fieldset className="space-y-2 text-sm">
         <legend>Horario (puedes elegir varios)</legend>
         <div className="max-h-64 space-y-2 overflow-y-auto">
-          {offers?.filter(row => row.cursoId === courseId && periods.includes(row.periodo)).map(row => {
-            const chosen = cart.some(item => item.id === row.id)
-            return <label key={row.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${chosen ? 'border-accent bg-accent/10' : 'border-line'} ${row.libres > 0 ? '' : 'opacity-60'}`}>
-              <input type="checkbox" className="mt-1" checked={chosen} disabled={row.libres <= 0}
-                onChange={() => setCart(chosen ? cart.filter(item => item.id !== row.id) : [...cart, row])} />
-              <span>
-                <span className="block font-medium">{row.edad ?? 'Todas las edades'}{periods.length > 1 ? ` · ${row.periodo}` : ''}</span>
-                <span className="block">{row.horario}</span>
-                <span className="muted block text-xs">Del {row.fechaInicio} al {row.fechaFin} · {row.libres > 0 ? `${row.libres} vacantes` : 'Llena'}</span>
-              </span>
-            </label>
-          })}
+          {schedules.filter(forAge).map(scheduleCard)}
+          {otherAges.length > 0 && <details open={otherAges.length === schedules.length}>
+            <summary className="cursor-pointer text-muted">Horarios para otras edades ({otherAges.length})</summary>
+            <div className="mt-2 space-y-2">{otherAges.map(scheduleCard)}</div>
+          </details>}
         </div>
         {syncedAt && <p className="muted text-xs">
           Vacantes según SIGE al {new Date(syncedAt).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Lima' })}</p>}

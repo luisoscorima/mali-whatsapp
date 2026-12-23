@@ -5,6 +5,14 @@ import { initPalette } from './shared/theme/palettes'
 import './index.css'
 import App from './App.tsx'
 
+// Tras publicar, una pestaña abierta pide archivos de la versión anterior: se recarga sola, a lo más una vez por minuto.
+window.addEventListener('vite:preloadError', (event) => {
+  if (Date.now() - Number(sessionStorage.getItem('chunk-reload') ?? 0) < 60_000) return
+  sessionStorage.setItem('chunk-reload', String(Date.now()))
+  event.preventDefault()
+  window.location.reload()
+})
+
 initTheme()
 initPalette()
 

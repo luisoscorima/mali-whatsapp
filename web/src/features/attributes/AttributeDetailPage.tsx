@@ -5,6 +5,7 @@ import { apiClient } from '../../shared/api'
 import { notify } from '@/shared/notify'
 import { formatDateTime } from '../../shared/format'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
+import { RadioCard } from '@/shared/ui/RadioCard'
 import { SearchableSelect } from '@/shared/ui/SearchableSelect'
 import { categoryLabel, mixesCategories, useCategoryScope } from '@/shared/area/useCategoryScope'
 
@@ -220,24 +221,14 @@ export function AttributeDetailPage() {
 
         <fieldset className="space-y-2 text-sm">
           <legend className="font-medium">Ámbito</legend>
-          <label className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="scope"
-              checked={scope === 'area'}
-              onChange={() => setScope('area')}
-            />
-            Todo el área
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="scope"
-              checked={scope === 'segment'}
-              onChange={() => setScope('segment')}
-            />
-            Solo un segmento
-          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <RadioCard name="scope" checked={scope === 'area'} onChange={() => setScope('area')}>
+              Todo el área
+            </RadioCard>
+            <RadioCard name="scope" checked={scope === 'segment'} onChange={() => setScope('segment')}>
+              Solo un segmento
+            </RadioCard>
+          </div>
         </fieldset>
 
         {scope === 'segment' ? (
