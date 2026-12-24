@@ -85,6 +85,8 @@ class AssociatePaymentDto {
   @IsOptional() @IsString() @MaxLength(2000) proofUrl?: string;
   /** Comprobante subido por el asesor, en base64 (ONE valida tipo y 8 MB). */
   @IsOptional() @IsString() @MaxLength(11200000) proofImage?: string;
+  /** Los demás vouchers del mismo pago: operación, importe, medio, fecha e imagen. ONE los valida. */
+  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsObject({ each: true }) vouchers?: object[];
 }
 
 class CreateLeadStatusDto {
@@ -732,6 +734,7 @@ export class LeadsController {
       proofImage: body.proofMessageId
         ? await this.educationWorkflow.paymentProof(body.waCycleId, body.proofMessageId)
         : body.proofImage,
+      vouchers: body.vouchers,
       participantId: body.participantId,
       waCycleId: body.waCycleId,
       waContactId: body.waContactId,

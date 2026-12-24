@@ -2,6 +2,13 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-23 — «Reportar pago» acepta varios vouchers (local, sin commit)
+
+- Primero pregunta cuántos alumnos cubre el pago. Uno se reporta aquí; dos o más abren la ficha en MALI ONE. No pregunta al corregir ni al seguir un borrador.
+- «Participante» pasa a «Alumno de este pago» y aclara que elegir otro reemplaza al actual, no lo suma.
+- «+ Agregar otro voucher»: importe, medio, N° de operación, fecha e imagen de cada uno. Deben sumar lo mismo que el pago. Vuelven al corregir; el borrador los guarda sin la imagen.
+- `InboxAssociatePaymentDialog.tsx`, `leads.controller.ts` (`vouchers`), `mali-one-payment.service.ts`; el límite de `payments/associate` pasa de 12 a 25 MB. Sin migración. **Publicar después de MALI ONE:** su versión anterior rechaza el campo.
+
 ## 2026-12-23 — MALI ONE sabe quién escribió cada mensaje (local, sin commit)
 
 - El aviso `wa.message.outbound` lleva `actorEmail`. Hay uno por ciclo, día y autor (antes, uno por ciclo y día). Con eso ONE deja el lead libre a quien lo contacta primero y no deja que se lo quiten.

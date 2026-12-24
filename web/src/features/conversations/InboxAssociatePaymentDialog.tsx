@@ -1,5 +1,5 @@
-import { ImagePlus, Save, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ExternalLink, ImagePlus, Save, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { apiClient } from '@/shared/api'
 import { readInboxDraft, writeInboxDraft } from '@/shared/api/inboxDraftStorage'
 import { notify } from '@/shared/notify'
@@ -20,7 +20,33 @@ import {
 
 type EditablePayment = { id: string; amount: number; code: string; method: string | null; paid_on?: string | null; note: string | null;
   receipt_type?: string | null; invoice_ruc?: string | null; invoice_name?: string | null
-  item: SoldItem | null; items?: SoldItem[] }
+  item: SoldItem | null; items?: SoldItem[]
+  /** Todos sus vouchers, el primero incluido, y cuánto de ellos es de otros alumnos. */
+  vouchers?: { id: string; code: string | null; amount: number; method: string | null; paid_on: string | null }[]; others_amount?: number }
+/** Voucher adicional del mismo pago. `id`: uno ya enviado; conserva su imagen si no se sube otra. */
+type ExtraVoucher = { key: string; id?: string; code: string; amount: string; method: string; paidOn: string; proof: string }
+const MAX_EXTRA_VOUCHERS = 4
+/** ONE recibe hasta 25 MB por envío y la imagen crece un tercio al enviarse. */
+const MAX_IMAGES_LENGTH = 24 * 1024 * 1024
+const cents = (value: string | number) => Math.round(Number(value) * 100)
+const base64Of = (dataUrl: string) => dataUrl ? dataUrl.slice(dataUrl.indexOf(',') + 1) : undefined
+/** Lee la imagen elegida como data URL; avisa si no sirve. */
+function pickImage(event: ChangeEvent<HTMLInputElement>, onPick: (dataUrl: string) => void) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    notify.error('Sube una imagen JPG, PNG o WebP. Si tienes un PDF, toma una captura del voucher.')
+    return
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    notify.error('La imagen supera 8 MB.')
+    return onPick('')
+  }
+  const reader = new FileReader()
+  reader.onload = () => onPick(String(reader.result))
+  reader.readAsDataURL(file)
+}
 type PaymentOptions = PurchaseOptions & {
   observed: EditablePayment[]
   /** Los que Caja aún no revisa: también se pueden corregir. */
@@ -280,6 +306,7 @@ type PaymentDraft = {
   correction: string; provider: string; code: string; hits: PaymentHit[]; selectedCode: string | null
   amount: string; withoutMethod: string; note: string; items: SoldItem[] | null
   receipt?: Receipt; ruc?: string; razon?: string; paidOn?: string
+  extras?: ExtraVoucher[]; firstAmount?: string
 }
 const draftKey = (cycleId: number) => `pago:${cycleId}`
 function readPaymentDraft(cycleId: number): PaymentDraft | null {
@@ -320,6 +347,9 @@ export function InboxAssociatePaymentDialog({
     setAmount(report ? String(report.amount) : '')
     setWithoutMethod(report?.method ?? '')
     setPaidOn(report?.paid_on ?? '')
+    const [first, ...others] = report?.vouchers ?? []
+    setExtras(others.map(row => ({ key: row.id, id: row.id, code: row.code ?? '', amount: String(row.amount), method: row.method ?? '', paidOn: row.paid_on ?? '', proof: '' })))
+    setFirstAmount(others.length ? String(first.amount) : '')
     // Al corregir se conserva el comprobante que se reportó.
     const invoice = report?.receipt_type === 'factura'
     setReceipt(invoice ? 'factura' : report?.invoice_name ? 'cliente' : 'alumno')
@@ -334,6 +364,8 @@ export function InboxAssociatePaymentDialog({
   /** Qué compra del borrador (vuelve a elegirse al montar InboxPurchaseFields) y si se recuperó uno. */
   const [draftItems, setDraftItems] = useState<SoldItem[] | null>(null)
   const [restored, setRestored] = useState(false)
+  /** El asesor ya dijo que el pago es de un solo alumno; el de varios se reporta en ONE. */
+  const [single, setSingle] = useState(false)
   const [resetKey, setResetKey] = useState(0)
   /** Apagado mientras carga: así no se guarda encima del borrador lo que había antes. */
   const autosave = useRef(false)
@@ -381,7 +413,7 @@ export function InboxAssociatePaymentDialog({
         setCorrection(draft.correction); setProvider(draft.provider); setCode(draft.code); setHits(draft.hits)
         setSelectedCode(draft.selectedCode); setAmount(draft.amount); setWithoutMethod(draft.withoutMethod)
         setReceipt(draft.receipt ?? 'alumno'); setRuc(draft.ruc ?? ''); setRazon(draft.razon ?? '')
-        setNote(draft.note); setPaidOn(draft.paidOn ?? ''); setDraftItems(draft.items); setRestored(true)
+        setNote(draft.note); setPaidOn(draft.paidOn ?? ''); setExtras(draft.extras ?? []); setFirstAmount(draft.firstAmount ?? ''); setDraftItems(draft.items); setRestored(true)
       }
       autosave.current = true
       setCycle(current)
@@ -412,11 +444,17 @@ export function InboxAssociatePaymentDialog({
   const [holder, setHolder] = useState({ name: '', lastName: '', documentId: '' })
   /** Comprobante subido a mano (data URL) cuando no viene de una imagen del chat. */
   const [upload, setUpload] = useState('')
+  /** Los demás vouchers del pago y, si hay, el importe del primero. */
+  const [extras, setExtras] = useState<ExtraVoucher[]>([])
+  const [firstAmount, setFirstAmount] = useState('')
+  const setExtra = (key: string, change: Partial<ExtraVoucher>) =>
+    setExtras(rows => rows.map(row => row.key === key ? { ...row, ...change } : row))
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!open) {
       autosave.current = false
       setRestored(false)
+      setSingle(false)
       setDraftItems(null)
       setCreating(false)
       setCycle(null)
@@ -428,6 +466,8 @@ export function InboxAssociatePaymentDialog({
       setPaidOn('')
       setNote('')
       setUpload('')
+      setExtras([])
+      setFirstAmount('')
       setHits([])
       setSelectedCode(null)
       setProvider('all')
@@ -442,8 +482,9 @@ export function InboxAssociatePaymentDialog({
     const filled = code.trim() || amount.trim() || note.trim() || ruc || razon.trim() || items?.length
     writeInboxDraft(draftKey(cycleId), filled ? JSON.stringify({
       correction, provider, code, hits, selectedCode, amount, withoutMethod, note, items, receipt, ruc, razon, paidOn,
+      extras: extras.map(row => ({ ...row, proof: '' })), firstAmount,
     } satisfies PaymentDraft) : '')
-  }, [open, cycleId, correction, provider, code, hits, selectedCode, amount, withoutMethod, note, purchase, draftItems, receipt, ruc, razon, paidOn])
+  }, [open, cycleId, correction, provider, code, hits, selectedCode, amount, withoutMethod, note, purchase, draftItems, receipt, ruc, razon, paidOn, extras, firstAmount])
   useEffect(() => { if (purchase) setDraftItems(null) }, [purchase])
 
   // Los avisos del código esperan a que termine de escribirlo.
@@ -562,7 +603,10 @@ export function InboxAssociatePaymentDialog({
         transactionCode: transactionCode || undefined,
         correctedFromId: correction || undefined,
         proofMessageId,
-        proofImage: !proofMessageId && upload ? upload.slice(upload.indexOf(',') + 1) : undefined,
+        proofImage: proofMessageId ? undefined : base64Of(upload),
+        ...(extras.length || (observed?.vouchers?.length ?? 0) > 1 ? { vouchers: extras.map(row => ({
+          id: row.id, code: row.code.trim(), amount: Number(row.amount), method: row.method, paid_on: row.paidOn, proof_image: base64Of(row.proof),
+        })) } : {}),
         ...purchase?.body,
         receiptType: receipt === 'factura' ? 'factura' : 'boleta',
         ...(toClient ? {
@@ -615,7 +659,17 @@ export function InboxAssociatePaymentDialog({
   const manual = Boolean(withoutMethod) || !SHOW_TREASURY_SEARCH
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date())
   const futureDate = paidOn > today
-  const canSubmit = receiptReady && (!manual || (Boolean(paidOn) && !futureDate)) && !duplicateNotice && Boolean(purchase && !purchase.pending && !creating && (!proofUrl || proofMessageId)) &&
+  // Los vouchers deben sumar el pago; al corregir la parte de un alumno, también cuenta lo de los demás.
+  const observed = editableOf(options).find(r => r.id === correction)
+  const deposit = (cents(amount) + cents(observed?.others_amount ?? 0)) / 100
+  const paidSum = [firstAmount, ...extras.map(row => row.amount)].reduce((sum, value) => sum + cents(value), 0) / 100
+  const vouchersMissing = extras.length ? [!(cents(firstAmount) > 0) && 'el importe del voucher 1', ...extras.flatMap((row, index) => [
+    !(cents(row.amount) > 0) && 'el importe', !row.method && 'el medio', row.code.trim().length < 4 && 'el N° de operación',
+    (!row.paidOn || row.paidOn > today) && 'la fecha', !row.proof && !row.id && 'la imagen',
+  ].filter(Boolean).map(text => `${text} del voucher ${index + 2}`))].filter(Boolean) : []
+  const vouchersDiffer = extras.length > 0 && !vouchersMissing.length && cents(deposit) !== cents(paidSum)
+  const heavy = [upload, ...extras.map(row => row.proof)].reduce((size, image) => size + image.length, 0) > MAX_IMAGES_LENGTH
+  const canSubmit = receiptReady && !vouchersMissing.length && !vouchersDiffer && !heavy && (!manual || (Boolean(paidOn) && !futureDate)) && !duplicateNotice && Boolean(purchase && !purchase.pending && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
     (SHOW_TREASURY_SEARCH || Boolean(withoutMethod)) &&
     (Boolean(selectedCode) || code.trim().length >= 4)
@@ -628,6 +682,7 @@ export function InboxAssociatePaymentDialog({
     !SHOW_TREASURY_SEARCH && !withoutMethod && 'el medio de pago',
     !selectedCode && code.trim().length < 4 && `el ${codeField.label} (4 caracteres o más)`,
     manual && (!paidOn ? 'la fecha del pago' : futureDate && 'corregir la fecha del pago'),
+    ...vouchersMissing, vouchersDiffer && 'que los vouchers sumen lo mismo que el pago', heavy && 'imágenes más livianas (juntas pasan de 18 MB)',
   ].filter(Boolean).join(', ')
   const usedWarning = checked.used && `SIGE ya tiene esa operación en ${checked.used.receipt} (${checked.used.date.split('-').reverse().join('/')}). `
     + 'Revisa el número. Si es correcto, envíalo y explícalo en «Nota para Caja».'
@@ -643,7 +698,6 @@ export function InboxAssociatePaymentDialog({
   )
   const dialogWidth = reference ? 'w-[min(96vw,960px)]' : 'w-[min(96vw,480px)]'
   const layout = reference ? 'grid items-start gap-4 md:grid-cols-2' : ''
-  const observed = editableOf(options).find(r => r.id === correction)
   const inCaja = options?.pending?.some(r => r.id === correction)
   const participant = data?.participant ?? contactLabel ?? 'El contacto'
   const clientName = [data?.contact?.name, data?.contact?.lastName].filter(Boolean).join(' ') || contactLabel || 'El cliente'
@@ -656,7 +710,7 @@ export function InboxAssociatePaymentDialog({
   const oneUrl = crmUrl && /^https?:\/\//i.test(crmUrl) ? crmUrl : null
   const family = <div className="space-y-2 text-sm">
     {duplicateNotice && <p role="alert" className="rounded-lg border border-red-500 p-2">{duplicateNotice}</p>}
-    <label>Participante *
+    <label>Alumno de este pago *
       <select className={field} disabled={busy || Boolean(cycle?.closed_at || cycle?.payment_review_pending)}
         value={creating ? 'new' : data?.participantId} onChange={event => {
           const id = event.target.value
@@ -667,9 +721,13 @@ export function InboxAssociatePaymentDialog({
           else void changeParticipant(id === options?.contactId ? { same_as_contact: true } : { person_id: id })
         }}>
         {options?.members.map(m => <option key={m.id} value={m.id}>{m.name} {m.id === options.contactId && '(mismo contacto)'}</option>)}
-        <option value="new">+ Nuevo participante (hijo, familiar u otra persona)</option>
+        <option value="new">Cambiar por un alumno nuevo (hijo, familiar u otra persona)</option>
       </select>
     </label>
+    {!(cycle?.closed_at || cycle?.payment_review_pending) && <p className="text-xs text-muted">
+      Solo uno: si eliges otro, reemplaza al actual, no se suma. ¿Pagan dos o más?{' '}
+      {cycle?.ficha_url ?? oneUrl ? <a href={cycle?.ficha_url ?? oneUrl ?? ''} target="_blank" rel="noopener noreferrer" className="font-medium text-accent underline">Repórtalo en MALI ONE</a> : 'Repórtalo en MALI ONE'}.
+    </p>}
     {(cycle?.closed_at || cycle?.payment_review_pending) && <p role="status" className="text-xs text-muted">
       {cycle.closed_at ? 'Este ciclo está cerrado' : 'Este ciclo tiene un pago en revisión de Caja'}: no se cambia su participante.
       Para otro alumno o curso, usa «Otro curso o alumno» en la ficha de MALI ONE.{' '}
@@ -723,6 +781,35 @@ export function InboxAssociatePaymentDialog({
         : <input readOnly value={values.district || values.department || ''} className={`${field} opacity-60`} />}
     </label>
   </>
+
+  // Al corregir o seguir un borrador ya se eligió antes.
+  if (!loading && !problem && !single && !correction && !restored && !creating) {
+    const card = 'block w-full rounded-lg border border-line p-3 text-left text-sm transition-colors hover:border-accent hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent'
+    const ficha = cycle?.ficha_url ?? oneUrl
+    const many = <>
+      <span className="flex items-center gap-1 font-medium">Dos o más alumnos {ficha && <ExternalLink size={14} aria-hidden="true" />}</span>
+      <span className="block text-xs text-muted">Se reporta en MALI ONE, en Pagos → Reportar pago, con «+ Agregar otro alumno».</span>
+    </>
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="w-[min(96vw,480px)]">
+          <DialogHeader>
+            <DialogTitle>¿Cuántos alumnos cubre este pago?</DialogTitle>
+            <DialogDescription>Contacto · {contactLabel || 'Sin nombre'} · Ciclo #{cycleId}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-2">
+            <button type="button" className={card} onClick={() => setSingle(true)}>
+              <span className="block font-medium">Un solo alumno</span>
+              <span className="block text-xs text-muted">Se reporta aquí, aunque haya pagado con varios vouchers.</span>
+            </button>
+            {ficha ? <a href={ficha} target="_blank" rel="noopener noreferrer" className={card} onClick={() => onOpenChange(false)}>{many}</a>
+              : <div className="rounded-lg border border-line p-3 text-sm">{many}</div>}
+          </DialogBody>
+          <DialogFooter><DialogClose>Cancelar</DialogClose></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   if (loading || editing || problem) return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -816,22 +903,7 @@ export function InboxAssociatePaymentDialog({
                 accept="image/jpeg,image/png,image/webp"
                 className="sr-only"
                 disabled={busy}
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  e.target.value = ''
-                  if (!file) return setUpload('')
-                  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-                    notify.error('Sube una imagen JPG, PNG o WebP. Si tienes un PDF, toma una captura del voucher.')
-                    return
-                  }
-                  if (file.size > 8 * 1024 * 1024) {
-                    notify.error('La imagen supera 8 MB.')
-                    return setUpload('')
-                  }
-                  const reader = new FileReader()
-                  reader.onload = () => setUpload(String(reader.result))
-                  reader.readAsDataURL(file)
-                }}
+                onChange={(e) => pickImage(e, setUpload)}
               />
             </label>
             {upload && <button type="button" disabled={busy} aria-label="Quitar comprobante" className="rounded-md border border-line p-2 text-red-600" onClick={() => setUpload('')}><Trash2 size={16} /></button>}
@@ -900,6 +972,11 @@ export function InboxAssociatePaymentDialog({
           </label>}
           {manual ? (
             <>
+              {extras.length > 0 && <label className="block space-y-1 text-sm">
+                <span className="font-medium">Importe del voucher 1 (S/) *</span>
+                <input type="number" min="0.01" step="0.01" className={field} value={firstAmount} disabled={busy}
+                  onChange={(e) => setFirstAmount(e.target.value)} />
+              </label>}
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">Medio de pago *</span>
                 <select
@@ -944,6 +1021,46 @@ export function InboxAssociatePaymentDialog({
                 {futureDate ? <span role="alert" className="block text-bad">La fecha del pago no puede ser futura.</span>
                   : !paidOn && <span className="block text-xs text-muted">La fecha es la que sale en el voucher, no la de hoy.</span>}
               </label>
+              {extras.map((row, index) => {
+                const extraField = paymentCodeField(row.method, row.code)
+                return <fieldset key={row.key} className="space-y-2 rounded-lg border border-line p-3 text-sm" disabled={busy}>
+                  <legend className="px-1 font-medium">Voucher {index + 2}</legend>
+                  <label className="block">Importe (S/) *
+                    <input type="number" min="0.01" step="0.01" className={field} value={row.amount} onChange={(e) => setExtra(row.key, { amount: e.target.value })} />
+                  </label>
+                  <label className="block">Medio de pago *
+                    <select className={field} value={row.method} onChange={(e) => setExtra(row.key, { method: e.target.value })}>
+                      <option value="" disabled>Elige…</option>
+                      {PAYMENT_METHODS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="block">{extraField.label} *
+                    <input className={field} value={row.code} maxLength={120} onChange={(e) => setExtra(row.key, { code: e.target.value })} />
+                  </label>
+                  {extraField.warning && <p role="status" className="text-amber-600">{extraField.warning}</p>}
+                  <label className="block">Fecha del pago *
+                    <input type="date" className={field} value={row.paidOn} max={today} onChange={(e) => setExtra(row.key, { paidOn: e.target.value })} />
+                  </label>
+                  <label className="grid cursor-pointer justify-items-center gap-1 rounded-lg border-2 border-dashed border-accent/50 bg-accent-soft p-3 focus-within:ring-2 focus-within:ring-accent">
+                    <span className="flex items-center gap-2 font-medium text-accent"><ImagePlus size={18} />{row.proof || row.id ? 'Cambiar imagen' : 'Subir imagen'}</span>
+                    <span className="text-xs text-muted">{row.id && !row.proof ? 'Caja ya tiene la que enviaste.' : 'JPG, PNG o WebP · hasta 8 MB'}</span>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => pickImage(e, proof => setExtra(row.key, { proof }))} />
+                  </label>
+                  {row.proof && <img src={row.proof} alt={`Voucher ${index + 2}`} className="max-h-40 rounded-lg border object-contain" />}
+                  <button type="button" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-red-600"
+                    onClick={() => setExtras(rows => rows.filter(other => other.key !== row.key))}><Trash2 size={16} /> Quitar voucher {index + 2}</button>
+                </fieldset>
+              })}
+              {extras.length < MAX_EXTRA_VOUCHERS && <div className="space-y-1">
+                <button type="button" disabled={busy} className="rounded-lg border border-line bg-surface-strong px-3 py-1.5 text-sm disabled:opacity-60"
+                  onClick={() => setExtras([...extras, { key: crypto.randomUUID(), code: '', amount: '', method: withoutMethod, paidOn: '', proof: '' }])}>
+                  + Agregar otro voucher
+                </button>
+                {!extras.length && <p className="text-xs text-muted">¿Pagó con más de un voucher? Pon arriba lo que paga en total y sube aquí los demás.</p>}
+              </div>}
+              {extras.length > 0 && <p aria-live="polite" className={`text-sm font-medium ${vouchersDiffer ? 'text-bad' : ''}`}>
+                Los vouchers suman S/ {paidSum.toFixed(2)} · {observed?.others_amount ? 'los alumnos pagan' : 'el pago es de'} S/ {deposit.toFixed(2)}{vouchersDiffer ? '. Deben ser iguales.' : ''}
+              </p>}
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">Nota para Caja</span>
                 <input

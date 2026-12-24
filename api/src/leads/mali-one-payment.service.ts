@@ -148,6 +148,7 @@ export class MaliOnePaymentService {
     item?: object;
     lines?: object[];
     proofImage?: string;
+    vouchers?: object[];
     proofUrl?: string;
     actorEmail?: string;
     receiptType?: 'boleta' | 'factura';

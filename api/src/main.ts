@@ -18,9 +18,9 @@ async function bootstrap() {
       { path: 'webhook/(.*)', method: RequestMethod.ALL },
     ],
   });
-  // Solo aquí: el comprobante subido viaja en base64 (hasta 8 MB); el resto sigue con el límite por defecto.
+  // Solo aquí: los vouchers subidos viajan en base64 (hasta 8 MB cada uno; ONE recibe hasta 25 MB por envío); el resto sigue con el límite por defecto.
   // Envuelto: Nest omite su parser JSON global si ya ve un middleware llamado «jsonParser».
-  const proofJson = json({ limit: '12mb' });
+  const proofJson = json({ limit: '25mb' });
   app.use('/api/leads/payments/associate', (req: Request, res: Response, next: NextFunction) => proofJson(req, res, next));
   // Antes de guards Nest: captura tiempo total (auth incluida).
   app.use(perfHttpMiddleware);
