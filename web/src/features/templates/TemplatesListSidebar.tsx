@@ -4,6 +4,7 @@ import { apiClient } from '../../shared/api'
 import { formatDateTime } from '../../shared/format'
 import { useIntervalWhenVisible } from '@/shared/hooks/useIntervalWhenVisible'
 import { notify } from '@/shared/notify'
+import { templateAccountLabel, type TemplateAccount } from './templateAccounts'
 import { TEMPLATE_FLASH_MESSAGES } from './templateFlash'
 import { templateStatusClass } from './templateStatus'
 import { WaSidebar } from '@/shared/ui/shell/WaSidebar'
@@ -36,6 +37,7 @@ type TemplateListItem = {
   submitted_at: string | null
   synced_at: string
   active: boolean
+  whatsapp_waba_id: number
   search_text?: string
 }
 
@@ -55,6 +57,7 @@ export function TemplatesListSidebar({ selectedId }: TemplatesListSidebarProps) 
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [templates, setTemplates] = useState<TemplateListItem[] | null>(null)
+  const [accounts, setAccounts] = useState<TemplateAccount[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [syncing, setSyncing] = useState(false)
 
@@ -80,6 +83,12 @@ export function TemplatesListSidebar({ selectedId }: TemplatesListSidebarProps) 
     }
     setTemplates(result.data)
   }
+
+  useEffect(() => {
+    void apiClient.get<TemplateAccount[]>('/api/templates/accounts').then((result) => {
+      if (result.ok) setAccounts(result.data)
+    })
+  }, [])
 
   useEffect(() => {
     void load()
@@ -221,6 +230,10 @@ export function TemplatesListSidebar({ selectedId }: TemplatesListSidebarProps) 
         <ul className="inbox-chat-list">
           {filteredTemplates.map((t) => {
             const isSelected = selectedId === t.id
+            const account =
+              accounts.length > 1
+                ? accounts.find((item) => item.id === t.whatsapp_waba_id)
+                : undefined
             return (
               <li
                 key={t.id}
@@ -255,6 +268,11 @@ export function TemplatesListSidebar({ selectedId }: TemplatesListSidebarProps) 
                         ? ` · ${formatDateTime(t.submitted_at).split(',')[0]}`
                         : ''}
                     </span>
+                    {account ? (
+                      <span className="inbox-chat-preview">
+                        {templateAccountLabel(account)}
+                      </span>
+                    ) : null}
                     {t.rejection_reason ? (
                       <span className="inbox-chat-preview text-bad line-clamp-1">
                         {t.rejection_reason}

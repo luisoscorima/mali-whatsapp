@@ -28,6 +28,7 @@ import {
 } from './dto/template.dto';
 import { TemplatesService } from './templates.service';
 import type {
+  TemplateAccount,
   TemplateCreateResult,
   TemplateDefinition,
   TemplateDetail,
@@ -91,6 +92,15 @@ export class TemplatesController {
           ? whatsappLineId
           : null,
     });
+    return { ok: true, data };
+  }
+
+  @Get('accounts')
+  async accounts(
+    @CurrentUser() user: AuthUser,
+  ): Promise<ApiResponse<TemplateAccount[]>> {
+    assertCanListTemplates(user);
+    const data = await this.templatesService.listAccounts(user.area);
     return { ok: true, data };
   }
 

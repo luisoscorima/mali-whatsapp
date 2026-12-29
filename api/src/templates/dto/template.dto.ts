@@ -29,6 +29,11 @@ export class CreateTemplateDto {
   @IsOptional()
   @IsInt()
   source_template_id?: number;
+
+  /** Cuenta de Meta destino; sin valor, la de la línea predeterminada del área. */
+  @IsOptional()
+  @IsInt()
+  whatsapp_waba_id?: number;
 }
 
 export class UpdateTemplateDto {
@@ -49,4 +54,8 @@ export class UpdateTemplateFlagsDto {
 export class ValidateTemplateDto {
   @IsObject()
   builder!: Record<string, unknown>;
+
+  @IsOptional()
+  @IsInt()
+  whatsapp_waba_id?: number;
 }

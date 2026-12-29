@@ -11,8 +11,18 @@ export type TemplateListItem = {
   submitted_at: string | null;
   synced_at: string;
   active: boolean;
+  whatsapp_waba_id: number;
   /** Texto buscable: encabezado, cuerpo, pie y botones. */
   search_text: string;
+};
+
+/** Cuenta de Meta donde se puede crear una plantilla; sirve en todas sus líneas. */
+export type TemplateAccount = {
+  id: number;
+  label: string;
+  is_default: boolean;
+  programs: string[];
+  line_count: number;
 };
 
 export type SendableTemplateListItem = Pick<

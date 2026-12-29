@@ -510,12 +510,12 @@ async function graphPost<T>(
 }
 
 export async function uploadTemplateHeaderHandle(input: {
-  area: unknown;
+  token: string;
   buffer: Buffer;
   mimeType: string;
   filename: string;
 }): Promise<string> {
-  const { token } = getWhatsAppCredentialsForArea(input.area);
+  const { token } = input;
   if (!token) {
     throw new Error(
       'Faltan credenciales WhatsApp para generar el header handle.',
@@ -589,20 +589,16 @@ export type CreateMessageTemplateResult = {
 };
 
 export async function createMessageTemplateOnWaba(input: {
-  area: unknown;
+  token: string;
+  metaWabaId: string;
   name: string;
   language: string;
   category: string;
   components: Record<string, unknown>[];
 }): Promise<CreateMessageTemplateResult> {
-  const { token, phoneNumberId } = getWhatsAppCredentialsForArea(input.area);
-  if (!token || !phoneNumberId) {
-    throw new Error('Faltan credenciales WhatsApp para crear plantilla');
-  }
-  const wabaId = await resolveWabaId(input.area, token, phoneNumberId);
   return graphPost<CreateMessageTemplateResult>(
-    `${wabaId}/message_templates`,
-    token,
+    `${input.metaWabaId}/message_templates`,
+    input.token,
     {
       name: String(input.name || '').trim(),
       language: String(input.language || 'es').trim(),

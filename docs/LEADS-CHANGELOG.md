@@ -2,7 +2,7 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
-## 2026-12-29 — «Iniciar ciclo» avisa a MALI ONE quién ya respondió (local, sin commit)
+## 2026-12-29 — «Iniciar ciclo» avisa a MALI ONE quién ya respondió (publicado el 29/12)
 
 - Si un asesor respondió antes de pulsar «Iniciar ciclo», el lead se repartía a otro: el aviso `wa.message.outbound` solo sale con un ciclo abierto.
 - Ahora `startAttention` envía ese aviso con la primera respuesta de las últimas 24 horas, posterior al ciclo anterior y de la misma línea de programa. No cuentan el bot ni los masivos.

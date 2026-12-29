@@ -20,6 +20,7 @@ import {
   type TemplateBuilderState,
 } from './templateFormUtils'
 import { extractPlaceholders } from './templatePreviewUtils'
+import { templateAccountLabel, type TemplateAccount } from './templateAccounts'
 import { validateTemplateBuilder } from './validateTemplateBuilder'
 
 type TemplateFormProps = {
@@ -29,6 +30,9 @@ type TemplateFormProps = {
   initialCategory?: string
   initialBuilder: TemplateBuilderState
   sourceTemplateId?: number
+  sourceName?: string
+  accounts?: TemplateAccount[]
+  initialAccountId?: number
   submitLabel: string
   onSubmit: (payload: {
     name?: string
@@ -36,6 +40,7 @@ type TemplateFormProps = {
     category: string
     builder: TemplateBuilderState
     source_template_id?: number
+    whatsapp_waba_id?: number
   }) => Promise<void>
 }
 
@@ -74,6 +79,9 @@ export function TemplateForm({
   initialCategory = 'MARKETING',
   initialBuilder,
   sourceTemplateId,
+  sourceName,
+  accounts = [],
+  initialAccountId,
   submitLabel,
   onSubmit,
 }: TemplateFormProps) {
@@ -81,6 +89,7 @@ export function TemplateForm({
   const [language, setLanguage] = useState(initialLanguage)
   const [category, setCategory] = useState(initialCategory)
   const [builder, setBuilder] = useState<TemplateBuilderState>(initialBuilder)
+  const [accountId, setAccountId] = useState(initialAccountId)
   const [saving, setSaving] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
@@ -88,10 +97,21 @@ export function TemplateForm({
     if (name !== initialName) return true
     if (language !== initialLanguage) return true
     if (category !== initialCategory) return true
+    if (accountId !== initialAccountId) return true
     return JSON.stringify(builder) !== JSON.stringify(initialBuilder)
-  }, [name, language, category, builder, initialName, initialLanguage, initialCategory, initialBuilder])
+  }, [name, language, category, accountId, builder, initialName, initialLanguage, initialCategory, initialAccountId, initialBuilder])
 
   useUnsavedChangesGuard(dirty && !saving)
+
+  const account = accounts.find((item) => item.id === accountId)
+
+  function changeAccount(nextId: number) {
+    setAccountId(nextId)
+    // En otra cuenta se puede repetir el nombre original; en la misma, no.
+    if (sourceName && (name === initialName || name === sourceName)) {
+      setName(nextId === initialAccountId ? initialName : sourceName)
+    }
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -120,7 +140,7 @@ export function TemplateForm({
     try {
       const validateResult = await apiClient.post<{ valid: true }>(
         '/api/templates/validate',
-        { builder: payloadBuilder },
+        { builder: payloadBuilder, whatsapp_waba_id: accountId },
       )
       if (!validateResult.ok) {
         notify.error(validateResult.error)
@@ -133,6 +153,7 @@ export function TemplateForm({
         category,
         builder: payloadBuilder,
         source_template_id: sourceTemplateId,
+        whatsapp_waba_id: accountId,
       })
       setConfirmOpen(false)
     } catch (submitError) {
@@ -157,6 +178,22 @@ export function TemplateForm({
         </p>
 
         <div className="grid gap-3 sm:grid-cols-2">
+          {mode === 'create' && accounts.length > 1 ? (
+            <label className="block text-sm sm:col-span-2">
+              <span className="text-muted">¿Dónde se usará?</span>
+              <select
+                className="mt-1 w-full rounded-lg border border-line bg-surface-strong px-3 py-2"
+                value={accountId}
+                onChange={(e) => changeAccount(Number(e.target.value))}
+              >
+                {accounts.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {templateAccountLabel(item)} ({item.line_count} líneas)
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {mode === 'create' ? (
             <>
               <label className="block text-sm">
@@ -237,7 +274,11 @@ export function TemplateForm({
             <DialogTitle>Enviar a Meta</DialogTitle>
             <DialogDescription>
               Meta revisará la plantilla antes de aprobarla. Solo las
-              aprobadas se pueden usar en campañas. ¿Enviar ahora?
+              aprobadas se pueden usar en campañas.
+              {account && accounts.length > 1
+                ? ` Se usará en: ${templateAccountLabel(account)}.`
+                : ''}{' '}
+              ¿Enviar ahora?
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

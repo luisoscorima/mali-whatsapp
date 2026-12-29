@@ -34,6 +34,7 @@ import {
 import { templateStatusAllowsEdit } from './template-status.util';
 import { buildTemplateDefinition } from './template-definition.util';
 import type {
+  TemplateAccount,
   TemplateCreateResult,
   TemplateDefinition,
   TemplateDetail,
@@ -62,6 +63,12 @@ function toIso(value: Date | null | undefined): string | null {
   if (!value) return null;
   return value.toISOString();
 }
+
+type TemplateTarget = {
+  metaWabaId: string;
+  token: string;
+  localWabaId: number;
+};
 
 type TemplateListOptions = {
   whatsappLineId?: number | null;
@@ -96,6 +103,7 @@ export class TemplatesService {
         submitted_at: true,
         synced_at: true,
         active: true,
+        whatsapp_waba_id: true,
         components_json: true,
       },
     });
@@ -153,6 +161,40 @@ export class TemplatesService {
     return buildTemplateDefinition(row);
   }
 
+  /** Cuentas de Meta del área con líneas activas que el usuario puede ver. */
+  async listAccounts(area: AuthUser['area']): Promise<TemplateAccount[]> {
+    const access = lineAccess();
+    const lines = await this.prisma.whatsapp_lines.findMany({
+      where: {
+        active: true,
+        business_area: { slug: businessReadScope(area).canonicalArea },
+        waba: { active: true },
+        ...(access ? { id: { in: access.lineIds } } : {}),
+      },
+      orderBy: { id: 'asc' },
+      select: {
+        is_default: true,
+        waba: { select: { id: true, label: true } },
+        program: { select: { label: true } },
+      },
+    });
+    const accounts = new Map<number, TemplateAccount>();
+    for (const line of lines) {
+      const account = accounts.get(line.waba.id) ?? {
+        ...line.waba,
+        is_default: false,
+        programs: [],
+        line_count: 0,
+      };
+      const program = line.program?.label ?? 'General';
+      if (!account.programs.includes(program)) account.programs.push(program);
+      account.is_default ||= line.is_default;
+      account.line_count += 1;
+      accounts.set(line.waba.id, account);
+    }
+    return [...accounts.values()];
+  }
+
   async getSummary(area: AuthUser['area']): Promise<TemplateSummary> {
     return fetchTemplateSummary(this.prisma, area);
   }
@@ -174,6 +216,7 @@ export class TemplatesService {
         submitted_at: true,
         synced_at: true,
         active: true,
+        whatsapp_waba_id: true,
         components_json: true,
         placeholder_aliases_json: true,
       },
@@ -216,7 +259,9 @@ export class TemplatesService {
     dto: ValidateTemplateDto,
   ): Promise<TemplateValidateResult> {
     try {
-      await this.compileBuilderForArea(area, dto.builder);
+      await this.compileBuilder(dto.builder, () =>
+        this.resolveRequestedTarget(area, dto.whatsapp_waba_id),
+      );
       return { valid: true };
     } catch (error) {
       const message =
@@ -242,13 +287,19 @@ export class TemplatesService {
       );
     }
 
+    const target = await this.resolveRequestedTarget(
+      area,
+      dto.whatsapp_waba_id,
+    );
+
     if (dto.source_template_id) {
       const source = await this.prisma.whatsapp_templates.findFirst({
         where: { id: dto.source_template_id, area },
-        select: { name: true, language: true },
+        select: { name: true, language: true, whatsapp_waba_id: true },
       });
       if (
         source &&
+        source.whatsapp_waba_id === target.localWabaId &&
         source.name.toLowerCase() === name &&
         source.language === language
       ) {
@@ -259,25 +310,23 @@ export class TemplatesService {
     }
 
     const { components, placeholderAliases, status, metaId } =
-      await this.compileAndSubmitToMeta(area, dto.builder, {
+      await this.compileAndSubmitToMeta(target, dto.builder, {
         name,
         language,
         category,
       });
 
-    const whatsappWabaId = await this.resolveDefaultLocalWabaId(area);
-
     const row = await this.prisma.whatsapp_templates.upsert({
       where: {
         whatsapp_waba_id_name_language: {
-          whatsapp_waba_id: whatsappWabaId,
+          whatsapp_waba_id: target.localWabaId,
           name,
           language,
         },
       },
       create: {
         area,
-        whatsapp_waba_id: whatsappWabaId,
+        whatsapp_waba_id: target.localWabaId,
         meta_id: metaId,
         name,
         language,
@@ -326,12 +375,14 @@ export class TemplatesService {
       );
     }
 
+    const target = await this.resolveTarget(area, existing.whatsapp_waba_id);
+
     const category = String(dto.category || existing.category || 'MARKETING')
       .trim()
       .toUpperCase();
 
     const { components, placeholderAliases, status, metaId } =
-      await this.compileAndSubmitToMeta(area, dto.builder, {
+      await this.compileAndSubmitToMeta(target, dto.builder, {
         name: existing.name,
         language: existing.language,
         category,
@@ -386,6 +437,7 @@ export class TemplatesService {
         submitted_at: true,
         synced_at: true,
         active: true,
+        whatsapp_waba_id: true,
         components_json: true,
         placeholder_aliases_json: true,
       },
@@ -455,13 +507,56 @@ export class TemplatesService {
     return null;
   }
 
-  private async resolveDefaultLocalWabaId(area: AuthUser['area']): Promise<number> {
+  /** Destino pedido por el usuario: solo cuentas con líneas que puede ver. */
+  private async resolveRequestedTarget(
+    area: AuthUser['area'],
+    localWabaId?: number | null,
+  ): Promise<TemplateTarget> {
+    if (localWabaId == null) return this.resolveDefaultTarget(area);
+    const accounts = await this.listAccounts(area);
+    if (!accounts.some((account) => account.id === localWabaId)) {
+      throw new NotFoundException('Cuenta de WhatsApp no encontrada');
+    }
+    return this.resolveTarget(area, localWabaId);
+  }
+
+  private async resolveTarget(
+    area: AuthUser['area'],
+    localWabaId: number,
+  ): Promise<TemplateTarget> {
+    const waba = await this.prisma.whatsapp_wabas.findUnique({
+      where: { id: localWabaId },
+      select: { meta_waba_id: true },
+    });
+    const canonical = businessReadScope(area).canonicalArea;
+    const line = getConfiguredWhatsAppCatalogLines().find(
+      (row) =>
+        row.canonicalArea === canonical && row.wabaId === waba?.meta_waba_id,
+    );
+    if (waba && line) {
+      return { metaWabaId: waba.meta_waba_id, token: line.token, localWabaId };
+    }
+    // Sin catálogo de líneas solo hay credenciales para la cuenta predeterminada.
+    const fallback = await this.resolveDefaultTarget(area);
+    if (fallback.localWabaId === localWabaId) return fallback;
+    throw new BadRequestException(
+      'La cuenta de WhatsApp de esta plantilla no tiene una línea activa con token. Revisa Administración > Líneas.',
+    );
+  }
+
+  private async resolveDefaultTarget(
+    area: AuthUser['area'],
+  ): Promise<TemplateTarget> {
     const { token, phoneNumberId } = getWhatsAppCredentialsForArea(area);
     if (!token) {
       throw new BadRequestException('Falta token de WhatsApp para esta área');
     }
     const metaWabaId = await resolveWabaId(area, token, phoneNumberId);
-    return this.ensureLocalWabaId(metaWabaId);
+    return {
+      metaWabaId,
+      token,
+      localWabaId: await this.ensureLocalWabaId(metaWabaId),
+    };
   }
 
   private async ensureLocalWabaId(metaWabaId: string): Promise<number> {
@@ -487,7 +582,7 @@ export class TemplatesService {
 
   private async resolveSyncTargets(
     area: AuthUser['area'],
-  ): Promise<{ metaWabaId: string; token: string; localWabaId: number }[]> {
+  ): Promise<TemplateTarget[]> {
     const canonical = businessReadScope(area).canonicalArea;
     const byMeta = new Map<string, string>();
     for (const line of getConfiguredWhatsAppCatalogLines()) {
@@ -501,8 +596,7 @@ export class TemplatesService {
       const metaWabaId = await resolveWabaId(area, token, phoneNumberId);
       byMeta.set(metaWabaId, token);
     }
-    const targets: { metaWabaId: string; token: string; localWabaId: number }[] =
-      [];
+    const targets: TemplateTarget[] = [];
     for (const [metaWabaId, token] of byMeta) {
       targets.push({
         metaWabaId,
@@ -671,6 +765,7 @@ export class TemplatesService {
       submitted_at: Date | null;
       synced_at: Date;
       active: boolean;
+      whatsapp_waba_id: number;
       components_json: unknown;
       placeholder_aliases_json: unknown;
     },
@@ -687,6 +782,7 @@ export class TemplatesService {
       submitted_at: toIso(row.submitted_at),
       synced_at: row.synced_at.toISOString(),
       active: row.active,
+      whatsapp_waba_id: row.whatsapp_waba_id,
       display: extractTemplateDisplayContent(row.components_json),
       can_edit: templateStatusAllowsEdit(row.status),
       builder: buildTemplateBuilderState(
@@ -697,9 +793,9 @@ export class TemplatesService {
     };
   }
 
-  private async compileBuilderForArea(
-    area: AuthUser['area'],
+  private async compileBuilder(
     builderRaw: Record<string, unknown>,
+    resolveTarget: () => Promise<TemplateTarget>,
   ) {
     const builderPayload = normalizeBuilderPayload(builderRaw);
     return compileTemplateBuilderPayload(builderPayload, {
@@ -709,7 +805,10 @@ export class TemplatesService {
         existingHandle,
       }) => {
         const keepHandle = String(existingHandle || '').trim();
-        const url = String(exampleMediaUrl || '').trim();
+        // Tras un Sync, Meta devuelve la URL del archivo, que no sirve como handle: se vuelve a subir.
+        const url =
+          String(exampleMediaUrl || '').trim() ||
+          (/^https?:\/\//i.test(keepHandle) ? keepHandle : '');
         if (!url) {
           if (keepHandle) return keepHandle;
           throw new Error(
@@ -722,8 +821,9 @@ export class TemplatesService {
             `La URL de ejemplo no corresponde a una cabecera ${String(format || '').toUpperCase()}.`,
           );
         }
+        const { token } = await resolveTarget();
         return uploadTemplateHeaderHandle({
-          area,
+          token,
           buffer: media.buffer,
           mimeType: media.mimeType,
           filename: media.filename,
@@ -733,16 +833,17 @@ export class TemplatesService {
   }
 
   private async compileAndSubmitToMeta(
-    area: AuthUser['area'],
+    target: TemplateTarget,
     builderRaw: Record<string, unknown>,
     meta: { name: string; language: string; category: string },
   ) {
     try {
       const { components, placeholderAliases } =
-        await this.compileBuilderForArea(area, builderRaw);
+        await this.compileBuilder(builderRaw, async () => target);
 
       const apiData = await createMessageTemplateOnWaba({
-        area,
+        token: target.token,
+        metaWabaId: target.metaWabaId,
         name: meta.name,
         language: meta.language,
         category: meta.category,

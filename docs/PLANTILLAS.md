@@ -10,7 +10,7 @@ Histórico: [PLANTILLAS-CHANGELOG.md](./PLANTILLAS-CHANGELOG.md). Relacionado: [
 - Estados: `PENDING` / `APPROVED` / `REJECTED` (webhook `message_template_status_update`).
 - Solo **APPROVED** (y activas en producto) en selectores de envío.
 
-Pantallas: `/templates`, `/templates/new`, `/templates/:id`. Crear desde app envía a revisión Meta.
+Pantallas: `/templates`, `/templates/new`, `/templates/:id`. Crear desde app envía a revisión Meta, en la cuenta (WABA) elegida en «¿Dónde se usará?»; la plantilla sirve en todas las líneas de esa cuenta.
 
 ## Variables y media
 
