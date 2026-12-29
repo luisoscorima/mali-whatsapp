@@ -2,6 +2,12 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-29 — «Iniciar ciclo» avisa a MALI ONE quién ya respondió (local, sin commit)
+
+- Si un asesor respondió antes de pulsar «Iniciar ciclo», el lead se repartía a otro: el aviso `wa.message.outbound` solo sale con un ciclo abierto.
+- Ahora `startAttention` envía ese aviso con la primera respuesta de las últimas 24 horas, posterior al ciclo anterior y de la misma línea de programa. No cuentan el bot ni los masivos.
+- `education-lead-workflow.service.ts`. Prueba en `education-lead-start-attention.spec.ts`. Sin migración. Necesita también la versión del 29/12 de MALI ONE; el orden da igual.
+
 ## 2026-12-23 — «Reportar pago» acepta varios vouchers (publicado el 23/12)
 
 - Primero pregunta cuántos alumnos cubre el pago. Uno se reporta aquí; dos o más abren la ficha en MALI ONE. No pregunta al corregir ni al seguir un borrador.

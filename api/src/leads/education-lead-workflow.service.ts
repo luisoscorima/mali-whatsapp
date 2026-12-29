@@ -1414,6 +1414,32 @@ export class EducationLeadWorkflowService {
           data: { cycle_id: cycle.id, conversation_id: input.conversationId },
         });
       }
+      // Si un asesor ya respondió antes de «Iniciar ciclo», ONE debe saberlo: el lead es de quien lo contacta primero.
+      // Mismo aviso (y mismo event_id) que el trigger education_cycle_message_touch, que solo mira ciclos ya abiertos.
+      await tx.$executeRaw`
+        INSERT INTO commercial_channel_outbox (event_id, event_type, payload, occurred_at)
+        SELECT 'wa-touch-' || ${cycle.id}::integer || '-' || to_char(m.created_at AT TIME ZONE 'America/Lima', 'YYYYMMDD') || '-w-' || u.id,
+          'wa.message.outbound',
+          jsonb_build_object('waCycleId', ${cycle.id}::integer, 'conversationId', m.conversation_id,
+            'messageId', m.wa_message_id, 'massive', false, 'actorEmail', lower(u.email)),
+          m.created_at
+        FROM chat_messages m
+        JOIN conversations v ON v.id = m.conversation_id
+        JOIN contacts ct ON ct.id = v.contact_id
+        LEFT JOIN whatsapp_lines line ON line.id = v.whatsapp_line_id
+        JOIN users u ON u.id = CASE WHEN m.raw_payload->'_mali_sender'->>'user_id' ~ '^[0-9]{1,9}$'
+          THEN (m.raw_payload->'_mali_sender'->>'user_id')::integer END
+        WHERE ct.person_id = ${contact.person_id}::integer AND v.business_area_id = ${contact.business_area_id}::integer
+          AND line.program_id IS NOT DISTINCT FROM ${programId}::integer
+          AND m.direction = 'outbound' AND NOT m.is_ai
+          AND m.message_type NOT IN ('system', 'reaction', 'unsupported', 'campaign')
+          AND m.created_at > now() - interval '24 hours'
+          AND m.created_at > COALESCE((SELECT max(old.closed_at) FROM education_lead_cycles old
+            WHERE old.person_id = ${contact.person_id}::integer
+              AND old.program_id IS NOT DISTINCT FROM ${programId}::integer), '-infinity')
+        ORDER BY m.created_at
+        LIMIT 1
+        ON CONFLICT (event_id) DO NOTHING`;
       await tx.audit_logs.create({
         data: {
           event_type: 'education.lead.attention_started',
