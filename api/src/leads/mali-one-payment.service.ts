@@ -131,7 +131,7 @@ export class MaliOnePaymentService {
     }
   }
 
-  complete(input: { waCycleId: number; participantId: string }) {
+  complete(input: { waCycleId: number; participantId: string; actorEmail: string }) {
     return this.postPayment('complete', input);
   }
 

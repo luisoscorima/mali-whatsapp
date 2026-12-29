@@ -710,7 +710,7 @@ export class LeadsController {
   @Post('payments/complete')
   async completePaymentData(@CurrentUser() user: AuthUser, @Body() body: CompletePaymentDataDto) {
     await this.educationWorkflow.assertCanWorkCycle(user, body.waCycleId);
-    return { ok: true, data: await this.maliOnePayments.complete(body) };
+    return { ok: true, data: await this.maliOnePayments.complete({ ...body, actorEmail: user.email }) };
   }
 
   /** Reportar el pago del ciclo vía MALI ONE. Queda en Pago reportado; la Venta exitosa la cierra Caja. */

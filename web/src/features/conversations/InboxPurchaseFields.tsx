@@ -9,7 +9,8 @@ type EpRow = { ref: string; nombre: string; crm: boolean; linea: string | null; 
 export type PurchaseOptions = {
   cursos: { id: string; nombre: string; horario?: string | null }[]
   programas: { id: string; nombre: string }[]
-  sedes: { id: string; nombre: string; slug: string }[]
+  /** Se guarda `nombre` (catálogo de ONE); en pantalla va `sige_nombre`. */
+  sedes: { id: string; nombre: string; slug: string; sige_nombre?: string | null }[]
   ep?: EpRow[]
 }
 type Offer = {
@@ -236,7 +237,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
       {lost.length > 0 && <p role="alert" className="text-sm text-bad">
         No {lost.length > 1 ? 'volvieron' : 'volvió'} a este pago: {lost.map(item => [options.cursos.find(row => `curso:${row.id}` === item.catalogRef)?.nombre ?? 'Curso', item.schedule].filter(Boolean).join(' · ')).join('; ')}. Sin vacantes o con cambios en SIGE: elige otro horario.{' '}
         <button type="button" className="font-medium underline" onClick={() => setLost([])}>Entendido</button></p>}
-      <Pick label="Sede" value={sedeId} onChange={id => void changeSede(id)} options={options.sedes.map(row => [row.id, row.nombre])} />
+      <Pick label="Sede" value={sedeId} onChange={id => void changeSede(id)} options={options.sedes.map(row => [row.id, row.sige_nombre || row.nombre])} />
       {failed && <p role="alert" className="text-sm">No se pudieron cargar los horarios de MALI ONE. Vuelve a elegir la sede.</p>}
       {sedeId && !offers && !failed && <p role="status" className="text-sm">Cargando horarios…</p>}
       {Boolean(offers?.length) && <>

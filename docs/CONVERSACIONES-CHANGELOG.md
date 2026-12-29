@@ -2,6 +2,14 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-29 — Mejor zoom, desplazamiento y salida al ver imágenes (local, sin commit)
+
+- **Zoom:** la rueda o el pellizco acercan donde se apunta, hasta 500 % (antes saltaba de 50 en 50, hasta 300 %). Doble clic acerca o vuelve. También «+», «-» y «0».
+- **Mover:** se arrastra con el ratón o el dedo, o con las flechas. La imagen no se pierde de vista.
+- **Salir:** botón «Cerrar», Esc o un clic fuera de la imagen. Soltar un arrastre no cierra, y Esc cierra solo el visor, no el formulario de atrás.
+- La imagen del chat se abre al tocarla. En «Reportar pago» el comprobante y los vouchers adicionales también se amplían (antes no, o abrían otra pestaña).
+- `image-zoom.ts` (`useImageZoom`), igual en MALI ONE: cambiar los dos. El visor de PDF no cambió. Solo web.
+
 ## 2026-12-29 — El chat muestra las respuestas de los formularios de WhatsApp (local, sin commit)
 
 - Los formularios (`nfm_reply`) salían como `[Interactivo]`. Ahora se ve «📋 Formulario» con cada pregunta y su respuesta (`extractFormReplyText`).

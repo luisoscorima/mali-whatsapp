@@ -2716,6 +2716,8 @@ html[data-theme='dark'] .chat-bubble__reply-to {
   inset: 0;
   z-index: 2;
   display: flex;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: center;
   justify-content: center;
   gap: 10px;
@@ -2767,8 +2769,8 @@ html[data-theme='dark'] .chat-bubble__reply-to {
 }
 
 .chat-image-lightbox__img {
-  object-fit: contain;
-  cursor: default;
+  max-width: 92vw;
+  max-height: 88dvh;
 }
 
 .chat-image-lightbox__zoom button,
@@ -2782,18 +2784,18 @@ html[data-theme='dark'] .chat-bubble__reply-to {
   top: 12px;
   right: 12px;
   z-index: 2;
-  width: 40px;
+  grid-auto-flow: column;
+  gap: 6px;
   height: 40px;
-  padding: 0;
+  padding: 0 14px;
   border-radius: 999px;
-  font-size: 1.5rem;
-  line-height: 1;
   color: var(--ink);
   background: var(--surface-strong);
 }
 
 .chat-image-lightbox__zoom {
   position: absolute;
+  width: max-content;
   bottom: 16px;
   left: 50%;
   z-index: 2;

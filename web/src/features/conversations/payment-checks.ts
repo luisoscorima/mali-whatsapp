@@ -13,9 +13,12 @@ const PAYMENT_CODES: Record<string, { label: string; hint: string; format: RegEx
 export function paymentCodeField(method: string, code = '') {
   const rule = PAYMENT_CODES[method]
   const wrong = rule && code.trim().length >= 4 && !rule.format.test(code.trim())
+  // El N° de operación de PagoEfectivo empieza con 0 y puede tener los mismos 9 dígitos que el CIP.
+  const notCip = method === 'plataforma_pago_efectivo' && /^\*?0\d{7,8}$/.test(code.trim())
   return {
     label: rule?.label ?? 'N° de operación', hint: rule?.hint ?? '',
-    warning: wrong ? `Ese ${rule.label} no tiene la cantidad de dígitos esperada. Compáralo con el voucher.` : null,
+    warning: notCip ? 'Ese parece el «Número de operación». Copia el «Código CIP» del voucher: suele empezar con 4.'
+      : wrong ? `Ese ${rule.label} no tiene la cantidad de dígitos esperada. Compáralo con el voucher.` : null,
   }
 }
 

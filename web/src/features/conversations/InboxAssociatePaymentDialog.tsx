@@ -4,6 +4,7 @@ import { apiClient } from '@/shared/api'
 import { readInboxDraft, writeInboxDraft } from '@/shared/api/inboxDraftStorage'
 import { notify } from '@/shared/notify'
 import { InboxPurchaseFields, type Purchase, type PurchaseOptions, type SoldItem } from './InboxPurchaseFields'
+import { ZoomableProof } from './ChatImageLightbox'
 import { hasUniqueOperation, paymentCodeField, validRuc } from './payment-checks'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { RadioCard } from '@/shared/ui/RadioCard'
@@ -693,7 +694,7 @@ export function InboxAssociatePaymentDialog({
         <p className="mb-1 text-xs font-medium text-accent">Mensaje de {contactLabel || 'cliente'}</p>
         <p className="select-text whitespace-pre-wrap break-words text-sm">{referenceText}</p>
       </div>}
-      {preview && <img src={preview} alt="Comprobante del pago" className="max-h-[56vh] w-full rounded-lg border object-contain" />}
+      {preview && <ZoomableProof src={preview} alt="Comprobante del pago" className="max-h-[56vh] w-full" />}
     </aside>
   )
   const dialogWidth = reference ? 'w-[min(96vw,960px)]' : 'w-[min(96vw,480px)]'
@@ -887,12 +888,7 @@ export function InboxAssociatePaymentDialog({
             reported={draftItems ?? observed?.items ?? (observed?.item ? [observed.item] : [])}
             kept={observed?.items ?? (observed?.item ? [observed.item] : [])} confirm={confirm} />}
           {proofUrl ? (
-            <p className="text-sm">
-              Comprobante adjunto ·{' '}
-              <a className="text-accent underline" href={proofUrl} target="_blank" rel="noreferrer">
-                ver imagen
-              </a>
-            </p>
+            <p className="text-sm">Comprobante adjunto · toca la imagen para ampliarla</p>
           ) : (
             <div className="flex items-center gap-2">
             <label className="grid flex-1 cursor-pointer justify-items-center gap-1 rounded-lg border-2 border-dashed border-accent/50 bg-accent-soft p-3 text-sm focus-within:ring-2 focus-within:ring-accent">
@@ -1046,7 +1042,7 @@ export function InboxAssociatePaymentDialog({
                     <span className="text-xs text-muted">{row.id && !row.proof ? 'Caja ya tiene la que enviaste.' : 'JPG, PNG o WebP · hasta 8 MB'}</span>
                     <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => pickImage(e, proof => setExtra(row.key, { proof }))} />
                   </label>
-                  {row.proof && <img src={row.proof} alt={`Voucher ${index + 2}`} className="max-h-40 rounded-lg border object-contain" />}
+                  {row.proof && <ZoomableProof src={row.proof} alt={`Voucher ${index + 2}`} className="max-h-40" />}
                   <button type="button" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-red-600"
                     onClick={() => setExtras(rows => rows.filter(other => other.key !== row.key))}><Trash2 size={16} /> Quitar voucher {index + 2}</button>
                 </fieldset>

@@ -337,6 +337,8 @@ export function ChatMessageBubble({
             alt=""
             loading="lazy"
             decoding="async"
+            style={{ cursor: 'zoom-in' }}
+            onClick={() => setImageOpen(true)}
           />
           <MediaHoverActions
             viewLabel="Ver imagen"
