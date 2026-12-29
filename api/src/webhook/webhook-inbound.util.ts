@@ -33,6 +33,67 @@ export function extractInboundSenderIdentity(
   return recipient ? { phone, userId, recipient } : null;
 }
 
+/** Meta quita las tildes del nombre de cada pregunta del formulario. */
+const FORM_FIELD_LABELS: Record<string, string> = {
+  Name: 'Nombre',
+  Email: 'Correo',
+  'Nmero de WhatsApp': 'WhatsApp',
+  'Qu cursos te interesan': 'Cursos de interés',
+};
+
+/** `screen_0_Qu_cursos_te_interesan_3` → pregunta 3 de la pantalla 0. */
+function formFieldLabel(key: string, value: string): string {
+  const name = key
+    .replace(/^screen_\d+_/, '')
+    .replace(/_?\d+$/, '')
+    .replace(/_/g, ' ')
+    .trim();
+  if (name) return FORM_FIELD_LABELS[name] ?? name;
+  // Pregunta sin nombre: se deduce del valor.
+  if (value.includes('@')) return 'Correo';
+  if (/^\+?[\d\s-]{6,}$/.test(value)) return 'Teléfono';
+  return key === 'screen_0__0' ? 'Nombre' : 'Respuesta';
+}
+
+function formFieldValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.map(formFieldValue).filter(Boolean).join(', ');
+  }
+  if (value == null || typeof value === 'object') return '';
+  const text = String(value).trim();
+  // Opción elegida: `2_Bailes_y_danzas`.
+  return /^\d+_[^@]+$/.test(text)
+    ? text.replace(/^\d+_/, '').replace(/_/g, ' ')
+    : text;
+}
+
+/** Respuestas de un formulario de WhatsApp (`nfm_reply`), una por línea; null si no lo es. */
+export function extractFormReplyText(msg: unknown): string | null {
+  const reply = (
+    msg as {
+      interactive?: { nfm_reply?: { response_json?: unknown } };
+    } | null
+  )?.interactive?.nfm_reply;
+  if (!reply) return null;
+  let answers: unknown;
+  try {
+    answers = JSON.parse(String(reply.response_json ?? ''));
+  } catch {
+    return null;
+  }
+  if (!answers || typeof answers !== 'object') return null;
+  // Meta no siempre manda las preguntas en orden: el número final lo da.
+  const order = (key: string) => Number(/(\d+)$/.exec(key)?.[1] ?? 0);
+  const screen = (key: string) => Number(/^screen_(\d+)_/.exec(key)?.[1] ?? 0);
+  const lines = Object.entries(answers)
+    .filter(([key]) => key !== 'flow_token' && key !== 'flow_id')
+    .sort(([a], [b]) => screen(a) - screen(b) || order(a) - order(b))
+    .map(([key, value]) => [key, formFieldValue(value)])
+    .filter(([, value]) => value)
+    .map(([key, value]) => `${formFieldLabel(key, value)}: ${value}`);
+  return lines.length ? ['📋 Formulario', ...lines].join('\n') : null;
+}
+
 export function extractInboundMessagePreview(msg: Record<string, unknown>): {
   messageType: string;
   bodyText: string;
@@ -95,7 +156,10 @@ export function extractInboundMessagePreview(msg: Record<string, unknown>): {
       const t = String(interactive?.list_reply?.title ?? '').trim();
       return { messageType: 'interactive', bodyText: t || '[Lista]' };
     }
-    return { messageType: 'interactive', bodyText: '[Interactivo]' };
+    return {
+      messageType: 'interactive',
+      bodyText: extractFormReplyText(msg) ?? '[Interactivo]',
+    };
   }
   if (type === 'reaction') {
     return { messageType: 'reaction', bodyText: '' };

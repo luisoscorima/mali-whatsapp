@@ -222,6 +222,7 @@ import {
   settleOutboundFailure,
 } from '../queues/outbound-accepted.util';
 import { OUTBOUND_TEMPLATE_DELIVER } from '../queues/queue.constants';
+import { extractFormReplyText } from '../webhook/webhook-inbound.util';
 import {
   OutboundQueueService,
   type OutboundTemplateJobData,
@@ -2905,7 +2906,11 @@ export class ConversationsService {
     return {
       id: row.id,
       direction: row.direction,
-      body_text: row.body_text,
+      // Los formularios recibidos antes de leerlos quedaron guardados como [Interactivo].
+      body_text:
+        row.body_text === '[Interactivo]'
+          ? (extractFormReplyText(row.raw_payload) ?? row.body_text)
+          : row.body_text,
       message_type: row.message_type,
       created_at: row.created_at.toISOString(),
       is_ai: row.is_ai,

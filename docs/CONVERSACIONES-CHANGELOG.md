@@ -2,6 +2,13 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-29 — El chat muestra las respuestas de los formularios de WhatsApp (local, sin commit)
+
+- Los formularios (`nfm_reply`) salían como `[Interactivo]`. Ahora se ve «📋 Formulario» con cada pregunta y su respuesta (`extractFormReplyText`).
+- Los recibidos antes se leen de `raw_payload` al abrir el chat, sin cambiar la base. En la vista previa de la bandeja, el buscador y la exportación, esos siguen como `[Interactivo]`.
+- No se guarda nada en el contacto.
+- Un `_` dentro de una palabra ya no se toma como cursiva: correos y enlaces con dos `_` los perdían en pantalla.
+
 ## 2026-12-23 — Reasignar un lead ya contactado pide un motivo (local, sin commit)
 
 - Educación: si otro asesor ya contactó al cliente, al asignar desde el chat sale quién y cuándo, y Coordinación confirma con un motivo. En grupo no se mueven: se avisa cuántos quedaron para hacerlos uno por uno. Quien solo toma un chat recibe el aviso y no puede confirmar.

@@ -2,7 +2,7 @@
 
 Vigente: [PLANTILLAS.md](./PLANTILLAS.md).
 
-## 2026-12-29 — Elegir la cuenta de Meta al crear (local, sin commit)
+## 2026-12-29 — Elegir la cuenta de Meta al crear (publicado el 29/12)
 
 - Crear enviaba siempre a la cuenta de la línea predeterminada; las líneas de Centro y Sur (otra cuenta) se quedaban sin plantillas.
 - Si el área tiene más de una cuenta, el formulario pregunta «¿Dónde se usará?» (`GET /api/templates/accounts`) y envía `whatsapp_waba_id`. La lista muestra la cuenta de cada plantilla.

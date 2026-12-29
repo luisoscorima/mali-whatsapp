@@ -21,6 +21,15 @@ export function parseWhatsAppFormat(text: string): WaFormatPart[] {
   let match: RegExpExecArray | null
 
   while ((match = re.exec(source)) !== null) {
+    // Como en WhatsApp, un _ dentro de una palabra no es cursiva (ana_maria_paz@…).
+    if (
+      match[2] &&
+      (/[\p{L}\p{N}]/u.test(source[match.index - 1] ?? '') ||
+        /[\p{L}\p{N}]/u.test(source[re.lastIndex] ?? ''))
+    ) {
+      re.lastIndex = match.index + 1
+      continue
+    }
     if (match.index > last) {
       parts.push({ type: 'text', value: source.slice(last, match.index) })
     }
