@@ -297,6 +297,20 @@ export class CrmController {
       LEFT JOIN business_programs p ON p.id = w.program_id
       LEFT JOIN chat_messages m ON m.conversation_id = v.id
       GROUP BY v.id, v.last_message_at, w.display_phone_number, p.slug, w.program_key ORDER BY date DESC`;
+    // Asesores que ya escribieron por este lead, también si el ciclo ya se cerró aquí: ONE no se lo quita solo.
+    // Las 24 h previas cuentan quien respondió antes de «Iniciar ciclo».
+    const replies = await this.prisma.$queryRaw<Array<{ email: string; at: Date }>>`
+      SELECT lower(u.email) AS email, max(m.created_at) AS at
+      FROM education_lead_cycles c
+      JOIN contacts ct ON ct.person_id = c.person_id
+      JOIN conversations v ON v.contact_id = ct.id AND v.business_area_id = c.business_area_id
+      LEFT JOIN whatsapp_lines w ON w.id = v.whatsapp_line_id
+      JOIN chat_messages m ON m.conversation_id = v.id AND m.created_at >= c.started_at - interval '24 hours'
+      JOIN users u ON u.id = CASE WHEN m.raw_payload->'_mali_sender'->>'user_id' ~ '^[0-9]{1,9}$'
+        THEN (m.raw_payload->'_mali_sender'->>'user_id')::integer END
+      WHERE c.id = ${id} AND c.program_id IS NOT DISTINCT FROM w.program_id AND m.direction = 'outbound' AND NOT m.is_ai
+        AND m.message_type NOT IN ('system', 'reaction', 'unsupported', 'campaign')
+      GROUP BY u.email ORDER BY at DESC`;
     return {
       ok: true,
       data: {
@@ -308,6 +322,7 @@ export class CrmController {
           ...row,
           date: row.date.toISOString(),
         })),
+        replies: replies.map((row) => ({ ...row, at: row.at.toISOString() })),
       },
     };
   }

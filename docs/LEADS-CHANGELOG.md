@@ -2,7 +2,13 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
-## 2026-12-29 — Datos del contacto editados en MALI ONE y bloqueo de los números del MALI (local, sin commit)
+## 2026-12-30 — MALI ONE sabe quién ya escribió en un ciclo cerrado (local, sin commit)
+
+- `GET /api/crm/education/cycles/:id/history` suma `replies`: correo y última fecha de cada asesor que escribió por las líneas del programa del ciclo, desde 24 horas antes de su inicio. No cuentan el bot ni los masivos.
+- Vale también para ciclos ya cerrados aquí: el aviso único del 23/12 solo cubrió los abiertos, y MALI ONE llegó a pasar a otra persona un lead ya contactado.
+- `crm.controller.ts`. Sin migración. **Publicar antes que MALI ONE.**
+
+## 2026-12-29 — Datos del contacto editados en MALI ONE y bloqueo de los números del MALI (publicado el 30/12)
 
 - `PATCH /api/crm/education/cycles/:id/contact` acepta `overwrite: true` y `phone`: cada campo que viene reemplaza al de aquí, y vacío lo borra. Sin `overwrite` todo sigue igual.
 - `kept` dice qué no cambió: `chat` (el cliente se reconoce por ese número y cambiarlo abriría otro contacto), `otro_contacto` o `linea`. Los valores anteriores quedan en la auditoría `contact.updated_from_one`.
