@@ -15,7 +15,7 @@ import type {
   InboxWindowMaxFilter,
 } from './conversations.types';
 
-export const INBOX_WINDOW_MAX_BUCKETS = [2, 6, 12, 24] as const;
+export const INBOX_WINDOW_MAX_BUCKETS = [0, 2, 6, 12, 24] as const;
 
 export function parseInboxChatFilter(raw?: string): InboxChatFilter {
   const value = String(raw ?? '')
@@ -48,9 +48,9 @@ export function isArchivedChatFilter(chat: InboxChatFilter): boolean {
   );
 }
 
-/** Buckets ≤Nh restantes (ceil de la UI). null = sin filtro. */
+/** Buckets ≤Nh restantes (ceil de la UI); 0 = ventana vencida. null = sin filtro. */
 export function parseInboxWindowMaxFilter(raw?: string): InboxWindowMaxFilter {
-  const n = Number(String(raw ?? '').trim());
+  const n = Number(String(raw ?? '').trim() || NaN);
   if (
     INBOX_WINDOW_MAX_BUCKETS.includes(
       n as (typeof INBOX_WINDOW_MAX_BUCKETS)[number],
@@ -61,22 +61,25 @@ export function parseInboxWindowMaxFilter(raw?: string): InboxWindowMaxFilter {
   return null;
 }
 
-/** Id de línea WhatsApp. null = sin filtro. */
-export function parseInboxLineFilter(raw?: string): number | null {
-  const n = Number(String(raw ?? '').trim());
-  if (!Number.isInteger(n) || n <= 0) return null;
-  return n;
+/** Ids de líneas WhatsApp (`line` repetido). Vacío = sin filtro. */
+export function parseInboxLineFilter(raw?: string | string[]): number[] {
+  const ids = parseSegmentQueryParam(raw).flatMap((value) => value.split(',')).map(Number);
+  return [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))].slice(0, 100);
 }
 
 /**
  * Chats con ventana abierta y horas restantes (ceil) ≤ maxHours.
  * remainingMs = sessionWindow - (now - last_user) ∈ (0, maxHours·1h].
+ * Con 0: el último mensaje del cliente ya superó la ventana.
  */
 export function buildWindowMaxFilterSql(
   windowMax: InboxWindowMaxFilter,
 ): Prisma.Sql {
   if (windowMax == null) return Prisma.empty;
   const sessionWindowMs = readSessionWindowMs();
+  if (windowMax === 0) {
+    return Prisma.sql` AND c.last_user_message_at <= NOW() - (${sessionWindowMs}::bigint * INTERVAL '1 millisecond')`;
+  }
   const maxRemainingMs = windowMax * 60 * 60 * 1000;
   const minAgeMs = Math.max(0, sessionWindowMs - maxRemainingMs);
   return Prisma.sql` AND c.last_user_message_at IS NOT NULL
@@ -84,9 +87,9 @@ export function buildWindowMaxFilterSql(
     AND c.last_user_message_at <= NOW() - (${minAgeMs}::bigint * INTERVAL '1 millisecond')`;
 }
 
-export function buildLineFilterSql(lineId: number | null): Prisma.Sql {
-  if (lineId == null) return Prisma.empty;
-  return Prisma.sql` AND c.whatsapp_line_id = ${lineId}`;
+export function buildLineFilterSql(lineIds: number[]): Prisma.Sql {
+  if (!lineIds.length) return Prisma.empty;
+  return Prisma.sql` AND c.whatsapp_line_id IN (${Prisma.join(lineIds)})`;
 }
 
 /** YYYY-MM-DD válido o null. */

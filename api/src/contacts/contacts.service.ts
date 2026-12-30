@@ -25,6 +25,7 @@ import {
   segmentDefinitionAccessSql,
 } from '../business-model/segment-access.util';
 import { payloadWithStandardCurso } from '../leads/lead-curso.util';
+import { assertNotMaliLine } from './mali-line.util';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
 import { parseStoredOptions } from '../attribute-definitions/attribute-definitions.types';
@@ -1312,6 +1313,7 @@ export class ContactsService {
     if (!validation.ok) {
       throw new BadRequestException(validation.message);
     }
+    await assertNotMaliLine(this.prisma, validation.value.phone);
 
     const allDefs = await this.loadAttributeDefinitions(area);
     const applicable = getApplicableAttributeDefinitions(
@@ -1505,6 +1507,7 @@ export class ContactsService {
         'El teléfono no se puede cambiar. Crea otro contacto para el número nuevo.',
       );
     }
+    if (!current.phone) await assertNotMaliLine(this.prisma, validation.value.phone);
 
     const duplicate = validation.value.phone
       ? await this.prisma.contacts.findFirst({
@@ -1819,6 +1822,7 @@ export class ContactsService {
     area: string,
     row: ImportContactRow,
   ): Promise<void> {
+    await assertNotMaliLine(this.prisma, row.phone);
     const programId = await this.programIdFromCategory(area, row.category || 'general');
     const allDefs = await this.loadAttributeDefinitions(area, programId);
     const applicable = getApplicableAttributeDefinitions(allDefs, row.segments);

@@ -38,11 +38,6 @@ export function InboxDateRangeFilter({
     ? inboxDateRangeLabel(from, to) || 'Elegir fechas'
     : labels[range]
 
-  function apply(next: InboxDateRange, nextFrom?: string, nextTo?: string) {
-    onChange(next, nextFrom, nextTo)
-    setOpen(false)
-  }
-
   return (
     <Popover open={open} onOpenChange={(next) => {
       if (next) setEditingCustom(range === 'custom')
@@ -73,7 +68,10 @@ export function InboxDateRangeFilter({
                 variant={selected ? 'secondary' : 'outline'}
                 size="sm"
                 aria-pressed={selected}
-                onClick={() => option === 'custom' ? setEditingCustom(true) : apply(option)}
+                onClick={() => {
+                  setEditingCustom(option === 'custom')
+                  if (option !== 'custom') onChange(option)
+                }}
               >
                 {labels[option]}
               </Button>
@@ -81,7 +79,7 @@ export function InboxDateRangeFilter({
           })}
         </div>
         {open && editingCustom ? (
-          <InboxDateRangeCalendar from={from} to={to} onApply={(start, end) => apply('custom', start, end)} />
+          <InboxDateRangeCalendar from={from} to={to} onApply={(start, end) => { onChange('custom', start, end); setOpen(false) }} />
         ) : null}
       </PopoverContent>
     </Popover>

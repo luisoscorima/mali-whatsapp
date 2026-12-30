@@ -891,7 +891,7 @@ export class ConversationsService {
     searchMessages = false,
     /** Filas extra para detectar “hay más” sin COUNT (p. ej. 1). */
     probeExtra = 0,
-    lineId: number | null = null,
+    lineIds: number[] = [],
   ): Promise<InboxRow[]> {
     const segmentSql = buildConversationSegmentSql(segmentFilter);
     const includeMessages = inboxSearchMayScanMessages(searchQ, searchMessages);
@@ -902,7 +902,7 @@ export class ConversationsService {
       searchAll: Boolean(searchQ) && chatFilter === 'all',
     });
     const windowSql = buildWindowMaxFilterSql(windowMax);
-    const lineSql = buildLineFilterSql(lineId);
+    const lineSql = buildLineFilterSql(lineIds);
     const dateSql = buildLastMessageDateRangeSql(
       dateFrom,
       dateTo,
@@ -942,7 +942,7 @@ export class ConversationsService {
       !searchQ ||
       chatFilter !== 'all' ||
       windowMax != null ||
-      lineId != null ||
+      lineIds.length > 0 ||
       hasDateFilter ||
       page !== 1 ||
       probeExtra > 0
@@ -1130,7 +1130,7 @@ export class ConversationsService {
     userId: number,
     categories: string[] | null = null,
     searchMessages = false,
-    lineId: number | null = null,
+    lineIds: number[] = [],
   ): Promise<number> {
     const segmentSql = buildConversationSegmentSql(segmentFilter);
     const includeMessages = inboxSearchMayScanMessages(searchQ, searchMessages);
@@ -1141,7 +1141,7 @@ export class ConversationsService {
       searchAll: Boolean(searchQ) && chatFilter === 'all',
     });
     const windowSql = buildWindowMaxFilterSql(windowMax);
-    const lineSql = buildLineFilterSql(lineId);
+    const lineSql = buildLineFilterSql(lineIds);
     const dateSql = buildLastMessageDateRangeSql(
       dateFrom,
       dateTo,
@@ -1167,7 +1167,7 @@ export class ConversationsService {
       !searchQ ||
       chatFilter !== 'all' ||
       windowMax != null ||
-      lineId != null ||
+      lineIds.length > 0 ||
       hasDateFilter
     ) {
       return total;
@@ -1301,16 +1301,13 @@ export class ConversationsService {
     segmentFilter.excludeSlugs = excluded.slugs;
     segmentFilter.assignees = parseInboxIdFilter(query.assignee, query.exclude_assignee);
     segmentFilter.statuses = parseInboxIdFilter(query.status, query.exclude_status);
-    const requestedLineId = parseInboxLineFilter(
-      Array.isArray(query.line) ? query.line[0] : query.line,
-    );
-    const openLines = requestedLineId
+    const requestedLineIds = parseInboxLineFilter(query.line);
+    const openLines = requestedLineIds.length
       ? await this.listOpenChatLines(user, categories)
       : [];
-    const lineId =
-      requestedLineId && openLines.some((line) => line.id === requestedLineId)
-        ? requestedLineId
-        : null;
+    const lineIds = requestedLineIds.filter((id) =>
+      openLines.some((line) => line.id === id),
+    );
     const pageRaw = Array.isArray(query.page) ? query.page[0] : query.page;
     const page = Math.max(1, Number(pageRaw) || 1);
     const limit = INBOX_LIST_PAGE_SIZE;
@@ -1341,7 +1338,7 @@ export class ConversationsService {
             user.id,
             categories,
             searchMessages,
-            lineId,
+            lineIds,
           ),
       this.loadAiAreaEnabled(area),
       this.countInboxUnread(area, segmentFilter, categories),
@@ -1370,7 +1367,7 @@ export class ConversationsService {
       categories,
       searchMessages,
       skipExactCount ? 1 : 0,
-      lineId,
+      lineIds,
     );
 
     let totalCount: number;
@@ -1421,7 +1418,8 @@ export class ConversationsService {
           ...(segmentFilter.excludeIds ?? []).map((id) => `id:${id}`),
         ],
         categories: categories ?? [],
-        line_id: lineId,
+        line_ids: lineIds,
+        line_id: lineIds[0] ?? null,
         assignee_ids: segmentFilter.assignees?.include ?? [],
         exclude_assignee_ids: segmentFilter.assignees?.exclude ?? [],
         status_ids: segmentFilter.statuses?.include ?? [],

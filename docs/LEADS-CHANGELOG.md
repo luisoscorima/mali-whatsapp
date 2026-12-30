@@ -2,6 +2,13 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-29 — Datos del contacto editados en MALI ONE y bloqueo de los números del MALI (local, sin commit)
+
+- `PATCH /api/crm/education/cycles/:id/contact` acepta `overwrite: true` y `phone`: cada campo que viene reemplaza al de aquí, y vacío lo borra. Sin `overwrite` todo sigue igual.
+- `kept` dice qué no cambió: `chat` (el cliente se reconoce por ese número y cambiarlo abriría otro contacto), `otro_contacto` o `linea`. Los valores anteriores quedan en la auditoría `contact.updated_from_one`.
+- Crear, editar o importar un contacto con el número de una línea de WhatsApp del MALI da un error (`mali-line.util.ts`), en todas las áreas.
+- `management-catalogs` suma `line_phones`. Sin migración. **Publicar antes que MALI ONE.**
+
 ## 2026-12-29 — «Iniciar ciclo» avisa a MALI ONE quién ya respondió (publicado el 29/12)
 
 - Si un asesor respondió antes de pulsar «Iniciar ciclo», el lead se repartía a otro: el aviso `wa.message.outbound` solo sale con un ciclo abierto.

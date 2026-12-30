@@ -120,7 +120,6 @@ export function SegmentFilterSelect({
   function clearAll() {
     onClearAll()
     onClearExclude?.()
-    if (variant === 'filter') setOpen(false)
   }
 
   return (

@@ -13,8 +13,8 @@ export type InboxChatFilter =
   | 'archived_auto'
   | 'archived_manual';
 
-/** Horas máximas restantes de ventana 24h (buckets). null = sin filtro. */
-export type InboxWindowMaxFilter = 2 | 6 | 12 | 24 | null;
+/** Horas máximas restantes de ventana 24h (buckets); 0 = vencida. null = sin filtro. */
+export type InboxWindowMaxFilter = 0 | 2 | 6 | 12 | 24 | null;
 
 export type InboxSegmentOption = {
   id?: number;
@@ -95,6 +95,8 @@ export type InboxListResult = {
     status_ids: number[];
     exclude_status_ids: number[];
     categories: string[];
+    line_ids: number[];
+    /** Pestañas abiertas antes de publicar `line_ids`. */
     line_id: number | null;
   };
 };

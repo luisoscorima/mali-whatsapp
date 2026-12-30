@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ownerReview } from './education-owner-review';
 import { upsertContactAttributeAuthoritative } from '../contacts/contact-attribute.util';
+import { isMaliLine } from '../contacts/mali-line.util';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
@@ -837,8 +838,8 @@ export class EducationLeadWorkflowService {
         select: { id: true, area: true, label: true, slug: true, is_default: true },
       }),
     ]);
-    const lines = new Map((await this.prisma.whatsapp_lines.findMany({ select: { id: true, phone_number_id: true } }))
-      .map((line) => [line.id, line.phone_number_id]));
+    const allLines = await this.prisma.whatsapp_lines.findMany({ select: { id: true, phone_number_id: true, display_phone_number: true } });
+    const lines = new Map(allLines.map((line) => [line.id, line.phone_number_id]));
     const scopes = await Promise.all(users.map((user) => user.is_master || !this.userAreas
       || !user.memberships.some((m) => m.business_area.slug === 'educacion')
       ? null
@@ -861,7 +862,9 @@ export class EducationLeadWorkflowService {
       exit_categories: scopes[index]?.exitCategorySlugs ?? [],
       // Categorías (general, ca, ep, sedes) que abre; null: todas. ONE no asigna lo que no puede abrir aquí.
       categories: scopes[index]?.categorySlugs ?? null,
-    })), statuses };
+    })), statuses,
+    // ONE no acepta estos números como teléfono de un cliente.
+    line_phones: allLines.flatMap((line) => line.display_phone_number ?? []) };
   }
 
   async updateManagement(contactId: number, area: string, changes: {
@@ -1591,11 +1594,12 @@ export class EducationLeadWorkflowService {
 
   /**
    * El cliente es el alumno y ONE confirmó sus datos al reportar el pago: actualiza nombre y apellido;
-   * correo y DNI solo llenan vacíos. El celular y los permisos de envío no se tocan.
+   * correo y DNI solo llenan vacíos. El celular y los permisos de envío no se tocan. Con `overwrite`, ver `overwriteContactFromOne`.
    */
   async applyContactFromOne(cycleId: number, input: {
-    name?: string | null; last_name?: string | null; email?: string | null; dni?: string | null;
+    name?: string | null; last_name?: string | null; email?: string | null; dni?: string | null; phone?: string | null; overwrite?: boolean;
   }) {
+    if (input.overwrite) return this.overwriteContactFromOne(cycleId, input);
     return this.prisma.$transaction(async (tx) => {
       const cycle = await tx.education_lead_cycles.findUnique({
         where: { id: cycleId },
@@ -1632,6 +1636,70 @@ export class EducationLeadWorkflowService {
         meta: { contact_id: contact.id, cycle_id: cycleId, fields: Object.keys(data), previous_name: contact.name, previous_last_name: contact.last_name },
       } });
       return { changed: true };
+    });
+  }
+
+  /**
+   * Alguien editó el contacto en ONE: cada campo que viene reemplaza al de aquí (vacío lo borra). `kept` dice cuáles no y por qué:
+   * `otro_contacto` ya lo tiene, `linea` es un número del MALI, `chat` el cliente se reconoce por su número actual y, si
+   * cambiara, su próximo mensaje abriría otro contacto.
+   */
+  private async overwriteContactFromOne(cycleId: number, input: {
+    name?: string | null; last_name?: string | null; email?: string | null; dni?: string | null; phone?: string | null;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const cycle = await tx.education_lead_cycles.findUnique({
+        where: { id: cycleId },
+        select: { area: true, contact: { select: {
+          id: true, area: true, person_id: true, name: true, last_name: true, email: true, dni: true, phone: true, whatsapp_user_id: true,
+        } } },
+      });
+      if (!cycle) throw new NotFoundException('Ciclo no encontrado');
+      const { contact } = cycle;
+      // El mismo cliente puede tener ficha en otra área y ahí también se copia: el dato debe estar libre en todas.
+      const areas = (await tx.contacts.findMany({ where: { person_id: contact.person_id }, select: { area: true } })).map((row) => row.area);
+      const taken = async (where: Prisma.contactsWhereInput) => Boolean(await tx.contacts.findFirst({
+        where: { ...where, area: { in: areas }, person_id: { not: contact.person_id } }, select: { id: true },
+      }));
+      const data: { name?: string; last_name?: string; email?: string | null; dni?: string | null; phone?: string | null } = {};
+      const kept: Partial<Record<'phone' | 'email' | 'dni', 'otro_contacto' | 'linea' | 'chat'>> = {};
+      const name = input.name?.trim();
+      if (name && name !== contact.name) data.name = name;
+      const lastName = input.last_name === undefined ? undefined : input.last_name?.trim() ?? '';
+      if (lastName !== undefined && lastName !== contact.last_name) data.last_name = lastName;
+      const email = input.email === undefined ? undefined : input.email?.trim().toLowerCase() || null;
+      if (email !== undefined && email !== (contact.email || null)) {
+        if (email && await taken({ email })) kept.email = 'otro_contacto'; else data.email = email;
+      }
+      const dni = input.dni === undefined ? undefined : input.dni?.trim() || null;
+      if (dni !== undefined && dni !== (contact.dni || null)) {
+        if (dni && await taken({ dni })) kept.dni = 'otro_contacto'; else data.dni = dni;
+      }
+      const phone = input.phone === undefined ? undefined : input.phone?.replace(/\D/g, '') || null;
+      if (phone !== undefined && phone !== (contact.phone || null)) {
+        const chatByPhone = contact.phone && (!contact.whatsapp_user_id
+          ? await tx.conversations.findFirst({ where: { OR: [{ contact_id: contact.id }, { area: { in: areas }, phone: contact.phone }] }, select: { id: true } })
+          : await tx.conversations.findFirst({ where: { contact_id: contact.id, phone: { not: null } }, select: { id: true } }));
+        if (await isMaliLine(tx, phone)) kept.phone = 'linea';
+        else if (chatByPhone || (!phone && !contact.whatsapp_user_id)) kept.phone = 'chat';
+        else if (phone && (await taken({ phone }) || await tx.conversations.findFirst({
+          where: { area: { in: areas }, phone, OR: [{ contact_id: null }, { contact_id: { not: contact.id } }] }, select: { id: true },
+        }))) kept.phone = 'otro_contacto';
+        else data.phone = phone;
+      }
+      const fields = Object.keys(data) as Array<keyof typeof data>;
+      if (!fields.length) return { changed: false, kept };
+      await tx.contacts.update({ where: { id: contact.id }, data: { ...data, updated_at: new Date() } });
+      if (data.dni !== undefined) await upsertContactAttributeAuthoritative(tx, contact.id, 'dni', data.dni ?? '');
+      await tx.audit_logs.create({ data: {
+        event_type: 'contact.updated_from_one',
+        message: `Datos del cliente editados en MALI ONE (ciclo ${cycleId})`,
+        actor_email: 'MALI ONE',
+        area: cycle.area,
+        // Valores anteriores, para poder deshacerlo.
+        meta: { contact_id: contact.id, cycle_id: cycleId, fields, previous: Object.fromEntries(fields.map((field) => [field, contact[field]])), kept },
+      } });
+      return { changed: true, kept };
     });
   }
 

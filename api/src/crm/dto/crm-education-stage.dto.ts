@@ -43,6 +43,10 @@ export class CrmEducationContactDto {
   @IsOptional() @IsString() @MaxLength(150) last_name?: string | null;
   @IsOptional() @IsString() @MaxLength(255) email?: string | null;
   @IsOptional() @IsString() @MaxLength(32) dni?: string | null;
+  /** Solo con `overwrite`. */
+  @IsOptional() @IsString() @MaxLength(32) phone?: string | null;
+  /** Alguien editó el contacto en MALI ONE: los campos que vienen reemplazan a los de aquí. */
+  @IsOptional() @IsBoolean() overwrite?: boolean;
 }
 
 /** Rol y equipo decididos en MALI ONE > CRM Educación. */

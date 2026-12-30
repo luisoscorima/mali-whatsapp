@@ -157,11 +157,12 @@ function InboxGuideButton({ label, onClick }: {
 }
 
 const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000
-const WINDOW_MAX_BUCKETS = [2, 6, 12, 24] as const
+/** Horas restantes como máximo; 0 = ventana vencida. */
+const WINDOW_MAX_BUCKETS = [2, 6, 12, 24, 0] as const
 type WindowMaxFilter = (typeof WINDOW_MAX_BUCKETS)[number] | null
 
 function parseWindowMaxFilter(raw: string | null): WindowMaxFilter {
-  const n = Number(raw ?? '')
+  const n = Number(raw || NaN)
   return WINDOW_MAX_BUCKETS.includes(n as (typeof WINDOW_MAX_BUCKETS)[number])
     ? (n as WindowMaxFilter)
     : null
@@ -899,7 +900,7 @@ type InboxListResult = {
     include_none: boolean
     exclude_segment_slugs: string[]
     categories: string[]
-    line_id: number | null
+    line_ids?: number[]
     assignee_ids?: number[]
     exclude_assignee_ids?: number[]
     status_ids?: number[]
@@ -1071,7 +1072,7 @@ function pushRowMatchesView(
   if (
     filters.q ||
     filters.window_max != null ||
-    filters.line_id != null ||
+    (filters.line_ids?.length ?? 0) > 0 ||
     filters.segment_slugs.length > 0 ||
     filters.include_none ||
     (filters.exclude_segment_slugs?.length ?? 0) > 0 ||
@@ -1198,8 +1199,7 @@ function inboxApiQuery(searchParams: URLSearchParams, extra?: { msg?: number }):
   searchParams.getAll('exclude_segment').forEach((slug) => qs.append('exclude_segment', slug))
   for (const key of INBOX_ID_FILTER_KEYS) searchParams.getAll(key).forEach((id) => qs.append(key, id))
   searchParams.getAll('category').forEach((slug) => qs.append('category', slug))
-  const line = Number(searchParams.get('line') ?? '')
-  if (Number.isInteger(line) && line > 0) qs.set('line', String(line))
+  inboxLineIds(searchParams).forEach((id) => qs.append('line', String(id)))
   const page = Math.max(1, Number(searchParams.get('page') ?? '1') || 1)
   if (page > 1) qs.set('page', String(page))
   if (extra?.msg) qs.set('msg', String(extra.msg))
@@ -1207,10 +1207,8 @@ function inboxApiQuery(searchParams: URLSearchParams, extra?: { msg?: number }):
   return value ? `?${value}` : ''
 }
 
-function parseInboxLineParam(raw: string | null): number | null {
-  const n = Number(raw ?? '')
-  if (!Number.isInteger(n) || n <= 0) return null
-  return n
+function inboxLineIds(searchParams: URLSearchParams): number[] {
+  return [...new Set(searchParams.getAll('line').map(Number).filter((id) => Number.isInteger(id) && id > 0))]
 }
 
 function inboxLineLabel(line: InboxLineOption): string {
@@ -1257,7 +1255,7 @@ function inboxFilterKeyFromParams(searchParams: URLSearchParams): string {
   const qm = q && inboxSearchMessagesParam(searchParams) ? '1' : ''
   const chat = normalizeInboxChatParam(searchParams.get('chat'))
   const windowMax = parseWindowMaxFilter(searchParams.get('window_max')) ?? ''
-  const line = parseInboxLineParam(searchParams.get('line')) ?? ''
+  const line = inboxSegmentKey(inboxLineIds(searchParams).map(String))
   const segments = inboxSegmentKey(searchParams.getAll('segment'))
   const excluded = inboxSegmentKey(searchParams.getAll('exclude_segment'))
   const ids = INBOX_ID_FILTER_KEYS.map((key) => inboxSegmentKey(searchParams.getAll(key))).join('\n')
@@ -1268,7 +1266,7 @@ function inboxFilterKeyFromResult(filters: InboxListResult['filters']): string {
   const segments = [...filters.segment_slugs]
   if (filters.include_none) segments.push('__none__')
   const windowMax = filters.window_max ?? ''
-  const line = filters.line_id ?? ''
+  const line = inboxSegmentKey((filters.line_ids ?? []).map(String))
   const qm = filters.q && filters.qm ? '1' : ''
   const ids = [filters.assignee_ids, filters.exclude_assignee_ids, filters.status_ids, filters.exclude_status_ids]
     .map((values) => inboxSegmentKey((values ?? []).map(String))).join('\n')
@@ -1845,7 +1843,8 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const highlightMsgId = Number(searchParams.get('msg') || '') || null
   const chatFilter = normalizeInboxChatParam(searchParams.get('chat'))
   const windowMaxFilter = parseWindowMaxFilter(searchParams.get('window_max'))
-  const lineFilter = parseInboxLineParam(searchParams.get('line'))
+  const lineFilter = inboxLineIds(searchParams)
+  const lineFilterKey = lineFilter.join()
   const explicitFrom = isYmdDateParam(searchParams.get('from'))
     ? searchParams.get('from')!.trim()
     : ''
@@ -1993,14 +1992,16 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   }, [user?.area])
 
   useEffect(() => {
-    if (lineFilter == null) return
-    if (!inboxLines.length) return
-    if (inboxLines.some((line) => line.id === lineFilter)) return
+    if (!lineFilterKey || !inboxLines.length) return
+    const wanted = lineFilterKey.split(',')
+    const open = wanted.filter((id) => inboxLines.some((line) => String(line.id) === id))
+    if (open.length === wanted.length) return
     const next = new URLSearchParams(searchParamsRef.current)
     next.delete('line')
+    open.forEach((id) => next.append('line', id))
     next.delete('page')
     setSearchParams(next, { replace: true })
-  }, [inboxLines, lineFilter, setSearchParams])
+  }, [inboxLines, lineFilterKey, setSearchParams])
 
   useEffect(() => {
     setSelectedContactIds(new Set())
@@ -2050,7 +2051,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const hasActiveListFilters =
     chatFilter !== 'all' ||
     windowMaxFilter != null ||
-    lineFilter != null ||
+    lineFilter.length > 0 ||
     selectedSegments.length > 0 ||
     excludedSegments.length > 0 ||
     idFilterCount > 0 ||
@@ -2059,7 +2060,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const canSaveView =
     chatFilter !== 'all' ||
     windowMaxFilter != null ||
-    lineFilter != null ||
+    lineFilter.length > 0 ||
     selectedSegments.length > 0 ||
     excludedSegments.length > 0 ||
     idFilterCount > 0 ||
@@ -2847,11 +2848,13 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
     setSearchParams(next)
   }
 
-  function setLineFilter(lineId: number | null) {
+  function toggleLine(id: string) {
     const next = new URLSearchParams(searchParams)
     next.delete('page')
-    if (lineId == null) next.delete('line')
-    else next.set('line', String(lineId))
+    next.delete('line')
+    const current = lineFilter.map(String)
+    const lines = current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+    lines.forEach((item) => next.append('line', item))
     setSearchParams(next)
   }
 
@@ -3930,9 +3933,10 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   }))
   const showLineFilter = inboxLines.length > 1
   const lineFilterMixesCategories = new Set(inboxLines.map((line) => line.category)).size > 1
-  const selectedLine = lineFilter != null
-    ? inboxLines.find((line) => line.id === lineFilter) ?? null
-    : null
+  const lineOptions = inboxLines.map((line) => ({
+    slug: String(line.id), label: inboxLineLabel(line), color_key: 'slate',
+    group: lineFilterMixesCategories ? line.category_label : undefined,
+  }))
   const placeFilters = ['mine', 'unassigned', 'all'] as const
   const focusFilters: Array<'unread' | 'unanswered' | 'bot'> = [
     'unread',
@@ -3952,7 +3956,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
   const refineFilterCount =
     selectedSegments.length +
     (windowMaxFilter != null ? 1 : 0) +
-    (lineFilter != null ? 1 : 0) +
+    lineFilter.length +
     (dateRangeChip ? 1 : 0) +
     excludedSegments.length +
     idFilterCount
@@ -4047,7 +4051,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                 Filtros{refineFilterCount ? ' · ' + refineFilterCount : ''}
               </Button>
             </PopoverTrigger>
-            <PopoverContent side="right" align="start" sideOffset={16} collisionPadding={12} className="w-80 max-w-[calc(100vw-24px)] max-h-[70vh] overflow-y-auto space-y-4">
+            <PopoverContent side={window.innerWidth < 768 ? 'bottom' : 'right'} align="start" sideOffset={16} collisionPadding={12} className="w-80 max-w-[calc(100vw-24px)] space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-medium">Filtros de chats</p>
                 <button type="button" className="text-sm text-muted underline" onClick={clearRefineFilters}>Restablecer</button>
@@ -4055,23 +4059,12 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
               {showLineFilter ? (
                 <fieldset className="inbox-filter-group space-y-2">
                   <legend>Línea</legend>
-                  <select
-                    className="inbox-filter-control w-full"
-                    aria-label="Filtrar por línea de WhatsApp"
-                    value={lineFilter ?? ''}
-                    onChange={(e) =>
-                      setLineFilter(e.target.value ? Number(e.target.value) : null)
-                    }
-                  >
-                    <option value="">Todas</option>
-                    {inboxLines.map((line) => (
-                      <option key={line.id} value={line.id}>
-                        {lineFilterMixesCategories
-                          ? `${line.category_label} · ${inboxLineLabel(line)}`
-                          : inboxLineLabel(line)}
-                      </option>
-                    ))}
-                  </select>
+                  <SegmentFilterSelect
+                    noun="Líneas" emptyLabel="Líneas: Todas" segments={lineOptions} showNoneOption={false}
+                    selectedSlugs={lineFilter.map(String)} onToggle={toggleLine}
+                    onClearAll={() => clearParams('line')}
+                    ariaLabel="Filtrar por línea de WhatsApp"
+                  />
                 </fieldset>
               ) : null}
               <fieldset className="inbox-filter-group space-y-2"><legend>Clasificación · Segmentos</legend>
@@ -4114,7 +4107,7 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
                   <span className="flex items-center gap-1"><Clock size={14} /> Ventana restante</span>
                   <select className="inbox-filter-control" aria-label="Horas restantes de ventana" value={windowMaxFilter ?? ''}
                     onChange={e => setWindowMaxFilter(e.target.value ? Number(e.target.value) as WindowMaxFilter : null)}>
-                    <option value="">Todas</option>{WINDOW_MAX_BUCKETS.map(hours => <option key={hours} value={hours}>≤{hours}h</option>)}
+                    <option value="">Todas</option>{WINDOW_MAX_BUCKETS.map(hours => <option key={hours} value={hours}>{hours ? `≤${hours}h` : 'Vencida (+24 h)'}</option>)}
                   </select>
                 </label> : null}
               </fieldset>
@@ -4162,21 +4155,11 @@ function ConversationsInbox({ cacheKey }: { cacheKey: string }) {
             ...idFilters[`exclude_${key}`].map(id => <button key={'exclude-' + key + id} type="button" className="inbox-filter-chip" onClick={() => toggleSegmentParam(`exclude_${key}`, id)} aria-label={'Quitar exclusión ' + idFilterLabel(key, id)}>Excluir {idFilterLabel(key, id)} <X size={14} /></button>),
           ])}
           {excludedSegments.map(slug => <button key={'exclude-' + slug} type="button" className="inbox-filter-chip" onClick={() => toggleExcludedSegment(slug)} aria-label={'Quitar exclusión ' + selectedSegmentLabel(slug)}>Excluir {selectedSegmentLabel(slug)} <X size={14} /></button>)}
-          {lineFilter != null ? (
-            <button
-              type="button"
-              className="inbox-filter-chip"
-              onClick={() => setLineFilter(null)}
-              aria-label="Quitar filtro de línea"
-            >
-              {selectedLine
-                ? (lineFilterMixesCategories
-                  ? `${selectedLine.category_label} · ${inboxLineLabel(selectedLine)}`
-                  : inboxLineLabel(selectedLine))
-                : 'Línea'} <X size={14} />
-            </button>
-          ) : null}
-          {windowMaxFilter != null ? <button type="button" className="inbox-filter-chip" onClick={() => setWindowMaxFilter(null)} aria-label="Quitar filtro de ventana">Ventana ≤{windowMaxFilter}h <X size={14} /></button> : null}
+          {lineOptions.filter((line) => lineFilter.includes(Number(line.slug))).map((line) => {
+            const label = [line.group, line.label].filter(Boolean).join(' · ')
+            return <button key={'line' + line.slug} type="button" className="inbox-filter-chip" onClick={() => toggleLine(line.slug)} aria-label={'Quitar línea ' + label}>{label} <X size={14} /></button>
+          })}
+          {windowMaxFilter != null ? <button type="button" className="inbox-filter-chip" onClick={() => setWindowMaxFilter(null)} aria-label="Quitar filtro de ventana">{windowMaxFilter ? `Ventana ≤${windowMaxFilter}h` : 'Ventana vencida'} <X size={14} /></button> : null}
           {dateRangeChip ? <button type="button" className="inbox-filter-chip" onClick={() => setDateRangeFilter('default')} aria-label="Quitar filtro de fechas">{dateRangeChip} <X size={14} /></button> : null}
         </div>
       </div>

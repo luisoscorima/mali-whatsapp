@@ -2,6 +2,22 @@
 
 Vigente: [CONVERSACIONES.md](./CONVERSACIONES.md).
 
+## 2026-12-29 — Filtrar por varias líneas a la vez (local, sin commit)
+
+- «Línea» usa la misma lista con casillas y buscador que Asesor y Estado: se marcan varias y no se cierra. Cada línea elegida sale como etiqueta que se puede quitar.
+- `line` se repite en `GET conversations` (`line=1&line=2`); la respuesta trae `line_ids` y conserva `line_id` para las pestañas abiertas antes de publicar. Las vistas guardadas con una línea siguen igual. Solo se aceptan líneas que el usuario puede ver. Sin migración; publicar API y web juntas.
+
+## 2026-12-29 — «Ventana restante» también filtra las vencidas (local, sin commit)
+
+- Nueva opción «Vencida (+24 h)»: chats cuyo último mensaje del cliente ya pasó las 24 horas. No incluye a quien nunca escribió.
+- Se combina con los demás filtros, incluido el rango de fechas (15 días por defecto). `window_max=0` en `GET conversations`. Sin migración; publicar API y web juntas.
+
+## 2026-12-29 — Los filtros caben en la pantalla y no se cierran al elegir (local, sin commit)
+
+- El panel «Filtros», sus listas y los menús ajustan su alto al espacio libre y se desplazan por dentro. El límite está en `popover.tsx` y `dropdown-menu.tsx`, así que vale para toda la app.
+- En el celular, el panel «Filtros» se abre hacia abajo: antes se salía 34 px por la izquierda.
+- «Todos» y los rangos de fecha ya no cierran su lista; el calendario sí se cierra al aplicar. Vale también para el filtro de segmentos en Contactos y Campañas. Solo web; mismo arreglo en MALI ONE.
+
 ## 2026-12-29 — Mejor zoom, desplazamiento y salida al ver imágenes (local, sin commit)
 
 - **Zoom:** la rueda o el pellizco acercan donde se apunta, hasta 500 % (antes saltaba de 50 en 50, hasta 300 %). Doble clic acerca o vuelve. También «+», «-» y «0».

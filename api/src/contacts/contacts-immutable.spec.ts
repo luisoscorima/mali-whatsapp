@@ -25,6 +25,18 @@ describe('Contact phone identity', () => {
   });
 });
 
+it.each(['create', 'update'])('no guarda el número de una línea del MALI como teléfono (%s)', async (method) => {
+  const prisma = {
+    contacts: { findFirst: jest.fn().mockResolvedValue({ id: 7, area: 'ti', phone: null, whatsapp_user_id: 'PE.1' }) },
+    segment_definitions: { findMany: jest.fn().mockResolvedValue([{ slug: 'clientes' }]) },
+    whatsapp_lines: { findMany: jest.fn().mockResolvedValue([{ display_phone_number: '+51 905 000 001' }]) },
+  };
+  const service = new ContactsService(prisma as never, {} as never);
+  const body = { name: 'Ana', phone: '51905000001', segments: ['clientes'] };
+  await expect(method === 'create' ? service.create({ area: 'ti' } as never, body) : service.update({ area: 'ti' } as never, 7, body))
+    .rejects.toThrow('línea de WhatsApp del MALI');
+});
+
 it('skips a contact outside segment access when assigning attributes in bulk', async () => {
   const tx = {
     contacts: { findFirst: jest.fn().mockResolvedValue(null) },

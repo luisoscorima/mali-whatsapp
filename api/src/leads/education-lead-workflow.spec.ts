@@ -71,6 +71,47 @@ describe('Education lead cycle creation', () => {
     expect(update.mock.calls[1][0].data).toEqual({ email: 'ana@mail.pe', updated_at: expect.any(Date) });
   });
 
+  describe('contacto editado en ONE (overwrite)', () => {
+    const base = { id: 3, area: 'educacion', person_id: 5, name: 'Anita', last_name: 'Paz', email: 'a@mail.pe', dni: '11111111', phone: '51911111111', whatsapp_user_id: null as string | null };
+    function setup(over: Partial<typeof base> = {}, found: { contact?: object; chat?: (where: Record<string, unknown>) => object | null } = {}) {
+      const update = jest.fn();
+      const log = jest.fn();
+      const tx = {
+        education_lead_cycles: { findUnique: async () => ({ area: 'educacion', contact: { ...base, ...over } }) },
+        contacts: { findMany: async () => [{ area: 'educacion' }], findFirst: async () => found.contact ?? null, findUnique: async () => null, update },
+        conversations: { findFirst: async ({ where }: { where: Record<string, unknown> }) => found.chat?.(where) ?? null },
+        whatsapp_lines: { findMany: async () => [{ display_phone_number: '+51 905 000 001' }] },
+        contact_attributes: { findFirst: async () => null, create: jest.fn(), upsert: jest.fn(), updateMany: async () => ({ count: 1 }) },
+        audit_logs: { create: log },
+      };
+      const service = new EducationLeadWorkflowService({ $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } as never);
+      return { update, log, send: (input: object) => service.applyContactFromOne(27, { ...input, overwrite: true }) };
+    }
+
+    it('reemplaza lo que viene, borra lo vacío y guarda lo anterior', async () => {
+      const { send, update, log } = setup();
+      await expect(send({ name: 'Ana', email: null, dni: '72921560', phone: '+51 922 222 222' })).resolves.toEqual({ changed: true, kept: {} });
+      expect(update.mock.calls[0][0].data).toEqual({ name: 'Ana', email: null, dni: '72921560', phone: '51922222222', updated_at: expect.any(Date) });
+      expect(log.mock.calls[0][0].data.meta.previous).toEqual({ name: 'Anita', email: 'a@mail.pe', dni: '11111111', phone: '51911111111' });
+    });
+
+    it('conserva el celular del que depende el chat, el de una línea y los datos de otro contacto', async () => {
+      const chat = setup({}, { chat: () => ({ id: 1 }) });
+      await expect(chat.send({ phone: '51922222222', name: 'Ana' })).resolves.toEqual({ changed: true, kept: { phone: 'chat' } });
+      expect(chat.update.mock.calls[0][0].data).toEqual({ name: 'Ana', updated_at: expect.any(Date) });
+      await expect(setup().send({ phone: '905000001' })).resolves.toEqual({ changed: false, kept: { phone: 'linea' } });
+      await expect(setup({}, { contact: { id: 99 } }).send({ phone: '51922222222', email: 'x@mail.pe', dni: '22222222' }))
+        .resolves.toEqual({ changed: false, kept: { phone: 'otro_contacto', email: 'otro_contacto', dni: 'otro_contacto' } });
+    });
+
+    it('con identidad de WhatsApp el celular cambia, salvo que su chat ya use un número', async () => {
+      const user = { whatsapp_user_id: 'PE.1' };
+      await expect(setup(user).send({ phone: '51922222222' })).resolves.toEqual({ changed: true, kept: {} });
+      await expect(setup(user, { chat: (where) => ('contact_id' in where ? { id: 1 } : null) }).send({ phone: '51922222222' }))
+        .resolves.toEqual({ changed: false, kept: { phone: 'chat' } });
+    });
+  });
+
   const now = new Date('2026-09-23T12:00:00Z');
   const origin = {
     id: 7, area: 'educacion_ep', contact_id: 10, channel: 'meta_lead_form',
