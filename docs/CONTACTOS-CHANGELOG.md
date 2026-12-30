@@ -2,6 +2,18 @@
 
 Vigente: [CONTACTOS.md](./CONTACTOS.md).
 
+## 2026-12-30 — Importación: segundo plano, segmento por categoría y celulares
+
+- **Síntoma:** producción, un Excel de 5,860 filas dio «Error 504» aunque se guardó completo; se subió dos veces. Los 281 contactos de una sede quedaron sin segmento y sin aviso.
+- **Causa:** `POST /api/contacts/import` respondía al terminar la última fila (unos 2 min 45 s) y el proxy corta a los 90 s. El segmento se validaba sin mirar la categoría y `replaceContactSegments` descartaba el que no era de ella.
+- **Ahora:**
+  - `POST /api/contacts/import` revisa el archivo, responde de inmediato y guarda en segundo plano. `GET /api/contacts/import/status` devuelve avance y resultado. Una segunda carga del mismo usuario recibe 409.
+  - Una fila cuyo segmento no existe en su categoría se omite y sale en el análisis, con las categorías donde sí existe.
+  - Con código 51 se exige celular de 9 dígitos que empiece con 9, también cuando viene la columna `prefix`.
+  - El análisis alerta, sin bloquear, los números que no empiezan con 51: suelen venir de arrastrar `prefix` en Excel (51, 52, 53…).
+  - Los errores al guardar indican la fila del archivo, no la posición entre las filas válidas.
+- Sin migración. El avance se guarda en memoria: publicar a mitad de una carga la interrumpe.
+
 ## 2026-12-22 — Fusión teléfono + BSUID: DNI/correo repetido ya no tumba el mensaje entrante
 
 - **Síntoma:** producción, `P2002` unique `(area, dni)` en `contacts.update` dentro de `mergeComplementaryContacts` (llamado por `WebhookService.persistInboundMessages`): la transacción fallaba y el mensaje no se guardaba.

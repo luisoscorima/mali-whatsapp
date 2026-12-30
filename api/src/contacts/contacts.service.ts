@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ConflictException, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { businessReadScope } from '../config/areas';
 import { educationWriteArea } from '../config/education-scope';
@@ -40,6 +40,7 @@ import {
   parseSegmentListFilter,
 } from './contacts-filter.utils';
 import {
+  DEFAULT_PE_PREFIX,
   firstSegmentForLegacyColumn,
   validateContactIdentityInput,
 } from './contacts-validation.utils';
@@ -47,7 +48,9 @@ import {
   MAX_CSV_ROWS,
   parseContactCsvBuffer,
   parseContactXlsxBuffer,
+  splitRowsBySegmentCategory,
   type ImportContactRow,
+  type ImportParseResult,
 } from './contacts-import.utils';
 import {
   buildContactsExportBuffer,
@@ -59,6 +62,7 @@ import type { UpsertContactDto } from './dto/upsert-contact.dto';
 import type {
   ContactDetail,
   ContactsFilterOptions,
+  ContactsImportJob,
   ContactsImportResult,
   ContactsListResult,
   ListContactsParams,
@@ -99,6 +103,13 @@ type ContactRow = {
 
 @Injectable()
 export class ContactsService {
+  private readonly logger = new Logger(ContactsService.name);
+  /**
+   * Última importación de cada usuario.
+   * shortcut: vive en memoria y se pierde al reiniciar; pasar a BullMQ si hay más de un proceso de API.
+   */
+  private readonly importJobs = new Map<number, ContactsImportJob>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
@@ -1656,13 +1667,22 @@ export class ContactsService {
     return 'general';
   }
 
-  async previewImport(
+  private async parseImportFile(
     area: string,
     buffer: Buffer,
     filename: string,
-    categories: string[] | null = null,
-  ): Promise<import('./contacts.types').ContactsImportPreview> {
-    const segmentSet = await this.getSegmentSlugSet(area);
+    categories: string[] | null,
+  ): Promise<ImportParseResult> {
+    const definitions = filterSegmentsByAccess(
+      await this.prisma.segment_definitions.findMany({
+        where: { area: businessReadScope(area).canonicalArea },
+        select: { id: true, slug: true, program: { select: { slug: true } } },
+      }),
+    ).map((row) => ({
+      slug: row.slug,
+      category: categoryOfProgram(row.program?.slug),
+    }));
+    const segmentSet = new Set(definitions.map((row) => row.slug));
     const lower = String(filename ?? '').toLowerCase();
     const parsed = lower.endsWith('.xlsx')
       ? parseContactXlsxBuffer(buffer, segmentSet)
@@ -1681,6 +1701,22 @@ export class ContactsService {
       );
     }
 
+    const checked = splitRowsBySegmentCategory(parsed.rows, definitions);
+    return {
+      ...parsed,
+      rows: checked.rows,
+      errors: [...checked.errors, ...parsed.errors].sort((a, b) => a.line - b.line),
+    };
+  }
+
+  async previewImport(
+    area: string,
+    buffer: Buffer,
+    filename: string,
+    categories: string[] | null = null,
+  ): Promise<import('./contacts.types').ContactsImportPreview> {
+    const parsed = await this.parseImportFile(area, buffer, filename, categories);
+
     const phones = parsed.rows.map((r) => r.phone);
     const existingContacts = await this.prisma.contacts.findMany({
       where: { area, phone: { in: phones }, ...contactAccessWhere() },
@@ -1689,6 +1725,8 @@ export class ContactsService {
     const existingByPhone = new Map(
       existingContacts.map((c) => [c.phone, c]),
     );
+
+    const foreignRows = parsed.rows.filter((row) => !row.phone.startsWith(DEFAULT_PE_PREFIX));
 
     let willUpdate = 0;
     let willCreate = 0;
@@ -1730,6 +1768,8 @@ export class ContactsService {
       ready_to_import: parsed.rows.length,
       will_update: willUpdate,
       will_create: willCreate,
+      foreign_phones: foreignRows.length,
+      foreign_phone_examples: foreignRows.slice(0, 3).map(({ line, phone }) => ({ line, phone })),
       duplicate_emails_skipped: duplicateEmailsSkipped,
       parse_errors: parsed.errors.length,
       error_samples: parsed.errors.slice(0, 10),
@@ -1739,44 +1779,65 @@ export class ContactsService {
     };
   }
 
-  async importFromBuffer(
+  getImportJob(userId: number): ContactsImportJob | null {
+    return this.importJobs.get(userId) ?? null;
+  }
+
+  /** Revisa el archivo y deja el guardado corriendo: con miles de filas supera la espera del proxy. */
+  async startImport(
     user: AuthUser,
     buffer: Buffer,
     filename: string,
     categories: string[] | null = null,
-  ): Promise<ContactsImportResult> {
+  ): Promise<ContactsImportJob> {
     const area = educationWriteArea(user.area);
-    const segmentSet = await this.getSegmentSlugSet(area);
-    const lower = String(filename ?? '').toLowerCase();
-    const parsed = lower.endsWith('.xlsx')
-      ? parseContactXlsxBuffer(buffer, segmentSet)
-      : parseContactCsvBuffer(buffer, segmentSet);
-    const fallbackCategory = this.defaultImportCategory(categories);
-    for (const row of parsed.rows) {
-      if (!row.category) row.category = fallbackCategory;
-    }
+    const parsed = await this.parseImportFile(area, buffer, filename, categories);
 
-    if (parsed.rows.length === 0 && parsed.errors.length === 0) {
-      throw new BadRequestException('Archivo sin datos');
+    // Sin await entre esta revisión y el registro: dos envíos a la vez no pasan los dos.
+    if (this.importJobs.get(user.id)?.status === 'running') {
+      throw new ConflictException('Ya tienes una importación en curso. Espera a que termine.');
     }
+    const job: ContactsImportJob = {
+      status: 'running',
+      filename: String(filename ?? '').slice(0, 200),
+      total: parsed.rows.length,
+      processed: 0,
+      result: null,
+    };
+    this.importJobs.set(user.id, job);
+    void this.runImport(user, area, parsed, job).then(
+      (result) => {
+        job.result = result;
+        job.status = 'done';
+      },
+      (error: unknown) => {
+        this.logger.error(
+          `Importación de contactos interrumpida en ${job.processed}/${job.total}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        job.status = 'error';
+      },
+    );
+    return job;
+  }
 
-    if (parsed.rows.length > MAX_CSV_ROWS) {
-      throw new BadRequestException(
-        `Demasiadas filas (${parsed.rows.length}). Máximo ${MAX_CSV_ROWS}`,
-      );
-    }
-
+  private async runImport(
+    user: AuthUser,
+    area: string,
+    parsed: ImportParseResult,
+    job: ContactsImportJob,
+  ): Promise<ContactsImportResult> {
     const runtimeErrors = [...parsed.errors];
     let imported = 0;
-    let rowIndex = 0;
     for (const row of parsed.rows) {
-      rowIndex += 1;
       try {
         await this.importSingleRow(user, area, row);
         imported += 1;
+        job.processed += 1;
       } catch (error) {
         if (error instanceof NotFoundException || error instanceof BadRequestException) {
-          runtimeErrors.push({ line: rowIndex, message: error.message });
+          runtimeErrors.push({ line: row.line, message: error.message });
+          job.processed += 1;
           continue;
         }
         if (
@@ -1784,9 +1845,10 @@ export class ContactsService {
           error.code === 'P2002'
         ) {
           runtimeErrors.push({
-            line: rowIndex,
+            line: row.line,
             message: `Conflicto de identidad/teléfono (${row.phone}): ya existe otra ficha en esta área`,
           });
+          job.processed += 1;
           continue;
         }
         throw error;
@@ -1803,7 +1865,7 @@ export class ContactsService {
         duplicate_phones_in_file: parsed.duplicate_phones_in_file,
         duplicate_rows_in_file: parsed.duplicate_rows_in_file,
         duplicate_phone_examples: parsed.duplicate_phone_examples,
-        filename: String(filename ?? '').slice(0, 200),
+        filename: job.filename,
       },
     });
 

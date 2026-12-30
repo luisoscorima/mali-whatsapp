@@ -30,7 +30,11 @@ Excepción Instant Form Meta/TikTok: pueden reemplazar nombre (y apellido si vie
 ## Pantallas y operación
 
 - `/contacts` — listado, filtros (número, nombre, email, atributos), alta, edición.
-- `/contacts/import` — CSV/Excel; ejemplo `/contacts/sample.xlsx`.
+- `/contacts/import` — CSV/Excel; ejemplo `/contacts/sample.xlsx`. «Analizar archivo» muestra las filas que se omitirán; al confirmar, la carga corre en segundo plano y la pantalla muestra el avance (`GET /api/contacts/import/status`). Una carga a la vez por usuario.
+  - El segmento debe existir **en la categoría de la fila**; si no, la fila se omite con aviso.
+  - Todo teléfono con 51 debe ser celular: 9 dígitos y empezar con 9. Los fijos se omiten.
+  - El análisis alerta los números que no empiezan con 51 (internacionales, o `prefix` arrastrado en Excel: 51, 52, 53…). No los bloquea.
+  - El avance vive en la memoria de la API: si se reinicia (por ejemplo, al publicar) la carga se corta y hay que repetir el archivo; lo ya guardado se actualiza, no se duplica.
 - Alta manual: prefijo con bandera (default 🇵🇪 +51), celular numérico.
 - **Administración → Conflictos** (master): unir fichas del mismo teléfono o resolver dato que no coincide con la persona.
 

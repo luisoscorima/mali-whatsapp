@@ -44,6 +44,8 @@ const KNOWN_COLUMNS = new Set([
 ]);
 
 export type ImportContactRow = {
+  /** Fila del archivo (la 1 es el encabezado). */
+  line: number;
   name: string;
   last_name: string;
   phone: string;
@@ -182,7 +184,7 @@ function normalizeImportRecord(
   picked: PickedRecord,
   segmentSet: Set<string>,
 ):
-  | { ok: true; value: Omit<ImportContactRow, 'attributes'> }
+  | { ok: true; value: Omit<ImportContactRow, 'attributes' | 'line'> }
   | { ok: false; message: string } {
   const names = resolveNameForImport(picked);
   if ('error' in names) {
@@ -208,6 +210,16 @@ function normalizeImportRecord(
       ok: false,
       message:
         'Teléfono: use 9 dígitos móvil PE (982160981), E.164 sin +, o columna prefix para internacional',
+    };
+  }
+
+  if (
+    fullPhone.startsWith(DEFAULT_PE_PREFIX) &&
+    !PERU_LOCAL_MOBILE.test(fullPhone.slice(DEFAULT_PE_PREFIX.length))
+  ) {
+    return {
+      ok: false,
+      message: `Celular peruano inválido (${fullPhone}): después del 51 debe tener 9 dígitos y empezar con 9`,
     };
   }
 
@@ -256,6 +268,34 @@ function normalizeImportRecord(
       })(),
     },
   };
+}
+
+/** Separa las filas cuyo segmento no existe en su categoría (al guardar se perdería sin aviso). */
+export function splitRowsBySegmentCategory(
+  rows: ImportContactRow[],
+  segments: Array<{ slug: string; category: string }>,
+): { rows: ImportContactRow[]; errors: ImportParseError[] } {
+  const categoriesBySlug = new Map<string, string[]>();
+  for (const { slug, category } of segments) {
+    categoriesBySlug.set(slug, [...(categoriesBySlug.get(slug) ?? []), category]);
+  }
+  const valid: ImportContactRow[] = [];
+  const errors: ImportParseError[] = [];
+  for (const row of rows) {
+    const wrong = row.segments.find(
+      (slug) => !categoriesBySlug.get(slug)?.includes(row.category),
+    );
+    if (wrong === undefined) {
+      valid.push(row);
+      continue;
+    }
+    const existsIn = categoriesBySlug.get(wrong)?.join(', ') ?? 'ninguna';
+    errors.push({
+      line: row.line,
+      message: `El segmento ${wrong} no existe en la categoría ${row.category}; existe en: ${existsIn}`,
+    });
+  }
+  return { rows: valid, errors };
 }
 
 function dedupeRowsByPhone(rows: ImportContactRow[]): ImportContactRow[] {
@@ -315,7 +355,7 @@ export function parseContactCsvBuffer(
       errors.push({ line: i + 2, message: parsed.message });
       continue;
     }
-    rows.push({ ...parsed.value, attributes: picked.attributes });
+    rows.push({ ...parsed.value, line: i + 2, attributes: picked.attributes });
   }
 
   const duplicates = detectDuplicatePhones(rows);
@@ -360,7 +400,7 @@ export function parseContactXlsxBuffer(
       errors.push({ line: i + 2, message: parsed.message });
       continue;
     }
-    rows.push({ ...parsed.value, attributes: picked.attributes });
+    rows.push({ ...parsed.value, line: i + 2, attributes: picked.attributes });
   }
 
   const duplicates = detectDuplicatePhones(rows);

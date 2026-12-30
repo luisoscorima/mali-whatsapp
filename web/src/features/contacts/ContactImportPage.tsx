@@ -1,8 +1,9 @@
-import { type DragEvent, type FormEvent, useRef, useState } from 'react'
+import { type DragEvent, type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { WaBackLink } from '@/shared/ui/shell/WaBackLink'
 import { apiClient } from '../../shared/api'
 import { notify } from '@/shared/notify'
 import { useCategoryScope, withCategoryQuery } from '@/shared/area/useCategoryScope'
+import { useIntervalWhenVisible } from '@/shared/hooks/useIntervalWhenVisible'
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,8 @@ type ImportPreview = {
   ready_to_import: number
   will_update: number
   will_create: number
+  foreign_phones: number
+  foreign_phone_examples: Array<{ line: number; phone: string }>
   duplicate_emails_skipped: number
   parse_errors: number
   error_samples: Array<{ line: number; message: string }>
@@ -34,15 +37,44 @@ type ImportResult = {
   duplicate_phone_examples: string[]
 }
 
+type ImportJob = {
+  status: 'running' | 'done' | 'error'
+  filename: string
+  total: number
+  processed: number
+  result: ImportResult | null
+}
+
+const INTERRUPTED = 'La importación se interrumpió. Vuelve a subir el archivo: los contactos ya guardados no se duplican.'
+
 export function ContactImportPage() {
   const categoryScope = useCategoryScope()
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
-  const [result, setResult] = useState<ImportResult | null>(null)
+  const [job, setJob] = useState<ImportJob | null>(null)
   const [loading, setLoading] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const running = job?.status === 'running'
+  const result = job?.result ?? null
+
+  const refreshJob = useCallback(async () => {
+    const response = await apiClient.get<ImportJob | null>('/api/contacts/import/status')
+    if (!response.ok) return
+    // Sin registro en el servidor mientras aquí seguía en curso: se reinició a mitad.
+    setJob((current) =>
+      response.data ?? (current?.status === 'running' ? { ...current, status: 'error' } : current),
+    )
+  }, [])
+
+  // Al volver a la pantalla se retoma la importación en curso.
+  useEffect(() => void refreshJob(), [refreshJob])
+
+  const poll = useCallback(() => {
+    if (running) void refreshJob()
+  }, [running, refreshJob])
+  useIntervalWhenVisible(poll, 2000)
 
   const ACCEPT_TYPES = new Set([
     'text/csv',
@@ -57,7 +89,7 @@ export function ContactImportPage() {
       return
     }
     setFile(f)
-    setResult(null)
+    if (!running) setJob(null)
   }
 
   function onDrop(e: DragEvent) {
@@ -74,7 +106,6 @@ export function ContactImportPage() {
     }
 
     setLoading(true)
-    setResult(null)
 
     const formData = new FormData()
     formData.append('file', file)
@@ -99,7 +130,7 @@ export function ContactImportPage() {
     const formData = new FormData()
     formData.append('file', file)
 
-    const response = await apiClient.postFormData<ImportResult>(
+    const response = await apiClient.postFormData<ImportJob>(
       withCategoryQuery('/api/contacts/import', categoryScope.query),
       formData,
     )
@@ -110,7 +141,9 @@ export function ContactImportPage() {
       notify.error(response.error)
       return
     }
-    setResult(response.data)
+    setJob(response.data)
+    setFile(null)
+    if (inputRef.current) inputRef.current.value = ''
   }
 
   return (
@@ -124,8 +157,31 @@ export function ContactImportPage() {
         </p>
       </div>
 
+      {running ? (
+        <div className="max-w-lg space-y-2 rounded-xl border border-line bg-surface-strong p-4 text-sm">
+          <p>
+            Importando {job.filename}: {job.processed.toLocaleString('es-PE')} de{' '}
+            {job.total.toLocaleString('es-PE')}
+          </p>
+          <progress
+            className="w-full accent-accent"
+            aria-label="Avance de la importación"
+            value={job.processed}
+            max={job.total || 1}
+          />
+          <p className="text-muted">Puedes salir de esta pantalla; la importación continúa.</p>
+        </div>
+      ) : null}
+
+      {job?.status === 'error' ? (
+        <p role="alert" className="max-w-lg rounded-xl border border-line bg-surface-strong p-4 text-sm text-red-500">
+          {INTERRUPTED}
+        </p>
+      ) : null}
+
       {result ? (
         <div className="rounded-xl border border-line bg-surface-strong p-4 text-sm">
+          <p className="text-muted">{job?.filename}</p>
           <p className="text-accent">
             Importadas: {result.imported} fila(s).
             {result.errors > 0 ? ` Omitidas: ${result.errors}.` : ''}
@@ -197,7 +253,7 @@ export function ContactImportPage() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"
-            disabled={loading || !file}
+            disabled={loading || running || !file}
             className="rounded-lg bg-accent px-4 py-2 text-sm text-white disabled:opacity-60"
           >
             {loading ? 'Analizando…' : 'Analizar archivo'}
@@ -215,7 +271,7 @@ export function ContactImportPage() {
         Columnas: <code className="font-mono">name</code>,{' '}
         <code className="font-mono">last_name</code> (o apellido, opcional),{' '}
         <code className="font-mono">phone</code>, <code className="font-mono">segment</code>.
-        Opcional: <code className="font-mono">category</code> (general / ca / ep),{' '}
+        Opcional: <code className="font-mono">category</code> (general / ca / ep / norte / centro / sur),{' '}
         <code className="font-mono">email</code> (o correo/mail),{' '}
         <code className="font-mono">dni</code> (o documento),{' '}
         <code className="font-mono">prefix</code> y columnas extra como atributos
@@ -238,6 +294,24 @@ export function ContactImportPage() {
                   <p>• {preview.will_create} nuevo(s)</p>
                   <p>• {preview.will_update} existente(s) a actualizar</p>
                 </div>
+
+                {preview.foreign_phones > 0 ? (
+                  <div role="alert" className="space-y-1 rounded-lg border border-amber-600 p-3 text-amber-600">
+                    <p className="font-medium">
+                      ⚠ {preview.foreign_phones} número(s) no tienen el prefijo 51 (Perú)
+                    </p>
+                    <p>
+                      Es probable que sea un error, salvo que estés subiendo números internacionales.
+                      Revisa la columna prefix: al arrastrarla, Excel puede cambiar 51 por 52, 53, 54…
+                    </p>
+                    <p>
+                      Ej:{' '}
+                      {preview.foreign_phone_examples
+                        .map((item) => `línea ${item.line} (${item.phone})`)
+                        .join(', ')}
+                    </p>
+                  </div>
+                ) : null}
 
                 {preview.duplicate_emails_skipped > 0 ? (
                   <p className="text-amber-600">

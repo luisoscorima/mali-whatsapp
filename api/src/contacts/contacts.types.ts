@@ -119,10 +119,21 @@ export type ContactsImportResult = {
   duplicate_phone_examples: string[];
 };
 
+export type ContactsImportJob = {
+  status: 'running' | 'done' | 'error';
+  filename: string;
+  total: number;
+  processed: number;
+  result: ContactsImportResult | null;
+};
+
 export type ContactsImportPreview = {
   ready_to_import: number;
   will_update: number;
   will_create: number;
+  /** Teléfonos que no empiezan con 51: internacionales o columna prefix mal arrastrada en Excel. */
+  foreign_phones: number;
+  foreign_phone_examples: Array<{ line: number; phone: string }>;
   duplicate_emails_skipped: number;
   parse_errors: number;
   error_samples: Array<{ line: number; message: string }>;

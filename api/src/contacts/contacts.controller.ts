@@ -36,8 +36,8 @@ import { ContactsService } from './contacts.service';
 import type {
   ContactDetail,
   ContactsFilterOptions,
+  ContactsImportJob,
   ContactsImportPreview,
-  ContactsImportResult,
   ContactsListResult,
   ContactSummary,
 } from './contacts.types';
@@ -96,6 +96,12 @@ export class ContactsController {
     res.send(buffer);
   }
 
+  @Get('import/status')
+  importStatus(@CurrentUser() user: AuthUser): ApiResponse<ContactsImportJob | null> {
+    assertCanImportContacts(user);
+    return { ok: true, data: this.contactsService.getImportJob(user.id) };
+  }
+
   @Post('import/preview')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -133,7 +139,7 @@ export class ContactsController {
     @CurrentUser() user: AuthUser,
     @UploadedFile() file: { buffer: Buffer; originalname: string } | undefined,
     @Query('category') category?: string | string[],
-  ): Promise<ApiResponse<ContactsImportResult>> {
+  ): Promise<ApiResponse<ContactsImportJob>> {
     assertCanImportContacts(user);
     if (!file?.buffer?.length) {
       throw new BadRequestException('Selecciona un archivo CSV o Excel');
@@ -141,7 +147,7 @@ export class ContactsController {
     if (!isImportFileName(file.originalname ?? '')) {
       throw new BadRequestException('Solo archivos .csv o .xlsx');
     }
-    const data = await this.contactsService.importFromBuffer(
+    const data = await this.contactsService.startImport(
       user,
       file.buffer,
       file.originalname,
