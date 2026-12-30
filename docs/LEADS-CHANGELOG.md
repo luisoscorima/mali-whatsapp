@@ -2,7 +2,13 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
-## 2026-12-30 — MALI ONE sabe quién ya escribió en un ciclo cerrado (local, sin commit)
+## 2026-12-30 — «Ver períodos anteriores» en «Reportar pago» (local, sin commit)
+
+- MALI ONE entrega también los horarios de SIGE terminados desde el mes anterior, para pagos tardíos y correcciones. Aquí están ocultos hasta pulsar «Ver períodos anteriores» y salen con «(ya terminó)», sin vacantes. Se pueden elegir aunque estén llenos; los vigentes llenos siguen bloqueados.
+- Un borrador o una corrección con un horario terminado lo muestra sin pedirlo.
+- `InboxPurchaseFields.tsx`. Sin API ni migración. **Publicar antes que MALI ONE:** la versión anterior los mostraría sin ocultar.
+
+## 2026-12-30 — MALI ONE sabe quién ya escribió en un ciclo cerrado (publicado el 30/12)
 
 - `GET /api/crm/education/cycles/:id/history` suma `replies`: correo y última fecha de cada asesor que escribió por las líneas del programa del ciclo, desde 24 horas antes de su inicio. No cuentan el bot ni los masivos.
 - Vale también para ciclos ya cerrados aquí: el aviso único del 23/12 solo cubrió los abiertos, y MALI ONE llegó a pasar a otra persona un lead ya contactado.

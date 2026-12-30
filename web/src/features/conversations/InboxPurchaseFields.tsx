@@ -22,6 +22,7 @@ export type Purchase = { label: string; body: { lines: object[] } | { item: obje
 
 const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
 const scheduleOf = (row: Offer) => [row.edad, row.horario, row.periodo].filter(Boolean).join(' · ')
+const ended = (row: Offer) => row.fechaFin < limaToday()
 const same = (a?: string | null, b?: string | null) => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase())
 /** Meses pagados que aún no tienen curso en SIGE (Oportunidad Única): MALI ONE los recibe como la línea `meses:<n>`. */
 const MAX_PENDING_MONTHS = 11
@@ -95,19 +96,26 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
 
   const [sedeId, setSedeId] = useState(options.sedes.find(row =>
     same(row.nombre, before?.sede ?? interestSede) || (!before && same(row.slug, interestSede)))?.id ?? '')
-  const [offers, setOffers] = useState<Offer[]>()
+  const [allOffers, setAllOffers] = useState<Offer[]>()
+  /** Los horarios que ya terminaron están ocultos hasta pedirlos. */
+  const [showPast, setShowPast] = useState(false)
   const [failed, setFailed] = useState(false)
   const [syncedAt, setSyncedAt] = useState<string | null>(null)
   const [periods, setPeriods] = useState<string[]>([])
   const [courseId, setCourseId] = useState('')
   const [cart, setCart] = useState<Offer[]>([])
+  // Un borrador o una corrección con un período terminado lo muestra sin pedirlo.
+  const withPast = showPast || cart.some(ended) || periods.some(name => !allOffers?.some(row => row.periodo === name && !ended(row)))
+  const offers = withPast ? allOffers : allOffers?.filter(row => !ended(row))
   /** Cursos reportados o del borrador que no volvieron: sin vacantes o cambiados en SIGE. */
   const [lost, setLost] = useState<SoldItem[]>([])
   const [schedule, setSchedule] = useState(before?.schedule ?? '')
   const isKept = (row: Offer) => kept.some(item => item.catalogRef === `curso:${row.cursoId}` && item.schedule === scheduleOf(row))
+  /** Terminado: un pago tardío entra aunque esté lleno. */
+  const selectable = (row: Offer) => row.libres > 0 || ended(row) || isKept(row)
   const [months, setMonths] = useState(String(reported.map(item => pendingMonths(item.catalogRef)).find(Boolean) ?? ''))
   useEffect(() => {
-    setOffers(undefined); setFailed(false); setPeriods([]); setCourseId(''); setCart([]); setLost([])
+    setAllOffers(undefined); setShowPast(false); setFailed(false); setPeriods([]); setCourseId(''); setCart([]); setLost([])
     if (line !== 'ca' || !sedeId) return
     let active = true
     void apiClient.post<{ items: Offer[]; syncedAt: string | null }>('/api/leads/payments/options', { waCycleId: cycleId, sede_id: sedeId })
@@ -115,15 +123,15 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
         if (!active) return
         if (!result.ok) { setFailed(true); return }
         const found = result.data.items.filter(row => row.cursoId)
-        const prefilled = found.filter(row => (row.libres > 0 || isKept(row))
+        const prefilled = found.filter(row => selectable(row)
           && reported.some(item => item.catalogRef === `curso:${row.cursoId}` && item.schedule === scheduleOf(row)))
-        setOffers(found)
+        setAllOffers(found)
         setSyncedAt(result.data.syncedAt)
         setCart(prefilled)
         const sedeName = options.sedes.find(row => row.id === sedeId)?.nombre
         if (found.length) setLost(reported.filter(item => item.catalogRef.startsWith('curso:') && (!item.sede || same(item.sede, sedeName))
           && !prefilled.some(row => item.catalogRef === `curso:${row.cursoId}` && item.schedule === scheduleOf(row))))
-        const first = defaultPeriod(found, limaToday())
+        const first = defaultPeriod(found.filter(row => !ended(row)), limaToday())
         setPeriods([...new Set(prefilled.length ? prefilled.map(row => row.periodo) : first ? [first] : [])])
       }).catch(() => { if (active) setFailed(true) })
     return () => { active = false }
@@ -143,14 +151,14 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   const otherAges = schedules.filter(row => !forAge(row))
   const scheduleCard = (row: Offer) => {
     const chosen = cart.some(item => item.id === row.id)
-    const open = row.libres > 0 || isKept(row)
+    const open = selectable(row)
     return <label key={row.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${chosen ? 'border-accent bg-accent/10' : 'border-line'} ${open ? '' : 'opacity-60'}`}>
       <input type="checkbox" className="mt-1" checked={chosen} disabled={!open}
         onChange={() => setCart(chosen ? cart.filter(item => item.id !== row.id) : [...cart, row])} />
       <span>
         <span className="block font-medium">{row.edad ?? 'Todas las edades'}{periods.length > 1 ? ` · ${row.periodo}` : ''}</span>
         <span className="block">{row.horario}</span>
-        <span className="muted block text-xs">Del {row.fechaInicio} al {row.fechaFin} · {row.libres > 0 ? `${row.libres} vacantes` : open ? 'Llena, pero ya la reportaste' : 'Llena'}</span>
+        <span className="muted block text-xs">Del {row.fechaInicio} al {row.fechaFin}{ended(row) ? ' (ya terminó)' : ` · ${row.libres > 0 ? `${row.libres} vacantes` : open ? 'Llena, pero ya la reportaste' : 'Llena'}`}</span>
       </span>
     </label>
   }
@@ -240,18 +248,17 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
       <Pick label="Sede" value={sedeId} onChange={id => void changeSede(id)} options={options.sedes.map(row => [row.id, row.sige_nombre || row.nombre])} />
       {failed && <p role="alert" className="text-sm">No se pudieron cargar los horarios de MALI ONE. Vuelve a elegir la sede.</p>}
       {sedeId && !offers && !failed && <p role="status" className="text-sm">Cargando horarios…</p>}
-      {Boolean(offers?.length) && <>
-        <fieldset className="text-sm">
-          <legend>Períodos (puedes marcar varios)</legend>
-          <div className="flex flex-wrap gap-3">
-            {[...new Set(offers?.map(row => row.periodo))].map(name => <label key={name} className="flex items-center gap-2">
-              <input type="checkbox" checked={periods.includes(name)}
-                onChange={event => setPeriods(event.target.checked ? [...periods, name] : periods.filter(value => value !== name))} /> {name}
-            </label>)}
-          </div>
-        </fieldset>
-        <Pick label="Curso" value={courseId} onChange={setCourseId} options={courses} />
-      </>}
+      {Boolean(offers?.length) && <fieldset className="text-sm">
+        <legend>Períodos (puedes marcar varios)</legend>
+        <div className="flex flex-wrap gap-3">
+          {[...new Set(offers?.map(row => row.periodo))].map(name => <label key={name} className="flex items-center gap-2">
+            <input type="checkbox" checked={periods.includes(name)}
+              onChange={event => setPeriods(event.target.checked ? [...periods, name] : periods.filter(value => value !== name))} /> {name}
+          </label>)}
+        </div>
+      </fieldset>}
+      {!withPast && allOffers?.some(ended) && <button type="button" className="rounded-lg border border-line px-3 py-1.5 text-sm" onClick={() => setShowPast(true)}>Ver períodos anteriores</button>}
+      {Boolean(offers?.length) && <Pick label="Curso" value={courseId} onChange={setCourseId} options={courses} />}
       {courseId && <fieldset className="space-y-2 text-sm">
         <legend>Horario (puedes elegir varios)</legend>
         <div className="max-h-64 space-y-2 overflow-y-auto">
@@ -261,7 +268,7 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
             <div className="mt-2 space-y-2">{otherAges.map(scheduleCard)}</div>
           </details>}
         </div>
-        {syncedAt && <p className="muted text-xs">
+        {syncedAt && schedules.some(row => !ended(row)) && <p className="muted text-xs">
           Vacantes según SIGE al {new Date(syncedAt).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Lima' })}</p>}
       </fieldset>}
       {cart.length > 0 && <ul className="space-y-1 text-sm" aria-label="En este pago">
