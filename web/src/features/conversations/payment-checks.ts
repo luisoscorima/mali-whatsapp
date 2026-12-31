@@ -22,10 +22,6 @@ export function paymentCodeField(method: string, code = '') {
   }
 }
 
-/** Medios sin operación propia: en tarjeta SIGE guarda los 4 últimos dígitos, que se repiten entre clientes. */
-export const hasUniqueOperation = (method: string) =>
-  Boolean(method) && !['tarjeta', 'efectivo', 'beca', 'dscto_planilla'].includes(method)
-
 /** Cursos del pago en un solo período que SIGE también ofrece después: suele faltar el segundo mes. */
 export function singlePeriodWarnings<T extends {
   cursoId: string | null; curso: string; edad: string | null; periodo: string; fechaInicio: string; libres: number

@@ -2,6 +2,22 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-30 — «Reportar pago» por partes (local, sin commit)
+
+- El formulario va en cajas con icono: Alumno, Qué compra, Pago, Boleta o factura y Nota para Caja, en el mismo orden que MALI ONE. «¿Qué paga este voucher?» son tarjetas, no una lista desplegable. Mismos datos y validaciones.
+- `PaymentSection.tsx` (nuevo), `InboxAssociatePaymentDialog.tsx`, `InboxPurchaseFields.tsx`. Sin API ni migración.
+
+## 2026-12-30 — Alerta de número ya usado: igual para todos los medios y con confirmación (local, sin commit)
+
+- Si un N° de operación ya está en una boleta, sale una alerta con la boleta, el nombre y el importe (el texto lo arma MALI ONE: **publicar después**), y al enviar pide confirmar con «Aceptar» o «Cancelar». No bloquea.
+- Antes se saltaba tarjeta, efectivo, beca y planilla, y solo miraba el primer voucher. Ahora mira todos. `InboxAssociatePaymentDialog.tsx`. Sin migración.
+
+## 2026-12-30 — «Reportar pago» pregunta qué paga el voucher (local, sin commit)
+
+- Si el ciclo ya tiene otro pago, el asesor elige: parte de una compra que aún no tiene boleta (se suma a la misma fila de Caja), el saldo de una compra con boleta, o una compra nueva. Antes decía «Reportar otro pago» y MALI ONE lo adivinaba por el curso.
+- Un pago de varios alumnos se corrige en MALI ONE: aquí sale el enlace a su ficha.
+- `InboxAssociatePaymentDialog.tsx`; `POST payments/associate` acepta `newPurchase` y lo pasa a MALI ONE. Sin migración. **Publicar después de MALI ONE.**
+
 ## 2026-12-30 — «Ver períodos anteriores» en «Reportar pago» (local, sin commit)
 
 - MALI ONE entrega también los horarios de SIGE terminados desde el mes anterior, para pagos tardíos y correcciones. Aquí están ocultos hasta pulsar «Ver períodos anteriores» y salen con «(ya terminó)», sin vacantes. Se pueden elegir aunque estén llenos; los vigentes llenos siguen bloqueados.

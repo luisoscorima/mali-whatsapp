@@ -1,7 +1,8 @@
-import { Pencil, Trash2 } from 'lucide-react'
+import { GraduationCap, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { apiClient } from '@/shared/api'
 import { courseStart, courseStartOptions, defaultPeriod, singlePeriodWarnings } from './payment-checks'
+import { PaymentSection } from './PaymentSection'
 import { scheduleAgeWarning } from './schedule-age'
 
 export type SoldItem = { catalogRef: string; schedule?: string; sede?: string; version?: string; modality?: string }
@@ -200,8 +201,8 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
   const key = JSON.stringify(purchase)
   useEffect(() => onChange(JSON.parse(key) as Purchase), [key])
 
-  return <fieldset className="space-y-3 rounded-lg border p-3" disabled={disabled}>
-    <legend className="px-1 text-sm font-medium">Qué compra</legend>
+  return <PaymentSection Icon={GraduationCap} title="Qué compra"><fieldset className="space-y-3" disabled={disabled}>
+    <legend className="sr-only">Qué compra</legend>
     {category !== 'ca' && category !== 'ep' && <Pick label="Línea" value={line} onChange={setLine}
       options={[['ca', 'Cursos de Arte'], ['ep', 'Extensión Profesional']]} />}
     {line === 'ep' && <>
@@ -271,9 +272,9 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
         {syncedAt && schedules.some(row => !ended(row)) && <p className="muted text-xs">
           Vacantes según SIGE al {new Date(syncedAt).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Lima' })}</p>}
       </fieldset>}
-      {cart.length > 0 && <ul className="space-y-1 text-sm" aria-label="En este pago">
-        {cart.map(row => <li key={row.id} className="flex items-center justify-between gap-2">
-          <span>{row.curso} · {scheduleOf(row)}</span>
+      {cart.length > 0 && <ul className="divide-y divide-line rounded-lg border border-line px-3 text-sm" aria-label="En este pago">
+        {cart.map(row => <li key={row.id} className="flex items-center justify-between gap-2 py-2">
+          <span><span className="block font-medium">{row.curso}</span><span className="block text-xs text-muted">{scheduleOf(row)}</span></span>
           <button type="button" className="rounded-md border border-line p-1.5 text-red-600" aria-label={`Quitar ${row.curso}`}
             onClick={() => setCart(cart.filter(item => item.id !== row.id))}><Trash2 size={16} /></button>
         </li>)}
@@ -300,9 +301,9 @@ export function InboxPurchaseFields({ cycleId, category, interestCourse, interes
       </>}
       {(cart.length > 0 || manual) && <label className="block text-sm">Meses por programar (opcional)
         <input className={field} type="number" min={1} max={MAX_PENDING_MONTHS} step={1} value={months} onChange={event => setMonths(event.target.value)} />
-        <span className="text-xs text-muted">Meses que el cliente ya paga y todavía no tienen curso en SIGE. No cuentes los cursos elegidos. Caja los boletea aparte, como Oportunidad Única.</span>
+        <span className="text-xs text-muted">Pagados, pero aún sin curso. No cuentes los elegidos arriba. Llevan su propia boleta.</span>
         {monthsInvalid && <span role="alert" className="block text-bad">Escribe un número entero de 1 a {MAX_PENDING_MONTHS}.</span>}
       </label>}
     </>}
-  </fieldset>
+  </fieldset></PaymentSection>
 }

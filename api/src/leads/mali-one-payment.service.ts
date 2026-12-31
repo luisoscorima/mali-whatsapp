@@ -145,6 +145,7 @@ export class MaliOnePaymentService {
     paidOn?: string;
     note?: string;
     correctedFromId?: string;
+    newPurchase?: boolean;
     item?: object;
     lines?: object[];
     proofImage?: string;

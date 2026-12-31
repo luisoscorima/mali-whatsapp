@@ -58,6 +58,8 @@ class PaymentOptionsDto {
 
 class AssociatePaymentDto {
   @IsOptional() @IsString() @MaxLength(120) correctedFromId?: string;
+  /** Es otra compra, aunque sea el mismo curso: ONE la pone en su propio ciclo. */
+  @IsOptional() @IsBoolean() newPurchase?: boolean;
   @IsOptional() @IsObject() item?: object;
   /** Varios horarios de una sede en un mismo pago. */
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsObject({ each: true }) lines?: object[];
@@ -729,6 +731,7 @@ export class LeadsController {
     const contact = await this.educationWorkflow.paymentContact(body.waCycleId);
     const payment = await this.maliOnePayments.associate({
       correctedFromId: body.correctedFromId,
+      newPurchase: body.newPurchase,
       item: body.item,
       lines: body.lines,
       proofImage: body.proofMessageId

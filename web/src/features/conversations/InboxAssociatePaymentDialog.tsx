@@ -1,11 +1,12 @@
-import { ExternalLink, ImagePlus, Save, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { ExternalLink, ImagePlus, MessageSquare, ReceiptText, Save, Trash2, UserRound, Wallet } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { apiClient } from '@/shared/api'
 import { readInboxDraft, writeInboxDraft } from '@/shared/api/inboxDraftStorage'
 import { notify } from '@/shared/notify'
+import { PaymentSection } from './PaymentSection'
 import { InboxPurchaseFields, type Purchase, type PurchaseOptions, type SoldItem } from './InboxPurchaseFields'
 import { ZoomableProof } from './ChatImageLightbox'
-import { hasUniqueOperation, paymentCodeField, validRuc } from './payment-checks'
+import { paymentCodeField, validRuc } from './payment-checks'
 import { useConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { RadioCard } from '@/shared/ui/RadioCard'
 import {
@@ -23,7 +24,9 @@ type EditablePayment = { id: string; amount: number; code: string; method: strin
   receipt_type?: string | null; invoice_ruc?: string | null; invoice_name?: string | null
   item: SoldItem | null; items?: SoldItem[]
   /** Todos sus vouchers, el primero incluido, y cuánto de ellos es de otros alumnos. */
-  vouchers?: { id: string; code: string | null; amount: number; method: string | null; paid_on: string | null }[]; others_amount?: number }
+  vouchers?: { id: string; code: string | null; amount: number; method: string | null; paid_on: string | null }[]; others_amount?: number
+  /** Pago de varios alumnos: se corrige completo en MALI ONE. */
+  family?: { total: number; students: { name: string }[] } | null }
 /** Voucher adicional del mismo pago. `id`: uno ya enviado; conserva su imagen si no se sube otra. */
 type ExtraVoucher = { key: string; id?: string; code: string; amount: string; method: string; paidOn: string; proof: string }
 const MAX_EXTRA_VOUCHERS = 4
@@ -52,6 +55,8 @@ type PaymentOptions = PurchaseOptions & {
   observed: EditablePayment[]
   /** Los que Caja aún no revisa: también se pueden corregir. */
   pending?: EditablePayment[]
+  /** Ya hay una compra con boleta en este ciclo. */
+  billed?: boolean
   members: { id: string; name: string }[]
   contactId: string
   /** El cliente tiene otra ficha en ONE con un ciclo abierto: coordinación lo resuelve antes de otro reporte. */
@@ -307,8 +312,19 @@ type PaymentDraft = {
   correction: string; provider: string; code: string; hits: PaymentHit[]; selectedCode: string | null
   amount: string; withoutMethod: string; note: string; items: SoldItem[] | null
   receipt?: Receipt; ruc?: string; razon?: string; paidOn?: string
-  extras?: ExtraVoucher[]; firstAmount?: string
+  extras?: ExtraVoucher[]; firstAmount?: string; intent?: Intent
 }
+/** Qué paga este voucher, si el ciclo ya tiene otro pago. Vacío: el asesor todavía no responde. */
+type Intent = '' | 'corregir' | 'voucher' | 'saldo' | 'nueva'
+const forSeveral = (report?: EditablePayment) => (report?.family?.students.length ?? 0) > 1
+/** Los números que ya están en una boleta, dichos en una línea. Si no se puede comprobar, ninguno. */
+const usedNumbers = async (cycleId: number, codes: string[]) => (await Promise.all([...new Set(codes.map(value => value.trim()))].filter(value => value.length >= 4)
+  .map(async value => {
+    const result = await apiClient.post<{ used?: { text: string } | null }>(
+      '/api/leads/payments/options', { waCycleId: cycleId, operation: value }).catch(() => null)
+    const used = result?.ok ? result.data.used : null
+    return used ? [`El N° ${value} ya está en ${used.text}`] : []
+  }))).flat()
 const draftKey = (cycleId: number) => `pago:${cycleId}`
 function readPaymentDraft(cycleId: number): PaymentDraft | null {
   try { return JSON.parse(readInboxDraft(draftKey(cycleId)) || 'null') as PaymentDraft | null } catch { return null }
@@ -341,7 +357,9 @@ export function InboxAssociatePaymentDialog({
   const [options, setOptions] = useState<PaymentOptions>()
   const [creating, setCreating] = useState(false)
   const [correction, setCorrection] = useState('')
-  function selectReport(id: string, values: PaymentOptions) {
+  const [intent, setIntent] = useState<Intent>('')
+  function selectReport(id: string, values: PaymentOptions, next: Intent = id ? 'corregir' : '') {
+    setIntent(next)
     const report = editableOf(values).find(r => r.id === id)
     setCorrection(id)
     setCode(report?.code ?? '')
@@ -349,8 +367,10 @@ export function InboxAssociatePaymentDialog({
     setWithoutMethod(report?.method ?? '')
     setPaidOn(report?.paid_on ?? '')
     const [first, ...others] = report?.vouchers ?? []
-    setExtras(others.map(row => ({ key: row.id, id: row.id, code: row.code ?? '', amount: String(row.amount), method: row.method ?? '', paidOn: row.paid_on ?? '', proof: '' })))
-    setFirstAmount(others.length ? String(first.amount) : '')
+    // Otro voucher de la misma compra: se suma a los que ya envió.
+    const added = next === 'voucher' ? [{ key: crypto.randomUUID(), code: '', amount: '', method: report?.method ?? '', paidOn: '', proof: '' }] : []
+    setExtras([...others.map(row => ({ key: row.id, id: row.id, code: row.code ?? '', amount: String(row.amount), method: row.method ?? '', paidOn: row.paid_on ?? '', proof: '' })), ...added])
+    setFirstAmount(first && others.length + added.length ? String(first.amount) : '')
     // Al corregir se conserva el comprobante que se reportó.
     const invoice = report?.receipt_type === 'factura'
     setReceipt(invoice ? 'factura' : report?.invoice_name ? 'cliente' : 'alumno')
@@ -411,7 +431,7 @@ export function InboxAssociatePaymentDialog({
       // Borrador de esta sesión: vuelve si su pago observado sigue (o era otro pago).
       const draft = readPaymentDraft(cycleId)
       if (draft && (!draft.correction || editableOf(values).some(r => r.id === draft.correction))) {
-        setCorrection(draft.correction); setProvider(draft.provider); setCode(draft.code); setHits(draft.hits)
+        setCorrection(draft.correction); setIntent(draft.intent === 'saldo' && !values.billed ? '' : draft.intent ?? (draft.correction ? 'corregir' : '')); setProvider(draft.provider); setCode(draft.code); setHits(draft.hits)
         setSelectedCode(draft.selectedCode); setAmount(draft.amount); setWithoutMethod(draft.withoutMethod)
         setReceipt(draft.receipt ?? 'alumno'); setRuc(draft.ruc ?? ''); setRazon(draft.razon ?? '')
         setNote(draft.note); setPaidOn(draft.paidOn ?? ''); setExtras(draft.extras ?? []); setFirstAmount(draft.firstAmount ?? ''); setDraftItems(draft.items); setRestored(true)
@@ -437,7 +457,7 @@ export function InboxAssociatePaymentDialog({
   const [paidOn, setPaidOn] = useState('')
   const [note, setNote] = useState('')
   /** Código ya terminado de escribir y la boleta de SIGE que lo usa, si hay. */
-  const [checked, setChecked] = useState<{ code: string; used: { receipt: string; date: string } | null }>({ code: '', used: null })
+  const [checked, setChecked] = useState<{ code: string; used: string[] }>({ code: '', used: [] })
   const [receipt, setReceipt] = useState<Receipt>('alumno')
   const [ruc, setRuc] = useState('')
   const [razon, setRazon] = useState('')
@@ -448,8 +468,13 @@ export function InboxAssociatePaymentDialog({
   /** Los demás vouchers del pago y, si hay, el importe del primero. */
   const [extras, setExtras] = useState<ExtraVoucher[]>([])
   const [firstAmount, setFirstAmount] = useState('')
-  const setExtra = (key: string, change: Partial<ExtraVoucher>) =>
-    setExtras(rows => rows.map(row => row.key === key ? { ...row, ...change } : row))
+  /** Otro voucher de la misma compra: el pago crece con él. */
+  const changeExtras = (rows: ExtraVoucher[]) => {
+    setExtras(rows)
+    const before = intent === 'voucher' && editableOf(options).find(r => r.id === correction)
+    if (before) setAmount(String((cents(before.amount) + rows.reduce((sum, row) => sum + (row.id ? 0 : cents(row.amount)), 0)) / 100))
+  }
+  const setExtra = (key: string, change: Partial<ExtraVoucher>) => changeExtras(extras.map(row => row.key === key ? { ...row, ...change } : row))
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!open) {
@@ -482,26 +507,25 @@ export function InboxAssociatePaymentDialog({
     const items = purchase?.items ?? draftItems
     const filled = code.trim() || amount.trim() || note.trim() || ruc || razon.trim() || items?.length
     writeInboxDraft(draftKey(cycleId), filled ? JSON.stringify({
-      correction, provider, code, hits, selectedCode, amount, withoutMethod, note, items, receipt, ruc, razon, paidOn,
+      correction, intent, provider, code, hits, selectedCode, amount, withoutMethod, note, items, receipt, ruc, razon, paidOn,
       extras: extras.map(row => ({ ...row, proof: '' })), firstAmount,
     } satisfies PaymentDraft) : '')
-  }, [open, cycleId, correction, provider, code, hits, selectedCode, amount, withoutMethod, note, purchase, draftItems, receipt, ruc, razon, paidOn, extras, firstAmount])
+  }, [open, cycleId, correction, intent, provider, code, hits, selectedCode, amount, withoutMethod, note, purchase, draftItems, receipt, ruc, razon, paidOn, extras, firstAmount])
   useEffect(() => { if (purchase) setDraftItems(null) }, [purchase])
 
   // Los avisos del código esperan a que termine de escribirlo.
+  const codesKey = [code, ...extras.map(row => row.code)].join('|')
   useEffect(() => {
     const value = code.trim()
-    setChecked({ code: '', used: null })
-    if (!open || !withoutMethod || value.length < 4) return
+    setChecked({ code: '', used: [] })
+    if (!open || !withoutMethod) return
     let active = true
     const timer = setTimeout(() => {
-      setChecked({ code: value, used: null })
-      if (hasUniqueOperation(withoutMethod)) void apiClient.post<{ used?: { receipt: string; date: string } | null }>(
-        '/api/leads/payments/options', { waCycleId: cycleId, operation: value },
-      ).then(result => { if (active && result.ok) setChecked({ code: value, used: result.data.used ?? null }) }).catch(() => undefined)
+      if (value.length >= 4) setChecked({ code: value, used: [] })
+      void usedNumbers(cycleId, codesKey.split('|')).then(used => { if (active && used.length) setChecked(current => ({ ...current, used })) })
     }, 600)
     return () => { active = false; clearTimeout(timer) }
-  }, [open, cycleId, code, withoutMethod])
+  }, [open, cycleId, code, codesKey, withoutMethod])
 
   function discardDraft() {
     writeInboxDraft(draftKey(cycleId), '')
@@ -596,6 +620,10 @@ export function InboxAssociatePaymentDialog({
     }
     setBusy(true)
     try {
+      const used = await usedNumbers(cycleId, [transactionCode, ...extras.map(row => row.code)])
+      if (used.length && !await confirm({
+        title: '¿Estás seguro de continuar?', description: `${used.join(' ')} Continúa solo si el número es correcto.`, confirmLabel: 'Aceptar', cancelLabel: 'Cancelar',
+      })) return
       const res = await apiClient.post<{ payment?: { own_cycle?: boolean } }>('/api/leads/payments/associate', {
         waCycleId: cycleId,
         participantId: data?.participantId,
@@ -603,6 +631,7 @@ export function InboxAssociatePaymentDialog({
         amountAgreed,
         transactionCode: transactionCode || undefined,
         correctedFromId: correction || undefined,
+        newPurchase: intent === 'nueva' || undefined,
         proofMessageId,
         proofImage: proofMessageId ? undefined : base64Of(upload),
         ...(extras.length || (observed?.vouchers?.length ?? 0) > 1 ? { vouchers: extras.map(row => ({
@@ -670,7 +699,10 @@ export function InboxAssociatePaymentDialog({
   ].filter(Boolean).map(text => `${text} del voucher ${index + 2}`))].filter(Boolean) : []
   const vouchersDiffer = extras.length > 0 && !vouchersMissing.length && cents(deposit) !== cents(paidSum)
   const heavy = [upload, ...extras.map(row => row.proof)].reduce((size, image) => size + image.length, 0) > MAX_IMAGES_LENGTH
-  const canSubmit = receiptReady && !vouchersMissing.length && !vouchersDiffer && !heavy && (!manual || (Boolean(paidOn) && !futureDate)) && !duplicateNotice && Boolean(purchase && !purchase.pending && !creating && (!proofUrl || proofMessageId)) &&
+  /** Con otro pago en el ciclo hay que decir qué paga este voucher; uno de varios alumnos se corrige en ONE. */
+  const asks = Boolean(options && (editableOf(options).length || options.billed))
+  const several = forSeveral(observed)
+  const canSubmit = (!asks || Boolean(intent)) && !several && receiptReady && !vouchersMissing.length && !vouchersDiffer && !heavy && (!manual || (Boolean(paidOn) && !futureDate)) && !duplicateNotice && Boolean(purchase && !purchase.pending && !creating && (!proofUrl || proofMessageId)) &&
     Number(amount) > 0 &&
     (SHOW_TREASURY_SEARCH || Boolean(withoutMethod)) &&
     (Boolean(selectedCode) || code.trim().length >= 4)
@@ -678,6 +710,7 @@ export function InboxAssociatePaymentDialog({
   const codeField = paymentCodeField(withoutMethod, checked.code)
   /** Lo que falta, para no dejar el botón bloqueado sin decir por qué. */
   const missing = [
+    asks && !intent && 'decir qué paga este voucher', several && 'corregirlo en MALI ONE: es de varios alumnos',
     (!purchase || purchase.pending) && 'completar qué compra', !(Number(amount) > 0) && 'el importe',
     !receiptReady && (receipt === 'factura' ? 'un RUC válido y la razón social' : 'los datos del cliente para la boleta'),
     !SHOW_TREASURY_SEARCH && !withoutMethod && 'el medio de pago',
@@ -685,8 +718,6 @@ export function InboxAssociatePaymentDialog({
     manual && (!paidOn ? 'la fecha del pago' : futureDate && 'corregir la fecha del pago'),
     ...vouchersMissing, vouchersDiffer && 'que los vouchers sumen lo mismo que el pago', heavy && 'imágenes más livianas (juntas pasan de 18 MB)',
   ].filter(Boolean).join(', ')
-  const usedWarning = checked.used && `SIGE ya tiene esa operación en ${checked.used.receipt} (${checked.used.date.split('-').reverse().join('/')}). `
-    + 'Revisa el número. Si es correcto, envíalo y explícalo en «Nota para Caja».'
   const preview = proofUrl || upload
   const reference = (referenceText || preview) && (
     <aside className="grid min-w-0 gap-3 md:sticky md:top-0 md:max-h-[60vh] md:overflow-y-auto">
@@ -709,9 +740,9 @@ export function InboxAssociatePaymentDialog({
   const field = 'w-full rounded-lg border bg-transparent px-3 py-2 text-sm'
   const crmUrl = import.meta.env.VITE_MALI_ONE_CRM_URL?.trim()
   const oneUrl = crmUrl && /^https?:\/\//i.test(crmUrl) ? crmUrl : null
-  const family = <div className="space-y-2 text-sm">
+  const family = <PaymentSection Icon={UserRound} title="Alumno">
     {duplicateNotice && <p role="alert" className="rounded-lg border border-red-500 p-2">{duplicateNotice}</p>}
-    <label>Alumno de este pago *
+    <label className="block">Alumno de este pago *
       <select className={field} disabled={busy || Boolean(cycle?.closed_at || cycle?.payment_review_pending)}
         value={creating ? 'new' : data?.participantId} onChange={event => {
           const id = event.target.value
@@ -726,16 +757,16 @@ export function InboxAssociatePaymentDialog({
       </select>
     </label>
     {!(cycle?.closed_at || cycle?.payment_review_pending) && <p className="text-xs text-muted">
-      Solo uno: si eliges otro, reemplaza al actual, no se suma. ¿Pagan dos o más?{' '}
+      Si eliges otro, reemplaza al actual. ¿Pagan dos o más?{' '}
       {cycle?.ficha_url ?? oneUrl ? <a href={cycle?.ficha_url ?? oneUrl ?? ''} target="_blank" rel="noopener noreferrer" className="font-medium text-accent underline">Repórtalo en MALI ONE</a> : 'Repórtalo en MALI ONE'}.
     </p>}
     {(cycle?.closed_at || cycle?.payment_review_pending) && <p role="status" className="text-xs text-muted">
       {cycle.closed_at ? 'Este ciclo está cerrado' : 'Este ciclo tiene un pago en revisión de Caja'}: no se cambia su participante.
-      Para otro alumno o curso, usa «Otro curso o alumno» en la ficha de MALI ONE.{' '}
+      Para otro alumno o curso, usa «Reportar pago» en la ficha de MALI ONE.{' '}
       {oneUrl && <a href={oneUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-accent underline">Abrir MALI ONE</a>}
     </p>}
     {confirmDialog}
-  </div>
+  </PaymentSection>
   const values = data?.values ?? {}
   const unsaved = readStudentDraft(cycleId)
   const typed = Boolean(unsaved._new) === creating ? unsaved : {}
@@ -857,9 +888,7 @@ export function InboxAssociatePaymentDialog({
         <DialogHeader>
           <DialogTitle>Reportar pago</DialogTitle>
           <DialogDescription>
-            Reporta el pago sin salir del chat
-            {contactLabel ? ` · ${contactLabel}` : ''}. Ciclo #{cycleId}. Caja
-            lo valida en MALI ONE.
+            {contactLabel ? `${contactLabel} · ` : ''}Ciclo #{cycleId}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className={layout}>
@@ -870,13 +899,22 @@ export function InboxAssociatePaymentDialog({
             Se recuperó lo que llenaste en esta sesión (la imagen no se guarda).{' '}
             <button type="button" className="font-medium text-accent underline" disabled={busy} onClick={discardDraft}>Descartar borrador</button>
           </p>}
-          {options && editableOf(options).length > 0 && <label className="block text-sm">¿Qué pago?
-            <select className={field} value={correction} disabled={busy} onChange={event => { setDraftItems(null); selectReport(event.target.value, options) }}>
-              {options.observed.map(r => <option key={r.id} value={r.id}>Corregir lo observado: {r.code} · S/ {r.amount} · {r.note}</option>)}
-              {options.pending?.map(r => <option key={r.id} value={r.id}>Corregir el que está en Caja: {r.code} · S/ {r.amount}</option>)}
-              <option value="">Reportar otro pago</option>
-            </select>
-          </label>}
+          {options && asks && <PaymentSection Icon={Wallet} title="¿Qué paga este voucher? *">
+            <div className="grid gap-2">
+              {([
+                ...editableOf(options).filter(r => !forSeveral(r)).map(r => [`voucher:${r.id}`, `Parte de la compra de S/ ${r.amount}`, `Aún sin boleta · ${r.code}`]),
+                ...(options.billed ? [['saldo:', 'El saldo de una compra con boleta', '']] : []),
+                ['nueva:', 'Una compra nueva', 'Aunque sea el mismo curso'],
+                ...options.observed.map(r => [`corregir:${r.id}`, `Corregir lo observado · S/ ${r.amount}`, `${r.code} · ${r.note ?? ''}`]),
+                ...(options.pending ?? []).map(r => [`corregir:${r.id}`, `Corregir el que está en Caja · S/ ${r.amount}`, r.code]),
+              ]).map(([value, label, hint]) => <Fragment key={value}>{choice('intent', label, hint, `${intent}:${correction}` === value, () => {
+                const [next, id = ''] = value.split(':')
+                setDraftItems(null); selectReport(id, options, next as Intent)
+              })}</Fragment>)}
+            </div>
+          </PaymentSection>}
+          {several && <p role="status" className="rounded-lg border border-line p-3 text-sm">Este pago es de {observed!.family!.students.length} alumnos: se corrige completo en MALI ONE, en Pagos.{' '}
+            {(cycle?.ficha_url ?? oneUrl) && <a className="font-medium text-accent underline" href={(cycle?.ficha_url ?? oneUrl)!} target="_blank" rel="noopener noreferrer">Abrir la ficha</a>}</p>}
           {inCaja && <p role="status" className="text-xs text-muted">Caja aún no lo revisa: lo que envíes reemplaza al reporte anterior. Para descartarlo, abre la ficha en MALI ONE.</p>}
           {observed && !inCaja && <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm">
             <p className="text-xs text-muted">Caja observó este pago</p>
@@ -887,6 +925,7 @@ export function InboxAssociatePaymentDialog({
             student={{ name: cycle.payment_data.participant ?? cycle.payment_data.values?.name ?? null, birthDate: cycle.payment_data.values?.birthDate }} onChange={setPurchase}
             reported={draftItems ?? observed?.items ?? (observed?.item ? [observed.item] : [])}
             kept={observed?.items ?? (observed?.item ? [observed.item] : [])} confirm={confirm} />}
+          <PaymentSection Icon={Wallet} title="Pago">
           {proofUrl ? (
             <p className="text-sm">Comprobante adjunto · toca la imagen para ampliarla</p>
           ) : (
@@ -918,42 +957,6 @@ export function InboxAssociatePaymentDialog({
               onChange={(e) => setAmount(e.target.value)}
             />
           </label>
-          <fieldset className="space-y-2 text-sm">
-            <legend className="font-medium">Comprobante de Caja *</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {choice('receipt', 'Boleta', '', receipt !== 'factura', () => { if (receipt === 'factura') setReceipt('alumno') })}
-              {choice('receipt', 'Factura', '', receipt === 'factura', () => setReceipt('factura'))}
-            </div>
-          </fieldset>
-          {receipt !== 'factura' && hasOtherStudent && <fieldset className="space-y-2 text-sm">
-            <legend className="font-medium">¿A nombre de quién? *</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {choice('receipt-holder', participant, 'Alumno', !toClient, () => setReceipt('alumno'))}
-              {choice('receipt-holder', clientName, 'Cliente', toClient, () => setReceipt('cliente'))}
-            </div>
-          </fieldset>}
-          {toClient && <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
-            <p>A nombre de <strong>{clientName}</strong>
-              {!holderMissing.documentId && ` · ${data?.contact?.documentId}`}</p>
-            {([['name', 'Nombres'], ['lastName', 'Apellidos'], ['documentId', 'Documento']] as const).filter(([key]) => holderMissing[key])
-              .map(([key, label]) => <label key={key} className="block">{label} del cliente *
-                <input className={`${field} invalid:border-red-500`} required disabled={busy} value={holder[key]}
-                  pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined} maxLength={key === 'documentId' ? 12 : 150}
-                  onChange={event => setHolder(current => ({ ...current, [key]: event.target.value }))} />
-              </label>)}
-            <p className="text-xs text-muted">Si un dato está mal, corrígelo en la ficha del cliente en MALI ONE.</p>
-          </div>}
-          {receipt === 'factura' && <div className="space-y-2 text-sm">
-            <label className="block">RUC *
-              <input className={`${field} invalid:border-red-500`} required inputMode="numeric" maxLength={11} pattern="(10|15|17|20)[0-9]{9}"
-                value={ruc} disabled={busy} onChange={event => setRuc(event.target.value.replace(/\D/g, ''))} />
-              {ruc.length === 11 && !validRuc(ruc) && <span role="alert" className="text-bad">Ese RUC no es válido. Compáralo con el que dio el cliente.</span>}
-            </label>
-            <label className="block">Razón social *
-              <input className={`${field} invalid:border-red-500`} required maxLength={200} value={razon} disabled={busy}
-                onChange={event => setRazon(event.target.value)} />
-            </label>
-          </div>}
           {SHOW_TREASURY_SEARCH && <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -1001,8 +1004,11 @@ export function InboxAssociatePaymentDialog({
                 />
                 {codeField.hint && <span className="block text-xs text-muted">{codeField.hint}</span>}
               </label>
-              {[codeField.warning, usedWarning].map((text) => text
-                && <p key={text} role="status" className="text-sm text-amber-600">{text}</p>)}
+              {codeField.warning && <p role="status" className="text-sm text-amber-600">{codeField.warning}</p>}
+              {checked.used.length > 0 && <div role="alert" className="space-y-1 rounded-lg border border-amber-500/60 bg-amber-500/10 p-3 text-sm">
+                {checked.used.map(text => <p key={text} className="font-semibold text-amber-600">{text}</p>)}
+                <p>Revisa el número. Si es correcto, puedes enviarlo: explícalo en «Nota para Caja».</p>
+              </div>}
               <label className="block space-y-1 text-sm">
                 <span className="font-medium">Fecha del pago *</span>
                 <input
@@ -1040,11 +1046,11 @@ export function InboxAssociatePaymentDialog({
                   <label className="grid cursor-pointer justify-items-center gap-1 rounded-lg border-2 border-dashed border-accent/50 bg-accent-soft p-3 focus-within:ring-2 focus-within:ring-accent">
                     <span className="flex items-center gap-2 font-medium text-accent"><ImagePlus size={18} />{row.proof || row.id ? 'Cambiar imagen' : 'Subir imagen'}</span>
                     <span className="text-xs text-muted">{row.id && !row.proof ? 'Caja ya tiene la que enviaste.' : 'JPG, PNG o WebP · hasta 8 MB'}</span>
-                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => pickImage(e, proof => setExtra(row.key, { proof }))} />
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => pickImage(e, proof => setExtras(rows => rows.map(other => other.key === row.key ? { ...other, proof } : other)))} />
                   </label>
                   {row.proof && <ZoomableProof src={row.proof} alt={`Voucher ${index + 2}`} className="max-h-40" />}
                   <button type="button" className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-red-600"
-                    onClick={() => setExtras(rows => rows.filter(other => other.key !== row.key))}><Trash2 size={16} /> Quitar voucher {index + 2}</button>
+                    onClick={() => changeExtras(extras.filter(other => other.key !== row.key))}><Trash2 size={16} /> Quitar voucher {index + 2}</button>
                 </fieldset>
               })}
               {extras.length < MAX_EXTRA_VOUCHERS && <div className="space-y-1">
@@ -1052,21 +1058,11 @@ export function InboxAssociatePaymentDialog({
                   onClick={() => setExtras([...extras, { key: crypto.randomUUID(), code: '', amount: '', method: withoutMethod, paidOn: '', proof: '' }])}>
                   + Agregar otro voucher
                 </button>
-                {!extras.length && <p className="text-xs text-muted">¿Pagó con más de un voucher? Pon arriba lo que paga en total y sube aquí los demás.</p>}
+                {!extras.length && <p className="text-xs text-muted">Solo si pagó en partes o con dos medios.</p>}
               </div>}
               {extras.length > 0 && <p aria-live="polite" className={`text-sm font-medium ${vouchersDiffer ? 'text-bad' : ''}`}>
                 Los vouchers suman S/ {paidSum.toFixed(2)} · {observed?.others_amount ? 'los alumnos pagan' : 'el pago es de'} S/ {deposit.toFixed(2)}{vouchersDiffer ? '. Deben ser iguales.' : ''}
               </p>}
-              <label className="block space-y-1 text-sm">
-                <span className="font-medium">Nota para Caja</span>
-                <input
-                  className="w-full rounded-lg border border-line bg-bg px-3 py-2"
-                  value={note}
-                  disabled={busy}
-                  maxLength={500}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-              </label>
             </>
           ) : (
           <>
@@ -1153,6 +1149,57 @@ export function InboxAssociatePaymentDialog({
           ) : null}
           </>
           )}
+          </PaymentSection>
+          <PaymentSection Icon={ReceiptText} title="Boleta o factura">
+          <fieldset className="space-y-2 text-sm">
+            <legend className="sr-only">Comprobante de Caja *</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {choice('receipt', 'Boleta', '', receipt !== 'factura', () => { if (receipt === 'factura') setReceipt('alumno') })}
+              {choice('receipt', 'Factura', '', receipt === 'factura', () => setReceipt('factura'))}
+            </div>
+          </fieldset>
+          {receipt !== 'factura' && hasOtherStudent && <fieldset className="space-y-2 text-sm">
+            <legend className="font-medium">¿A nombre de quién? *</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {choice('receipt-holder', participant, 'Alumno', !toClient, () => setReceipt('alumno'))}
+              {choice('receipt-holder', clientName, 'Cliente', toClient, () => setReceipt('cliente'))}
+            </div>
+          </fieldset>}
+          {toClient && <div className="space-y-2 rounded-lg border border-line p-3 text-sm">
+            <p>A nombre de <strong>{clientName}</strong>
+              {!holderMissing.documentId && ` · ${data?.contact?.documentId}`}</p>
+            {([['name', 'Nombres'], ['lastName', 'Apellidos'], ['documentId', 'Documento']] as const).filter(([key]) => holderMissing[key])
+              .map(([key, label]) => <label key={key} className="block">{label} del cliente *
+                <input className={`${field} invalid:border-red-500`} required disabled={busy} value={holder[key]}
+                  pattern={key === 'documentId' ? '[a-zA-Z0-9]{8,12}' : undefined} maxLength={key === 'documentId' ? 12 : 150}
+                  onChange={event => setHolder(current => ({ ...current, [key]: event.target.value }))} />
+              </label>)}
+            <p className="text-xs text-muted">Si un dato está mal, corrígelo en la ficha del cliente en MALI ONE.</p>
+          </div>}
+          {receipt === 'factura' && <div className="space-y-2 text-sm">
+            <label className="block">RUC *
+              <input className={`${field} invalid:border-red-500`} required inputMode="numeric" maxLength={11} pattern="(10|15|17|20)[0-9]{9}"
+                value={ruc} disabled={busy} onChange={event => setRuc(event.target.value.replace(/\D/g, ''))} />
+              {ruc.length === 11 && !validRuc(ruc) && <span role="alert" className="text-bad">Ese RUC no es válido. Compáralo con el que dio el cliente.</span>}
+            </label>
+            <label className="block">Razón social *
+              <input className={`${field} invalid:border-red-500`} required maxLength={200} value={razon} disabled={busy}
+                onChange={event => setRazon(event.target.value)} />
+            </label>
+          </div>}
+          </PaymentSection>
+          {manual && <PaymentSection Icon={MessageSquare} title="Nota para Caja" hint="Opcional">
+              <label className="block">
+                <span className="sr-only">Nota para Caja</span>
+                <input
+                  className="w-full rounded-lg border border-line bg-bg px-3 py-2"
+                  value={note}
+                  disabled={busy}
+                  maxLength={500}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+          </PaymentSection>}
           </div>
         </DialogBody>
         <DialogFooter>
