@@ -2,6 +2,11 @@
 
 Vigente: [LEADS.md](./LEADS.md).
 
+## 2026-12-31 — Asignar desde el chat a quien ya atendió al cliente (local, sin commit)
+
+- Coordinación puede dar el chat a quien ya atendió a ese cliente, aunque no atienda la línea: MALI ONE lo comprueba y aquí se acepta (`joined`). Abre solo esos chats.
+- `conversations.service.ts`. Sin migración. **Publicar después de MALI ONE.**
+
 ## 2026-12-30 — «Reportar pago» por partes (local, sin commit)
 
 - El formulario va en cajas con icono: Alumno, Qué compra, Pago, Boleta o factura y Nota para Caja, en el mismo orden que MALI ONE. «¿Qué paga este voucher?» son tarjetas, no una lista desplegable. Mismos datos y validaciones.

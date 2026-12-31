@@ -2493,6 +2493,8 @@ export class ConversationsService {
       advisorEmail: assignee.email,
       actorEmail: user.email,
       relaxProgramCheck: true,
+      // ONE ya comprobó que puede: atiende la línea o ya había atendido al cliente.
+      joined: true,
     });
     if (!applied.changed && applied.reason && applied.reason !== 'sin_cambio') {
       throw new BadRequestException(
