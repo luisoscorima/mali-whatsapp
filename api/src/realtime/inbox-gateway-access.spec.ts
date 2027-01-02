@@ -14,7 +14,7 @@ describe('access changes on connected inbox sockets', () => {
         segmentInclude: null,
         segmentExclude: [],
       },
-    } as AuthUser;
+    } as unknown as AuthUser;
     const socket = {
       id: 'socket-1',
       connected: true,

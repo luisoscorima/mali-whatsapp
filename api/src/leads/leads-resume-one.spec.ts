@@ -12,7 +12,7 @@ describe('POST /leads/one/cycle/resume', () => {
       assignByWaCycle: jest.fn().mockResolvedValue({}),
       cycleSummary: jest.fn().mockResolvedValue({ cycle: { stage_slug: 'contactado', advisor_email: advisor, can_resume: false } }),
     };
-    const controller = Object.assign(Object.create(LeadsController.prototype) as LeadsController, {
+    const controller: LeadsController = Object.assign(Object.create(LeadsController.prototype), {
       educationWorkflow: workflow, maliOnePayments: one,
     });
     return { controller, workflow, one };
@@ -25,7 +25,7 @@ describe('POST /leads/one/cycle/resume', () => {
     expect(one.assignByWaCycle).toHaveBeenCalledWith(expect.objectContaining({
       waCycleId: 55, advisorEmail: 'ana@example.test', actorEmail: 'ana@example.test', claimOnly: true,
     }));
-    expect(result.data).toMatchObject({ cycle: { can_resume: false, stage_label: 'Contactado' } });
+    expect(result).toMatchObject({ data: { cycle: { can_resume: false, stage_label: 'Contactado' } } });
   });
 
   it('sin asesor en el chat pide asignarlo', async () => {

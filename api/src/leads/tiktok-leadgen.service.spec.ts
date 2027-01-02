@@ -1,7 +1,7 @@
 import { TikTokLeadgenService } from './tiktok-leadgen.service';
 
 describe('TikTokLeadgenService webhook parsing', () => {
-  const service = new TikTokLeadgenService({} as never, {} as never);
+  const service = new TikTokLeadgenService({} as never, {} as never, {} as never);
 
   it('parses the official Subscription API lead payload', () => {
     const notices = service.extractLeadNotices({

@@ -1,4 +1,5 @@
 import {
+  type IdentityFields,
   chooseWhatsAppIdentityMatch,
   isComplementaryIdentityPair,
   pickComplementaryKeepDrop,
@@ -26,12 +27,12 @@ describe('WhatsApp identity matching', () => {
   it('marks complementary BSUID-only + phone-only as mergeable', () => {
     const bsuid = { id: 1, whatsapp_user_id: 'PE.x', phone: null };
     const phone = { id: 2, whatsapp_user_id: null, phone: '51977313683' };
-    expect(chooseWhatsAppIdentityMatch(bsuid, phone)).toEqual({
+    expect(chooseWhatsAppIdentityMatch<IdentityFields>(bsuid, phone)).toEqual({
       match: bsuid,
       conflict: 'complementary',
     });
     expect(isComplementaryIdentityPair(bsuid, phone)).toBe(true);
-    expect(pickComplementaryKeepDrop(bsuid, phone)).toEqual({
+    expect(pickComplementaryKeepDrop<IdentityFields>(bsuid, phone)).toEqual({
       keep: bsuid,
       drop: phone,
     });

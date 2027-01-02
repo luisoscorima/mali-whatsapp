@@ -42,7 +42,7 @@ describe('CRM Educación', () => {
       contacts: { findFirst: jest.fn() },
       contact_origins: { findFirst },
       chat_messages: { findFirst: firstInbound },
-    } as never, { recordInbound } as never);
+    } as never, { recordInbound } as never, {} as never);
     const upsert = jest.spyOn(service, 'upsertOrigin').mockResolvedValue({
       origin_id: 5, contact_id: 10, created: true,
     });
@@ -79,7 +79,7 @@ describe('CRM Educación', () => {
       chat_messages: {
         findFirst: jest.fn().mockResolvedValue({ created_at: seenAt, id: 1 }),
       },
-    } as never, { recordInbound } as never);
+    } as never, { recordInbound } as never, {} as never);
     const upsert = jest.spyOn(service, 'upsertOrigin').mockResolvedValue({
       origin_id: 99, contact_id: 37918, created: true,
     });
@@ -114,7 +114,7 @@ describe('CRM Educación', () => {
       contacts: { findFirst: jest.fn().mockResolvedValue(null) },
       contact_origins: { findFirst: jest.fn().mockResolvedValue(null) },
       chat_messages: { findFirst: jest.fn().mockResolvedValue({ created_at: seenAt }) },
-    } as never, { recordInbound: jest.fn() } as never);
+    } as never, { recordInbound: jest.fn() } as never, {} as never);
     const upsert = jest.spyOn(service, 'upsertOrigin').mockResolvedValue({
       origin_id: 9, contact_id: 11, created: true,
     });

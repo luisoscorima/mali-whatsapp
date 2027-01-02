@@ -20,7 +20,7 @@ describe('lead access by ID', () => {
       segmentExclude: [{ id: 8, slug: 'oculto', programId: 4 }],
     },
   } satisfies Partial<AuthUser>;
-  const actor = user as AuthUser;
+  const actor = user as unknown as AuthUser;
   const contactScope = {
     NOT: {
       contact_segments: {

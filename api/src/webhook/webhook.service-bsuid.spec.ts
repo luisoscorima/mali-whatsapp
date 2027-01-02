@@ -69,6 +69,8 @@ describe('WebhookService BSUID inbound', () => {
         leads as never,
         { getCatalog: jest.fn().mockResolvedValue([]) } as never,
         { resolve: jest.fn().mockResolvedValue({ contact_id: 99, person_id: 99, created: true, conflict: false }) } as never,
+        {} as never,
+        {} as never,
       );
       const value: MetaWebhookChangeValue = {
         metadata: { phone_number_id: 'line-1' },
@@ -233,6 +235,8 @@ describe('WebhookService BSUID inbound', () => {
       leads as never,
       { getCatalog: jest.fn().mockResolvedValue([]) } as never,
       { resolve: jest.fn().mockResolvedValue({ contact_id: 99, person_id: 99, created: true, conflict: false }) } as never,
+      {} as never,
+      {} as never,
     );
 
     await service['persistInboundMessages'](
@@ -283,6 +287,8 @@ describe('WebhookService BSUID inbound', () => {
       {} as never,
       {} as never,
       { resolve: jest.fn().mockResolvedValue({ contact_id: 99, person_id: 99, created: true, conflict: false }) } as never,
+      {} as never,
+      {} as never,
     );
     await service['persistInboundMessages'](
       {
@@ -344,6 +350,8 @@ describe('WebhookService BSUID inbound', () => {
       leads as never,
       catalog as never,
       { resolve: jest.fn() } as never,
+      {} as never,
+      {} as never,
     );
 
     await service['maybeAttributeMaliOneLinkOrigin']({
@@ -426,6 +434,8 @@ describe('WebhookService BSUID inbound', () => {
       leads as never,
       {} as never,
       { resolve: jest.fn().mockResolvedValue({ contact_id: 99, person_id: 99, created: true, conflict: false }) } as never,
+      {} as never,
+      {} as never,
     );
 
     await service['persistInboundMessages'](
@@ -508,6 +518,8 @@ describe('WebhookService BSUID inbound', () => {
       { recordEducationOrganicOrigin: jest.fn() } as never,
       { getCatalog: jest.fn().mockResolvedValue([]) } as never,
       { resolve: jest.fn().mockResolvedValue({ contact_id: 99, person_id: 99, created: true, conflict: false }) } as never,
+      {} as never,
+      {} as never,
     );
 
     try {
@@ -534,5 +546,97 @@ describe('WebhookService BSUID inbound', () => {
         }),
       }),
     );
+  });
+
+  it.each([
+    {
+      caso: 'responde a un seguimiento',
+      context: { id: 'wamid.seguimiento' },
+      eventType: 'wa.message.inbound',
+      // Gana el ciclo del seguimiento citado, no el ciclo abierto del chat.
+      payload: { waCycleId: 70, attribution: 'clear', clearCycleLink: true },
+    },
+    {
+      caso: 'escribe sin citar un seguimiento',
+      context: undefined,
+      eventType: 'wa.message.ambiguous',
+      payload: { waCycleId: undefined, attribution: 'ambiguous', clearCycleLink: false },
+    },
+  ])('avisa a MALI ONE cuando un contacto de Educación $caso', async ({ context, eventType, payload }) => {
+    jest.spyOn(areaResolver, 'resolveInboundArea').mockReturnValue({
+      area: 'educacion',
+      source: 'phone_number_id',
+    });
+    const prisma = {
+      contacts: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      conversations: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 42 }),
+      },
+      chat_messages: {
+        create: jest.fn().mockResolvedValue({ id: 123, created_at: new Date() }),
+      },
+      campaign_logs: { findMany: jest.fn().mockResolvedValue([]) },
+      commercial_channel_outbox: {
+        findFirst: jest.fn().mockImplementation(({ where }) => Promise.resolve(
+          where.OR.some((w: { event_id: string }) => w.event_id === 'wa.template.followup:wamid.seguimiento')
+            ? { payload: { waCycleId: 70 } }
+            : null,
+        )),
+      },
+      $executeRaw: jest.fn().mockResolvedValue(0),
+    };
+    const oneChannelEvents = { enqueue: jest.fn().mockResolvedValue(undefined) };
+    const educationLeads = { findOpenLeadForConversation: jest.fn().mockResolvedValue({ id: 55 }) };
+    const service = new WebhookService(
+      prisma as never,
+      { handleInbound: jest.fn().mockResolvedValue({ handled: true }) } as never,
+      {} as never,
+      { recordEducationOrganicOrigin: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+      { resolve: jest.fn().mockResolvedValue({ contact_id: 99, person_id: 99, created: true, conflict: false }) } as never,
+      oneChannelEvents as never,
+      educationLeads as never,
+    );
+    jest.spyOn(service as any, 'maybeAttributeWebButtonOrigin').mockResolvedValue(false);
+
+    await service['persistInboundMessages'](
+      {
+        metadata: { phone_number_id: 'line-1' },
+        messages: [
+          {
+            from: '51999999999',
+            id: 'wamid.edu',
+            timestamp: '1766000000',
+            type: 'text',
+            text: { body: 'Hola' },
+            context,
+          },
+        ],
+      } as MetaWebhookChangeValue,
+      {},
+    );
+    // El aviso sale sin esperar (void); se deja terminar antes de comprobarlo.
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(educationLeads.findOpenLeadForConversation).toHaveBeenCalledWith(42, 'educacion');
+    expect(oneChannelEvents.enqueue).toHaveBeenCalledTimes(1);
+    expect(oneChannelEvents.enqueue).toHaveBeenCalledWith({
+      eventId: 'wa.message.inbound:wamid.edu',
+      eventType,
+      occurredAt: new Date(1766000000 * 1000),
+      payload: expect.objectContaining({
+        ...payload,
+        conversationId: 42,
+        messageId: 'wamid.edu',
+        chatMessageId: 123,
+        opportunityCandidates: [55],
+        preserveOwner: true,
+      }),
+    });
   });
 });

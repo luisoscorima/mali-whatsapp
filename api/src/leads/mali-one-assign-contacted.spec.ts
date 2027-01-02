@@ -3,7 +3,7 @@ import { MaliOnePaymentService } from './mali-one-payment.service';
 describe('asignar en ONE un lead ya contactado', () => {
   const body = { code: 'lead_contactado', message: 'Ya lo contactó ana@example.test (22/12).', contacted_by: [] };
   const input = { waCycleId: 5, advisorEmail: 'zoe@example.test', actorEmail: 'coord@example.test' };
-  const service = Object.assign(Object.create(MaliOnePaymentService.prototype) as MaliOnePaymentService, {
+  const service: MaliOnePaymentService = Object.assign(Object.create(MaliOnePaymentService.prototype), {
     assertConfigured: () => ({ base: 'http://one.test', token: 't' }),
   });
   const original = global.fetch;
